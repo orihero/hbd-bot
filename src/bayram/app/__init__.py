@@ -10,5 +10,7 @@ existing import keeps working.
   for the three typed answers (note, name, own lyric).
 * :mod:`bayram.app.catalog` — what is sold, at what price, and which checkout face a
   balance earns.
+* :mod:`bayram.app.ordering` — the order id, the submit gates, and
+  ``OrderingService.confirm`` (progress frames through a ``ProgressTarget`` port).
 * :mod:`bayram.app.identity` — who is asking.
 """

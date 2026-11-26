@@ -46,7 +46,7 @@ def build_offer(
     * ``balance`` is ``None`` — there is no meter to read at all;
     * the read FAILED. The SCREEN fails open — no price is put in front of somebody whose
       balance nobody could check — while the bot's Confirm gate refuses the ACT on an
-      unreadable meter (``handlers.confirm._entitlement_refusal``), so an unknown balance
+      unreadable meter (``app.ordering.gates.entitlement_refusal``), so an unknown balance
       shows no price and queues no render either.
 
     It deliberately does NOT consult ``EntitlementPolicy.is_balance_enforced``: that flag

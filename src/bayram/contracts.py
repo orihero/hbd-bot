@@ -1310,7 +1310,8 @@ class PaymentProvider(Protocol):
         order id is a UUID5 over one draft (``bayram.bot.handlers.confirm._order_id_for``), so
         no provider that meters, blocks or bills per person can recover who is buying from
         it. Both call sites already hold an ``Order`` carrying the field, so this costs no
-        plumbing — see ``confirm._is_authorized`` and ``orchestrator._authorize``.
+        plumbing — see ``OrderingService.confirm`` (``app.ordering.service``) and
+        ``orchestrator._authorize``.
         """
         ...
 

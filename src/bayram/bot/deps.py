@@ -87,7 +87,7 @@ class BotDeps:
     #: ``bayram.main`` passes ``container.credits`` here and ``container.payment`` — the plain
     #: no-op provider, NOT the credit-gated one — to ``payment`` above. That asymmetry is
     #: the design: the bot reads and refuses, the worker DEBITS. See
-    #: ``handlers.confirm._entitlement_refusal`` and ``runtime.container._render_gate``.
+    #: ``app.ordering.gates.entitlement_refusal`` and ``runtime.container._render_gate``.
     entitlements: EntitlementStore | None = None
     #: The daily lyric-write ceiling. A meter the bot genuinely WRITES to, and a separate
     #: seam from ``entitlements`` for exactly that reason: a lyric write is not a credit,

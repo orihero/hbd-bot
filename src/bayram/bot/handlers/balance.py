@@ -33,7 +33,7 @@ answers that are free to disagree inside one screen.
 
 **Nothing here writes.** ``balance_for`` is the only non-writing member of
 :class:`~bayram.entitlements.EntitlementStore`, and it is the only method this module calls —
-the same property ``handlers.confirm._entitlement_refusal`` rests on, for the same reason:
+the same property ``app.ordering.gates.entitlement_refusal`` rests on, for the same reason:
 the single debit lives in the worker, which is the only process whose terminal paths can
 refund one.
 
@@ -186,12 +186,12 @@ def build_offer(
       distinction is worth reading before changing either half.** The SCREEN still fails
       open — no price is put in front of somebody whose balance nobody could check, because
       "you must pay" is a claim we have no evidence for and a customer holding ten credits
-      would be shown a bill. The ACT does not: ``handlers.confirm._entitlement_refusal``
+      would be shown a bill. The ACT does not: ``app.ordering.gates.entitlement_refusal``
       now REFUSES a selling deployment's Confirm press on an unreadable meter and says the
       service is temporarily unavailable. That asymmetry is the fix for a real defect —
       this function returning ``None`` on an ``Err`` used to leave 🎬 Record it on the
-      screen AND satisfy ``confirm._second_line``, and since ``credits_enforced`` ships
-      false the worker charged the shortfall and sang the song for nothing. So: unknown
+      screen AND satisfy ``app.ordering.gates.second_line``, and since ``credits_enforced``
+      ships false the worker charged the shortfall and sang the song for nothing. So: unknown
       balance, no price shown, and no render queued either.
 
     **This predicate deliberately does NOT consult ``EntitlementPolicy.is_balance_enforced``.**

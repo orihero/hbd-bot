@@ -509,7 +509,7 @@ async def run(settings: Settings, *, data_root: Path | None = None) -> None:
         # here: the bot must not be able to write a debit, because its three early returns
         # after the gate cannot compensate one. What the bot gets instead is the line below.
         payment=container.payment,
-        # Read on every gate, spent by none of them. ``handlers.confirm._entitlement_refusal``
+        # Read on every gate, spent by none of them. ``app.ordering.gates.entitlement_refusal``
         # and ``handlers.balance`` call exactly one method — ``balance_for`` — so a customer
         # learns what they have on the Confirm screen and from ``/balance`` rather than after
         # the progress bar has been running, and nothing on this side spends anything. The
@@ -526,8 +526,9 @@ async def run(settings: Settings, *, data_root: Path | None = None) -> None:
         # customer in front of it — and the one handle ``handle_forget`` needs to erase a
         # phone number and a face along with the credit record.
         profiles=container.profiles,
-        # ``amount_minor`` is what the RENDER gate is quoted at — ``confirm._is_authorized``
-        # authorises this amount against the plain ``NoopPaymentProvider`` above — while
+        # ``amount_minor`` is what the RENDER gate is quoted at — ``OrderingService.confirm``
+        # (``app.ordering.service``) authorises this amount against the plain
+        # ``NoopPaymentProvider`` above — while
         # ``pricing`` below is what the CHECKOUT screen quotes on its buttons. They are the
         # same number today and are allowed to diverge: one is per order, the other is a
         # catalogue, and a deployment that discounted the catalogue must not thereby change

@@ -180,6 +180,7 @@ from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Update
 
 from bayram.app.catalog import effective_price
+from bayram.app.ordering.ids import resumable_order_id
 from bayram.bot.callbacks import NavAction, NavCB
 from bayram.bot.deps import BotDeps
 from bayram.bot.draft import WizardDraft
@@ -187,7 +188,6 @@ from bayram.bot.handlers.balance import show_balance, show_confirm
 from bayram.bot.handlers.common import error_text, expire, present, read_draft, say
 from bayram.bot.i18n import translate
 from bayram.bot.middleware import resolve_language
-from bayram.bot.order_id import order_id_for
 from bayram.bot.screens import checkout_link_screen, menu_screen
 from bayram.bot.states import Wizard
 from bayram.checkout import Product, PurchaseRequest
@@ -1046,9 +1046,9 @@ def _resumable_order_id(telegram_user_id: int, draft: WizardDraft) -> UUID | Non
     the payment and leaves them a button, which is what this product did for every purchase
     before the resume existed.
     """
-    if isinstance(draft.to_brief(), Err) or draft.lyrics is None:
-        return None
-    return order_id_for(telegram_user_id, draft)
+    # The two gates are ``app.ordering.gates.check_draft`` — the very function the Confirm
+    # press runs (WEB_AND_MINI_APP_BUILD_PLAN §4.1), so the two can no longer drift apart.
+    return resumable_order_id(telegram_user_id, draft)
 
 
 def _idempotency_key(

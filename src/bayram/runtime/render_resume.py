@@ -70,9 +70,9 @@ short-circuits on its ``ALREADY_PAID`` probe for the same order id, so a duplica
 that id cannot double-DEBIT, but ``jobs.py`` already records that a replay past the latches
 "finds the order still paid for and renders it again".
 
-The park is the mirror image: the FSM is written AFTER the submit, copying
-``handlers.confirm._queue``, so that ``jobs._release_session``'s order-id comparison finds the
-id it expects. A park that never happened leaves the customer behind
+The park is the mirror image: the FSM is written AFTER the submit, copying the bot Confirm
+handler (``handlers.confirm``), so that ``jobs._release_session``'s order-id comparison finds
+the id it expects. A park that never happened leaves the customer behind
 ``navigation._refuse_while_running`` for a song that has already arrived.
 
 WHY NOT SYNTHESISE AN UPDATE AND LET THE REAL HANDLER RUN
@@ -435,7 +435,7 @@ async def _resume(
         # The ordinary answer to a redelivered job, and not an error.
         return ResumeDecision(False, "already_claimed")
 
-    # 4. The progress frame, BEFORE the submit — the same ordering ``confirm._queue`` uses,
+    # 4. The progress frame, BEFORE the submit — the same ordering ``OrderingService.confirm`` uses,
     #    so the worker's events land in a message that already exists. A job queued with a
     #    message id we never got would report progress into nothing.
     try:
@@ -502,7 +502,7 @@ async def _still_the_same_draft(plan: ResumePlan, *, telegram_user_id: int) -> t
 
 
 async def _park(plan: ResumePlan, *, bot: Bot, order_id: str, progress_message_id: int) -> None:
-    """Leave the session waiting on the render, exactly as ``confirm._queue`` leaves it.
+    """Leave the session waiting on the render, exactly as ``handlers.confirm`` leaves it.
 
     **One ``update_data`` and not two writes**, because FSM storage gives no transaction
     across writes and a half-written park is a session the customer can neither use nor
