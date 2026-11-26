@@ -52,11 +52,12 @@ one about what the account holds. See :func:`show_balance`.
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Final
 
 from aiogram.fsm.context import FSMContext
 from aiogram.types import Message
 
+from bayram.app.catalog.catalog import RENDER_COST, offered_rails
+from bayram.app.catalog.catalog import build_offer as catalog_build_offer
 from bayram.bot.deps import BotDeps
 from bayram.bot.draft import WizardDraft
 from bayram.bot.handlers.common import Event, error_text, present, show_step
@@ -79,11 +80,6 @@ from bayram.logging import get_logger
 __all__ = ["handle_balance", "show_balance", "show_confirm", "build_offer", "RENDER_COST"]
 
 _LOG = get_logger(__name__)
-
-#: What one render costs, restated on the read-only side of the seam for the same reason
-#: ``handlers.confirm._RENDER_COST`` is: the only method that knows the real number —
-#: ``EntitlementStore.charge`` — is a WRITE. Mirrors ``bayram.db.credits.DEFAULT_COST``.
-RENDER_COST: Final[int] = 1
 
 
 async def handle_balance(message: Message, state: FSMContext, deps: BotDeps) -> None:
@@ -176,6 +172,9 @@ def build_offer(
 ) -> CheckoutOffer | None:
     """What this account may buy, or ``None`` for "draw the screen this bot drew yesterday".
 
+    The decision itself is ``app.catalog.build_offer`` (WEB_AND_MINI_APP_BUILD_PLAN §4.1),
+    shared with the web checkout; this adapter only reads its inputs off ``deps``.
+
     ``None`` means the checkout does not exist for this update, and there are three ways to
     reach it, only one of which is a configuration:
 
@@ -214,47 +213,14 @@ def build_offer(
     ``("stub",)`` on a deployment that wires none. An EMPTY result is a real answer — every
     rail switched off — and the paywall then draws no price button (``DECISIONS.md D28``).
     """
-    store = deps.purchases
-    pricing = deps.pricing
-    if store is None or pricing is None or balance is None or isinstance(balance, Err):
-        return None
-    state = balance.value
-    ends_at = state.plan_ends_at
-    return CheckoutOffer(
-        is_paywalled=not state.is_blocked and state.credits < RENDER_COST,
-        credits=state.credits,
-        plan_songs_left=state.plan_songs_left,
-        plan_ends_on=None if ends_at is None else ends_at.date().isoformat(),
-        # TWO reasons the button is not drawn, ANDed and kept apart on purpose.
-        # `is_plan_sold` is the deployment's catalogue — False since the plan was withdrawn
-        # on 2026-09-14 — and `ends_at is None` is this customer: `plan_ends_at` is set for a
-        # SPENT-but-unexpired plan too, which is exactly the case the fulfiller refuses to
-        # sell a second plan for, so the button that would take that money is not drawn
-        # either way. A customer whose plan is still running keeps minting from it; nothing
-        # here revokes what was already bought.
-        is_plan_offered=pricing.is_plan_sold and ends_at is None,
-        pricing=pricing,
-        rails=_offered_rails(deps.checkout_rails, enabled_rails),
-        primary_rail=deps.checkout_rails[0] if deps.checkout_rails else _STUB_RAIL,
+    pricing = deps.pricing if deps.purchases is not None else None
+    return catalog_build_offer(
+        balance, pricing, wired_rails=deps.checkout_rails, enabled_rails=enabled_rails
     )
 
 
-#: What ``CheckoutOffer.rails`` holds on a deployment that wires no real rail. Named, not
-#: matched on: no keyboard branch reads it, it only has to be non-empty and first.
-_STUB_RAIL: Final[str] = "stub"
-
-
-def _offered_rails(wired: tuple[str, ...], enabled: tuple[str, ...] | None) -> tuple[str, ...]:
-    """The wired rails, in wired order, that ``enabled`` allows. See :func:`build_offer`.
-
-    The stub is never filtered: it is not a rail the owner's switch knows about, and a stub
-    deployment with no price button would be a paywall nobody can pass.
-    """
-    if not wired:
-        return (_STUB_RAIL,)
-    if enabled is None:
-        return wired
-    return tuple(rail for rail in wired if rail in enabled)
+#: Kept under its old private name for the bot's own tests; see ``app.catalog.offered_rails``.
+_offered_rails = offered_rails
 
 
 async def _enabled_rails(deps: BotDeps) -> tuple[str, ...] | None:

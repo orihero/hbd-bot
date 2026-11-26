@@ -13,6 +13,7 @@ from aiogram import F, Router
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message
 
+from bayram.app.drafts.validate import NOTE_TOO_LONG_KEY, NoteRejection, validate_note
 from bayram.bot.callbacks import (
     GenreCB,
     LanguageCB,
@@ -26,7 +27,6 @@ from bayram.bot.deps import BotDeps
 from bayram.bot.draft import MAX_NOTE_CHARS, LyricSource, WizardDraft
 from bayram.bot.handlers.balance import show_confirm
 from bayram.bot.handlers.common import (
-    COMMAND_PREFIX,
     expire,
     is_menu_label,
     read_draft,
@@ -36,7 +36,7 @@ from bayram.bot.handlers.common import (
 from bayram.bot.handlers.lyrics import enter_lyrics_step, retagged
 from bayram.bot.i18n import translate
 from bayram.bot.states import Wizard, WizardStep, next_step
-from bayram.contracts import RETIRED_OCCASIONS, Occasion
+from bayram.contracts import RETIRED_OCCASIONS, Err, Occasion
 from bayram.logging import get_logger
 
 __all__ = ["build_router"]
@@ -193,6 +193,9 @@ async def handle_note(message: Message, state: FSMContext) -> None:
     is chat-level state Telegram keeps pinned under the text box, so its labels arrive as
     ordinary text messages and reach exactly the steps that accept any text.
 
+    Both rules are ``app.drafts.validate.validate_note`` (WEB_AND_MINI_APP_BUILD_PLAN §4.1),
+    shared with the web wizard; this handler only decides what each rejection looks like here.
+
     The real defence is the router order — ``menu`` is registered above every step router,
     so a label is claimed before this handler is offered it — and the router order is one
     line in ``handlers/__init__``. This is the second brace, kept because that one line is
@@ -202,20 +205,20 @@ async def handle_note(message: Message, state: FSMContext) -> None:
     if draft is None:
         await expire(message, state)
         return
-    note = (message.text or "").strip()
-    if note.startswith(COMMAND_PREFIX) or is_menu_label(note):
-        _LOG.info(
-            "command- or menu-shaped text at the note step; not stored",
-            extra={"length": len(note)},
-        )
-        await show_step(message, state, draft, WizardStep.NOTE)
+    checked = validate_note(message.text, is_reserved=is_menu_label)
+    if isinstance(checked, Err):
+        length = checked.error.context.get("length")
+        if checked.error.context.get("reason") == NoteRejection.NOT_AN_ANSWER:
+            _LOG.info(
+                "command- or menu-shaped text at the note step; not stored",
+                extra={"length": length},
+            )
+            await show_step(message, state, draft, WizardStep.NOTE)
+            return
+        _LOG.info("note rejected: too long", extra={"length": length, "limit": MAX_NOTE_CHARS})
+        await say(message, translate(NOTE_TOO_LONG_KEY, draft.ui_language, limit=MAX_NOTE_CHARS))
         return
-    if len(note) > MAX_NOTE_CHARS:
-        _LOG.info("note rejected: too long", extra={"length": len(note), "limit": MAX_NOTE_CHARS})
-        await say(
-            message, translate("wizard.note.too_long", draft.ui_language, limit=MAX_NOTE_CHARS)
-        )
-        return
+    note = checked.value
     await show_step(message, state, draft.updated(note=note), _after(draft, WizardStep.NOTE))
 
 

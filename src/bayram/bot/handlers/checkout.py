@@ -179,6 +179,7 @@ from aiogram.filters import StateFilter
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Update
 
+from bayram.app.catalog import effective_price
 from bayram.bot.callbacks import NavAction, NavCB
 from bayram.bot.deps import BotDeps
 from bayram.bot.draft import WizardDraft
@@ -669,9 +670,7 @@ async def _settle(
         return SettleOutcome.NOTHING
     seq = int(data.get(PURCHASE_SEQ_KEY, 0))
     key = _idempotency_key(user.id, scope, product=product, seq=seq, rail=preferred_provider)
-    amount_minor = (
-        pricing.single_amount_minor if product is Product.SINGLE else pricing.plan_amount_minor
-    )
+    amount_minor = effective_price(pricing, product)
     charged = await deps.checkout.charge(
         PurchaseRequest(
             telegram_user_id=user.id,

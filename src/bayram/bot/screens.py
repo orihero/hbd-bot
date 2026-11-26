@@ -7,7 +7,8 @@ and every screen is assertable in a test without a Bot, an Update or an event lo
 ``resolve_step`` is the safety net: a step the draft cannot render (a note asked about a
 person whose name is not in the draft, or a lyric preview with no lyric in it, because
 storage was cleared under us) is downgraded to the nearest step that *can* be rendered,
-rather than producing a screen with a hole in it.
+rather than producing a screen with a hole in it. It is pure navigation, so it now lives in
+``bayram.app.drafts.flow`` (WEB_AND_MINI_APP_BUILD_PLAN §4.1) and is re-exported here.
 
 Two rules the screens themselves hold, both of them learnt the hard way:
 
@@ -38,6 +39,7 @@ from typing import Final
 
 from aiogram.types import InlineKeyboardMarkup, ReplyKeyboardMarkup
 
+from bayram.app.drafts.flow import resolve_step
 from bayram.bot.callbacks import LanguageSlot, NavAction
 from bayram.bot.draft import MAX_NOTE_CHARS, WizardDraft
 from bayram.bot.i18n import (
@@ -120,59 +122,6 @@ class Screen:
     markup: InlineKeyboardMarkup | ReplyKeyboardMarkup | None = None
     #: True when the next thing we expect from the user is typed text, not a button.
     is_text_expected: bool = False
-
-
-def resolve_step(step: WizardStep, draft: WizardDraft) -> WizardStep:
-    """Downgrade ``step`` to one this draft can actually render.
-
-    LYRICS is checked before CONFIRM because it is now the only route to it: a draft that
-    has every answer but no approved lyric belongs on the preview screen, not on a summary
-    of a song whose words have not been written yet.
-
-    A lyric-less LYRICS is downgraded ONLY on the writer's path. On the bring-your-own path
-    an empty lyric is not a hole in the draft, it is the question the screen is asking —
-    the step prompts for the customer's words — so downgrading it would bounce them back to
-    a step that comes AFTER it in that order, and the pair would loop.
-
-    Every downgrade below must land on a step that exists in this draft's order, or the FSM
-    is parked in a state whose screen the path never draws and whose buttons are filtered to
-    a different one. That is why the own-lyrics path resolves to LYRICS and never to NAME:
-    it has no NAME.
-    """
-    if draft.occasion is None and step not in (WizardStep.UI_LANGUAGE, WizardStep.OCCASION):
-        # Every order starts at the occasion and every path needs one, so a draft without
-        # one can render nothing past it. This is how a draft parked on a RETIRED occasion
-        # gets back to the question: ``draft.load_draft`` clears it, and this sends the
-        # customer to choose again from whatever step they pressed on (see
-        # ``contracts.RETIRED_OCCASIONS``).
-        return WizardStep.OCCASION
-    if step is WizardStep.NAME_CONFIRM:
-        # No longer a screen: a customer parked here by a release that still had it is
-        # moved FORWARD, to where ✅ would have taken them. See ``states.PARKED_ONLY_STEPS``.
-        # Checked before the per-path branches below, which return a step they do not know
-        # unchanged — and an unchanged NAME_CONFIRM would never stop resolving.
-        if draft.recipient is None and not draft.is_own_lyrics:
-            return WizardStep.NAME
-        return WizardStep.OUTPUT_LANGUAGE
-    if draft.is_own_lyrics:
-        if step is WizardStep.CONFIRM and not draft.is_complete:
-            # LYRICS is second in this order, so it is the earliest thing that can be
-            # missing and the only one the customer can act on from a stale Confirm.
-            return WizardStep.LYRICS if draft.lyrics is None else WizardStep.OUTPUT_LANGUAGE
-        return step
-    if step is WizardStep.NOTE and draft.recipient is None:
-        # The name comes before the note now, and the note is asked about the person by
-        # name. A draft parked at the note by the old order (note first) has no name yet.
-        return WizardStep.NAME
-    if step is WizardStep.LYRICS and draft.lyrics is None:
-        return WizardStep.OUTPUT_LANGUAGE
-    if step is WizardStep.CONFIRM and not draft.is_complete:
-        if draft.recipient is None:
-            return WizardStep.NAME
-        if draft.missing_answers:
-            return WizardStep.OUTPUT_LANGUAGE
-        return WizardStep.LYRICS
-    return step
 
 
 def menu_screen(language: Language, *, is_first_time: bool = False) -> Screen:
