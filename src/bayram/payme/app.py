@@ -80,6 +80,7 @@ from bayram.checkoutuz.app import (
 from bayram.config import ENV_PREFIX, VENDOR_SECRET_FIELDS, resolve_env_file
 from bayram.db.engine import ping
 from bayram.errors import ConfigError
+from bayram.free_song_guard import refuse_a_placeholder_rhmt_secret
 from bayram.logging import configure_logging, get_logger
 from bayram.payme.auth import presented_login, verify_basic
 from bayram.payme.container import PaymeContainer, QueuedNotifier, build_payme_container
@@ -92,7 +93,7 @@ from bayram.payme.settings import (
 )
 from bayram.rhmt.app import build_rhmt_router
 from bayram.rhmt.service import RhmtWebhookService
-from bayram.rhmt.settings import RhmtSettings
+from bayram.rhmt.settings import RhmtSettings, refuse_an_unverifiable_callback_scheme
 
 __all__ = [
     "FORBIDDEN_ENV_VARS",
@@ -630,6 +631,43 @@ def _resolve_settings(
     return preset_settings or build_payme_settings()
 
 
+def _is_rhmt_scheme_verifiable(rhmt_settings: RhmtSettings, *, is_production: bool) -> bool:
+    """False — and one CRITICAL line — when production would verify Rahmat under the wrong scheme.
+
+    ``WEB_AND_MINI_APP_BUILD_PLAN §4.0 F4``. Under any scheme but ``success`` every real Rahmat
+    callback fails verification and is answered 400, so the payment is taken and nothing is
+    granted. That is a Rahmat fault, and it is contained to Rahmat ON PURPOSE: this process
+    also serves the Payme Merchant API, and refusing the whole lifespan over a missing line
+    in ``.env.rhmt`` would turn "Rahmat callbacks fail" into "every Payme call gets a
+    connection error" on the next ``bayram-release`` — a working rail taken down to report
+    a broken one. So the gateway boots, Payme serves, and the Rahmat service is simply not
+    attached: ``/rhmt/callback`` answers 503 "rhmt service not configured" (an honest
+    answer, where 400 "invalid signature" reads as an attack in the journal), and the
+    worker's reconcile poll (§4.0 F5) still settles every paid Rahmat intent by asking
+    Rahmat directly. Fixing the line and restarting the gateway restores the callback.
+
+    Only called when a Rahmat secret is present — a Payme-only gateway has no callback
+    mounted and no scheme to get wrong. Outside production nothing is checked, so a dev box
+    keeps whichever scheme its tests assume.
+    """
+    try:
+        refuse_an_unverifiable_callback_scheme(
+            rhmt_settings.rhmt_callback_scheme, is_production=is_production
+        )
+    except ConfigError as exc:
+        _LOGGER.critical(
+            "rahmat callback NOT attached: the callback scheme cannot verify Rahmat's payments",
+            extra={
+                "event": "rhmt.boot.callback_scheme_unverifiable",
+                "callback_scheme": rhmt_settings.rhmt_callback_scheme,
+                "variables": exc.context.get("variables"),
+                "detail": str(exc),
+            },
+        )
+        return False
+    return True
+
+
 def _lifespan_factory(
     preset_settings: PaymeSettings | None, preset_container: PaymeContainer | None
 ) -> Callable[[FastAPI], AbstractAsyncContextManager[None]]:
@@ -642,16 +680,27 @@ def _lifespan_factory(
         _refuse_disabled_gateway(settings)
         _refuse_a_blank_key(settings)
         _refuse_foreign_credentials(settings)
+        # Read BEFORE the container, so a refusal below opens no pool. The Rahmat callback
+        # verifies against this secret and grants credits on what verifies, so a placeholder
+        # one in production is a public credit mint (§4.0 F2); blank stays allowed, and
+        # leaves the route unmounted exactly as before.
+        rhmt_settings = RhmtSettings.from_env()
+        rhmt_secret = rhmt_settings.rhmt_secret.get_secret_value()
+        refuse_a_placeholder_rhmt_secret(rhmt_secret, is_production=settings.is_production)
+        is_rhmt_verifiable = bool(rhmt_secret) and _is_rhmt_scheme_verifiable(
+            rhmt_settings, is_production=settings.is_production
+        )
         container = preset_container or await build_payme_container(settings)
         application.state.settings = settings
         application.state.container = container
-        rhmt_settings = RhmtSettings.from_env()
-        rhmt_secret = rhmt_settings.rhmt_secret.get_secret_value()
-        if rhmt_secret:
+        if is_rhmt_verifiable:
             application.state.rhmt_service = RhmtWebhookService(
                 session_factory=container.session_factory,
                 secret=rhmt_secret,
                 scheme=rhmt_settings.rhmt_callback_scheme,
+                # Pins legacy callbacks to OUR store (§4.0 F4). 0 — unset in ``.env.rhmt`` —
+                # checks nothing, so a gateway file that predates this keeps settling.
+                store_id=rhmt_settings.rhmt_store_id or None,
                 notifier=QueuedNotifier(container.redis),
                 clock=container.clock,
             )

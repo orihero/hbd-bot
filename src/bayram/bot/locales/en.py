@@ -274,7 +274,6 @@ CATALOGUE: Final[dict[str, str]] = {
     "menu.balance": "🎫 My balance",
     "menu.settings": "⚙️ Settings",
     "menu.help": "❓ Help",
-    "menu.teachers_day": "👩‍🏫 Teachers' Day (-30%)",
     # -- settings ------------------------------------------------------------
     # ``{language}`` is the only placeholder this whole change adds, and it is interpolated
     # with a ``language.*`` label — the endonym in its own script — never with the language
@@ -299,11 +298,6 @@ CATALOGUE: Final[dict[str, str]] = {
         "<b>quirks, funny stories, catchphrases</b>, "
         "or the main vibe (<b>love, humor, gratitude</b>)."
     ),
-    "wizard.note.teachers_day_prompt": (
-        "👩‍🏫 <b>Who is this song from?</b>\n\n"
-        "For example: <i>Class 9-A, School #56</i> or <i>Class of 2013</i>.\n\n"
-        "Type as text (up to {limit} chars) or skip."
-    ),
     "wizard.note.privacy_line": "",
     "wizard.note.too_long": "That is a bit long. Please keep it under {limit} characters.",
     "wizard.name.prompt": (
@@ -320,9 +314,6 @@ CATALOGUE: Final[dict[str, str]] = {
     "wizard.output_language.prompt": "Which language should {name}'s song be in?",
     "wizard.output_language.prompt_noname": "Which language should the song be in?",
     "wizard.lyrics.writing": "✍️ Writing the words for {name}… it takes up to a minute.",
-    "wizard.lyrics.writing_teachers_day": (
-        "✍️ Writing lyrics for the teachers… this takes up to a minute."
-    ),
     "wizard.lyrics.preview": (
         "<b>{title}</b>\n\n"
         "<b>{lyrics}</b>\n\n"
@@ -396,17 +387,6 @@ CATALOGUE: Final[dict[str, str]] = {
         "Your words are set. Next I record them.\n\n"
         "Shall I start?"
     ),
-    "wizard.confirm.summary_teachers_day": (
-        "<b>👩‍🏫 Song for Teachers</b>\n"
-        "{occasion}\n"
-        "{genre}\n"
-        "{vocal_gender}\n"
-        "🌐 {output_language}\n"
-        "✍️ From: {sender}\n\n"
-        "Lyrics are ready. Now let's record the song.\n\n"
-        "Shall we start?"
-    ),
-    "wizard.confirm.no_sender": "—",
     "wizard.lyrics.untitled": "Your song",
     "wizard.expired": "That session has closed. We can pick it up from the top.",
     "wizard.cancelled": "Cancelled — nothing was made, and nothing was kept.",
@@ -506,7 +486,6 @@ CATALOGUE: Final[dict[str, str]] = {
     "occasion.kids": "👶 For kids",
     "occasion.no_occasion": "🎶 No occasion",
     "occasion.custom": "✨ Something else",
-    "occasion.teachers_day": "👩‍🏫 Teacher's Day",
     "genre.pop": "🎤 Pop",
     "genre.retro_estrada": "📻 Retro estrada",
     "genre.hip_hop": "🎧 Hip-hop",

@@ -193,7 +193,6 @@ def every_keyboard(language: Language) -> Iterator[tuple[str, InlineKeyboardMark
         ),
     )
     yield "occasion", occasion_keyboard(language)
-    yield "occasion_teachers_day", occasion_keyboard(language, teachers_day_enabled=True)
     yield "genre", genre_keyboard(language)
     yield "vocal_gender", vocal_gender_keyboard(language)
     yield "note", note_keyboard(language)
@@ -271,7 +270,6 @@ def every_reply_keyboard(language: Language) -> Iterator[tuple[str, ReplyKeyboar
     builder that enters ``keyboards.__all__`` without a line here still fails loudly.
     """
     yield "main_menu", main_menu_keyboard(language)
-    yield "main_menu_teachers_day", main_menu_keyboard(language, teachers_day_enabled=True)
     yield "contact_request", contact_request_keyboard(language)
 
 
@@ -909,10 +907,9 @@ def test_answers_to_a_question_stay_the_default_colour(language: Language) -> No
 
 
 def test_the_menu_paints_only_the_way_to_a_song_green() -> None:
-    rows = main_menu_keyboard(Language.EN, teachers_day_enabled=True).keyboard
+    rows = main_menu_keyboard(Language.EN).keyboard
     styles = {b.text: b.style for row in rows for b in row}
     assert styles[translate("menu.generate", Language.EN)] == "success"
-    assert styles[translate("menu.teachers_day", Language.EN)] == "success"
     for key in ("menu.balance", "menu.settings", "menu.help"):
         assert styles[translate(key, Language.EN)] is None
 

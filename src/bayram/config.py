@@ -594,12 +594,6 @@ class Settings(BaseSettings):
     # -- moderation ---------------------------------------------------------
     is_moderation_enabled: bool = Field(default=True)
 
-    # -- campaigns & promotions ---------------------------------------------
-    teachers_day_enabled: bool = Field(
-        default=False,
-        description="Feature flag for Teachers' Day category, custom intake flow & 30% discount.",
-    )
-
     # -- entitlements -------------------------------------------------------
     #: Whether the credit balance is actually *enforced* at the render gate.
     #:
@@ -823,6 +817,24 @@ class Settings(BaseSettings):
             "of the FSM state."
         ),
     )
+    #: Whether the hourly workspace sweep (``WEB_AND_MINI_APP_BUILD_PLAN §4.0 F7``,
+    #: :mod:`bayram.runtime.workspace_sweep`) only LOGS what it would delete. ``False`` — the
+    #: shipped value — deletes: the sweep is the EPHEMERAL retention clock, and a clock that
+    #: only reports is the dead promise it replaced. ``True`` is the lever for a host it has
+    #: never run on: every per-directory decision is logged as "would delete" and nothing is
+    #: removed or archived. Never a boot refusal in either direction.
+    workspace_sweep_dry_run: bool = Field(default=False)
+    #: THE KILL SWITCH for that sweep. ``False`` skips it entirely — no directory is listed,
+    #: judged, archived or deleted — while the retention purge it rides along with runs
+    #: exactly as before. Takes effect at the next worker restart, like every setting here.
+    #: ``True`` ships, for ``workspace_sweep_dry_run``'s reason.
+    workspace_sweep_enabled: bool = Field(default=True)
+    #: The most working directories one hourly run deletes. 200 an hour is 4 800 a day, far
+    #: above the sale rate, so a first run's backlog drains in days without one long run
+    #: holding a worker slot while it unlinks a year of renders. Must equal
+    #: ``bayram.runtime.workspace_sweep.DEFAULT_WORKSPACE_SWEEP_BATCH`` (pinned by a test;
+    #: not imported, because ``config`` imports nothing from ``runtime``).
+    workspace_sweep_batch: int = Field(default=200, ge=1, le=5_000)
 
     # -- outbound pacing (broadcasts, and every fan-out after them) ---------
     #: HOW FAST THIS DEPLOYMENT MAY TALK TO TELEGRAM, across every worker process.
@@ -981,6 +993,25 @@ class Settings(BaseSettings):
     rhmt_is_sandbox: bool = Field(default=True)
     #: How long an opened Rahmat checkout link stays payable, in seconds.
     rhmt_intent_ttl_s: int = Field(default=43_200, ge=60, le=86_400)
+    #: Whether the worker runs the Rahmat reconcile poll (``bayram.rhmt.jobs``,
+    #: ``WEB_AND_MINI_APP_BUILD_PLAN §4.0 F5``): every few minutes it asks Rahmat about every
+    #: open Rahmat invoice and settles a confirmed paid one through the callback's own
+    #: settlement, so a
+    #: lost callback no longer means a customer charged with nothing credited. **The kill
+    #: switch**: ``false`` removes the cron at the next worker restart and leaves the callback
+    #: exactly as it was. Like checkout.uz's poll it deliberately does NOT follow
+    #: ``checkout_provider`` — a payment already started must still settle after the rail is
+    #: switched off — and it needs no credential of its own beyond the Rahmat application id
+    #: and secret the bot already resolves; with neither, every run is a cheap skip.
+    rhmt_poll_enabled: bool = Field(default=True)
+    #: How often that poll runs, in minutes. With the poll's fixed settle delay
+    #: (``RHMT_POLL_SETTLE_DELAY_S``) it sets how long a paying customer waits when the
+    #: callback is lost, so customer-facing, hence a setting
+    #: (``checkoutuz_poll_minutes``' argument).
+    rhmt_poll_minutes: int = Field(default=5, ge=1, le=60)
+    #: How many open Rahmat invoices one poll asks about. Bounded so a backlog is worked down
+    #: across runs, oldest-asked first, instead of one run hammering Rahmat's API.
+    rhmt_poll_batch: int = Field(default=50, ge=1, le=500)
 
     # -- checkout rail (checkout.uz — Click / Payme aggregator) -------------
     #: Whether checkout.uz is SOLD on. A separate bool rather than a fifth

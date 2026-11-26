@@ -32,7 +32,6 @@ from bayram.admin.routers.config import (
     CONFIG_CHECKOUT_RAILS_PATH,
     CONFIG_MUSIC_PROVIDER_PATH,
     CONFIG_PATH,
-    CONFIG_TEACHERS_DAY_PATH,
 )
 from bayram.admin.schemas.config_view import endpoint_of, to_config_view
 from bayram.admin.settings import AdminSettings
@@ -40,7 +39,6 @@ from bayram.checkout_rails import WIRED_RAILS_KEY, rail_switch_key
 from bayram.db.enums import AdminRole, AuditAction, AuditReasonCode
 from bayram.db.models.admin_audit import AdminAuditRow
 from bayram.providers.music.switch import read_music_provider
-from bayram.teachers_day import read_teachers_day_enabled
 from tests.test_admin.conftest import (
     ORIGIN,
     PASSWORD,
@@ -533,118 +531,6 @@ async def test_set_music_provider_refuses_missing_reason_code(
     response = await client.post(
         CONFIG_MUSIC_PROVIDER_PATH,
         json={"provider": "gemini"},
-        headers=csrf_headers(client) | {"Origin": ORIGIN},
-    )
-
-    assert response.status_code == 422
-
-
-@pytest.mark.parametrize("role", list(AdminRole))
-async def test_every_role_in_the_matrix_row_may_read_teachers_day_config(
-    container: AdminContainer, client: httpx.AsyncClient, role: AdminRole
-) -> None:
-    await signed_in(container, client, role=role)
-
-    response = await client.get(CONFIG_TEACHERS_DAY_PATH)
-
-    assert response.status_code == 200
-    body = response.json()
-    assert body["enabled"] is False
-    assert body["discountPercent"] == 30
-
-
-async def test_unauthenticated_caller_cannot_read_or_write_teachers_day(
-    client: httpx.AsyncClient,
-) -> None:
-    get_res = await client.get(CONFIG_TEACHERS_DAY_PATH)
-    assert get_res.status_code == 401
-    assert get_res.json()["error"]["code"] == "UNAUTHENTICATED"
-
-    post_res = await client.post(
-        CONFIG_TEACHERS_DAY_PATH,
-        json={"enabled": True, "reasonCode": AuditReasonCode.ROUTINE_OPS.value},
-    )
-    assert post_res.status_code == 401
-    assert post_res.json()["error"]["code"] == "UNAUTHENTICATED"
-
-
-@pytest.mark.parametrize("role", [AdminRole.VIEWER, AdminRole.SUPPORT, AdminRole.ADMIN])
-async def test_non_owner_roles_cannot_set_teachers_day(
-    container: AdminContainer, client: httpx.AsyncClient, role: AdminRole
-) -> None:
-    await signed_in(container, client, role=role)
-
-    response = await client.post(
-        CONFIG_TEACHERS_DAY_PATH,
-        json={
-            "enabled": True,
-            "reasonCode": AuditReasonCode.ROUTINE_OPS.value,
-            "reasonText": "switch attempt",
-        },
-        headers=csrf_headers(client) | {"Origin": ORIGIN},
-    )
-
-    assert response.status_code == 403
-    assert response.json()["error"]["code"] == "FORBIDDEN"
-
-
-async def test_owner_can_switch_teachers_day_and_audits_commit(
-    container: AdminContainer, client: httpx.AsyncClient
-) -> None:
-    await signed_in(container, client, role=AdminRole.OWNER)
-
-    # Initial state
-    assert await read_teachers_day_enabled(container.redis) is False
-
-    # Switch to True
-    response = await client.post(
-        CONFIG_TEACHERS_DAY_PATH,
-        json={
-            "enabled": True,
-            "reasonCode": AuditReasonCode.ROUTINE_OPS.value,
-            "reasonText": "Enabling Teachers Day promo",
-        },
-        headers=csrf_headers(client) | {"Origin": ORIGIN},
-    )
-
-    assert response.status_code == 200
-    body = response.json()
-    assert body["enabled"] is True
-    assert body["discountPercent"] == 30
-
-    # Redis check
-    assert await read_teachers_day_enabled(container.redis) is True
-
-    # Audit log check
-    async with container.session_factory() as session:
-        rows = (
-            (
-                await session.execute(
-                    sa.select(AdminAuditRow).where(
-                        AdminAuditRow.action == AuditAction.CONFIG_COMMIT
-                    )
-                )
-            )
-            .scalars()
-            .all()
-        )
-    assert len(rows) == 1
-    row = rows[0]
-    assert row.subject_type == "config"
-    assert row.subject_id == "teachers_day"
-    assert row.reason_code == AuditReasonCode.ROUTINE_OPS.value
-    assert row.reason_text == "Enabling Teachers Day promo"
-    assert row.actor_username == "owner-account"
-
-
-async def test_set_teachers_day_refuses_missing_reason_code(
-    container: AdminContainer, client: httpx.AsyncClient
-) -> None:
-    await signed_in(container, client, role=AdminRole.OWNER)
-
-    response = await client.post(
-        CONFIG_TEACHERS_DAY_PATH,
-        json={"enabled": True},
         headers=csrf_headers(client) | {"Origin": ORIGIN},
     )
 

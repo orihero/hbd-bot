@@ -54,6 +54,7 @@ from bayram.db.user_profiles import SqlUserProfiles
 from bayram.db.vendor_usage import DbUsageSink
 from bayram.entitlements import EntitlementStore, resolve_entitlement_policy
 from bayram.errors import ConfigError, PipelineError
+from bayram.free_song_guard import PLACEHOLDER_PREFIX, resolve_rhmt_credentials
 from bayram.logging import get_logger
 from bayram.lyric_budget import LyricBudgetStore, resolve_lyric_budget_policy
 from bayram.names import name_similarity
@@ -64,7 +65,7 @@ from bayram.pipeline.events import ProgressSink
 from bayram.pipeline.moderation import AllowAllModerator
 from bayram.pipeline.orchestrator import KitPipeline
 from bayram.rhmt.client import RhmtClient
-from bayram.rhmt.provider import RhmtCheckoutProvider
+from bayram.rhmt.provider import RhmtCheckoutProvider, SqlRhmtInvoiceStore
 from bayram.rhmt.settings import build_rhmt_settings
 from bayram.runtime.providers import ProviderSet, build_provider_set
 from bayram.storage import LocalFileStorage
@@ -335,6 +336,18 @@ class AppContainer:
         # block gate and the in-flight cap, both of which count on rows this call writes.
         return CreditGatedPaymentProvider(self.payment, self.credits)
 
+    @property
+    def render_gate_is_free(self) -> bool:
+        """Whether the worker's render gate would authorise every order without a credit.
+
+        True exactly when :meth:`_render_gate` hands back the bare no-op provider, which is the
+        ``credits is None`` branch. Read by ``bayram.free_song_guard.refuse_a_free_render_gate``
+        at boot, so production refuses that wiring instead of rendering every order for free.
+        A property over the real method rather than a second ``credits is None`` test, so the
+        check cannot drift from what the gate actually does.
+        """
+        return isinstance(self._render_gate(), NoopPaymentProvider)
+
     async def aclose(self) -> None:
         """Release pools and connections. Safe to call twice, and safe with no providers."""
         if self.providers is not None:
@@ -363,14 +376,18 @@ def _build_rhmt_provider(
     settings: Settings,
     *,
     ledger: PaymentIntentOpener,
+    session_factory: async_sessionmaker[AsyncSession],
     paused: Callable[[], Awaitable[bool]] | None = None,
 ) -> RhmtCheckoutProvider:
     rhmt_settings = build_rhmt_settings()
-    app_id = (
-        rhmt_settings.rhmt_application_id or settings.rhmt_application_id or "placeholder_app_id"
-    )
-    secret = rhmt_settings.rhmt_secret.get_secret_value() or "placeholder_secret"
-    store_id = rhmt_settings.rhmt_store_id or settings.rhmt_store_id or 0
+    # Resolved through the SAME function the production boot refusal judges
+    # (``bayram.free_song_guard.refuse_placeholder_rhmt_credentials``), so the values checked are
+    # the values built from. The placeholders below survive for development only: in
+    # production the bot refuses to boot before this line can reach one (§4.0 F2).
+    credentials = resolve_rhmt_credentials(settings, rhmt_settings)
+    app_id = credentials.application_id or f"{PLACEHOLDER_PREFIX}_app_id"
+    secret = credentials.secret or f"{PLACEHOLDER_PREFIX}_secret"
+    store_id = credentials.store_id
     base_url = settings.rhmt_checkout_base_url or rhmt_settings.resolved_base_url
     callback_url = settings.rhmt_callback_url or rhmt_settings.rhmt_callback_url
     return_url = settings.rhmt_return_url or rhmt_settings.rhmt_return_url
@@ -384,6 +401,8 @@ def _build_rhmt_provider(
     return RhmtCheckoutProvider(
         ledger,
         client,
+        # The invoice uuid the worker's reconcile poll asks Rahmat about (§4.0 F5).
+        invoices=SqlRhmtInvoiceStore(session_factory),
         store_id=store_id,
         callback_url=callback_url,
         return_url=return_url,
@@ -611,7 +630,10 @@ def build_checkout(
         if rail == "rhmt":
             providers.append(
                 _build_rhmt_provider(
-                    settings, ledger=ledger, paused=_gated(paused, rail_enabled, rail)
+                    settings,
+                    ledger=ledger,
+                    session_factory=session_factory,
+                    paused=_gated(paused, rail_enabled, rail),
                 )
             )
         elif rail == "payme":

@@ -26,10 +26,9 @@ Redis is unwell". The env flag is the hard off; this is a convenience with a kno
 failure mode, and must not be relied on as a control.
 
 **A switch is never deleted, only written.** Off is an explicit ``"0"`` and on an explicit
-``"1"``. Deleting on off — the shape ``bayram.teachers_day`` uses — would make "off" and "never
-set" the same state, and since never-set reads as ON here, switching a rail off would switch
-it on. A write that fails is loud (:class:`bayram.errors.StorageError`): the owner is about to
-act on believing the rail is shut.
+``"1"``. Deleting on off would make "off" and "never set" the same state, and since never-set
+reads as ON here, switching a rail off would switch it on. A write that fails is loud
+(:class:`bayram.errors.StorageError`): the owner is about to act on believing the rail is shut.
 
 **The wired list is published for the admin process**, which cannot read ``bot.env``: the bot
 writes it to :data:`WIRED_RAILS_KEY` at boot (no TTL) and the admin panel reads it back to grey
@@ -37,8 +36,9 @@ out rails that are not live. ``None`` from :func:`read_wired_rails` means "the b
 which the panel must render as unknown rather than as "nothing is wired".
 
 This module imports no rail package and no Redis client; the client is duck-typed (``get`` and
-``set``), matching ``bayram.teachers_day`` and the fake in ``tests/test_admin/conftest.py``,
-which has no ``mget`` — hence one ``get`` per rail in :func:`read_rail_switches`.
+``set``), matching ``bayram.providers.music.switch`` and the fake in
+``tests/test_admin/conftest.py``, which has no ``mget`` — hence one ``get`` per rail in
+:func:`read_rail_switches`.
 """
 
 from __future__ import annotations
@@ -68,7 +68,7 @@ __all__ = [
 _LOG = get_logger(__name__)
 
 #: One key per rail: ``bayram:config:checkout_rail:<name>``. Namespaced beside the other owner
-#: switches (``bayram:config:teachers_day``), spelled once because the writer (admin) and the
+#: switches (``bayram:config:music_provider``), spelled once because the writer (admin) and the
 #: readers (bot, rail providers) are different processes.
 RAIL_SWITCH_KEY_PREFIX: Final[str] = "bayram:config:checkout_rail:"
 #: Comma-separated rail names in routing order, written by the bot at boot with no TTL.

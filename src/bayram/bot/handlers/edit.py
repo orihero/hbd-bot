@@ -33,7 +33,7 @@ from bayram.bot.keyboards import copy_lyrics_keyboard, edit_options_keyboard
 from bayram.bot.middleware import resolve_language
 from bayram.bot.screens import Screen, menu_screen
 from bayram.bot.states import Wizard, WizardStep
-from bayram.contracts import is_ok
+from bayram.contracts import RETIRED_OCCASIONS, is_ok
 from bayram.logging import get_logger
 
 __all__ = ["build_router"]
@@ -56,7 +56,14 @@ async def handle_edit_menu(
             draft = WizardDraft(
                 session_id=uuid4().hex,
                 ui_language=language,
-                occasion=order.brief.occasion,
+                # A song delivered on an occasion that has since been retired (Teachers' Day,
+                # ``contracts.RETIRED_OCCASIONS``) is edited as its offered successor — the
+                # same reading ``pipeline.prompts.occasion_brief`` gives a replayed brief.
+                # Copying the retired value in would have ``load_draft`` clear it on the next
+                # read, and the occasion question would then hijack every edit option: a
+                # customer who only wanted a new genre would be asked for an occasion, and
+                # picking one would drop the lyric they were already delivered.
+                occasion=RETIRED_OCCASIONS.get(order.brief.occasion, order.brief.occasion),
                 genre=order.brief.genre,
                 vocal_gender=order.brief.vocal_gender,
                 note=order.brief.note,

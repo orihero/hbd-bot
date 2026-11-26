@@ -41,12 +41,9 @@ from bayram.admin.schemas.config_view import (
     MusicProviderConfigView,
     SetCheckoutRailRequest,
     SetMusicProviderRequest,
-    SetTeachersDayRequest,
-    TeachersDayConfigView,
     to_checkout_rails_config_view,
     to_config_view,
     to_music_provider_config_view,
-    to_teachers_day_config_view,
 )
 from bayram.admin.security.permissions import Permission
 from bayram.checkout_rails import read_rail_switches, read_wired_rails, write_rail_enabled
@@ -59,26 +56,19 @@ from bayram.providers.music.switch import (
     read_music_provider,
     write_music_provider,
 )
-from bayram.teachers_day import (
-    TEACHERS_DAY_DISCOUNT_PERCENT,
-    read_teachers_day_enabled,
-    write_teachers_day_enabled,
-)
 
 __all__ = [
     "CONFIG_CHECKOUT_RAILS_PATH",
     "CONFIG_MUSIC_PROVIDER_PATH",
     "CONFIG_PATH",
-    "CONFIG_TEACHERS_DAY_PATH",
     "build_config_manage_router",
     "build_config_router",
 ]
 
 CONFIG_PATH: Final[str] = f"{API_PREFIX}/config"
 CONFIG_MUSIC_PROVIDER_PATH: Final[str] = f"{CONFIG_PATH}/music-provider"
-CONFIG_TEACHERS_DAY_PATH: Final[str] = f"{CONFIG_PATH}/teachers-day"
 #: The owner's per-rail sale switch (``DECISIONS.md D28``). Read by every role, written by
-#: the owner alone, exactly like the two switches above.
+#: the owner alone, exactly like the music-provider switch above.
 CONFIG_CHECKOUT_RAILS_PATH: Final[str] = f"{CONFIG_PATH}/checkout-rails"
 
 
@@ -111,14 +101,6 @@ def build_config_router() -> APIRouter:
         """The active music provider from Redis, falling back to default."""
         active = await read_music_provider(container.redis, default=PROVIDER_ELEVENLABS)
         return to_music_provider_config_view(active_provider=active)
-
-    @router.get(CONFIG_TEACHERS_DAY_PATH)
-    async def get_teachers_day_config(container: Container) -> TeachersDayConfigView:
-        """The Teachers' Day feature switch state from Redis."""
-        enabled = await read_teachers_day_enabled(container.redis)
-        return to_teachers_day_config_view(
-            enabled=enabled, discount_percent=TEACHERS_DAY_DISCOUNT_PERCENT
-        )
 
     @router.get(CONFIG_CHECKOUT_RAILS_PATH)
     async def get_checkout_rails_config(container: Container) -> CheckoutRailsConfigView:
@@ -163,37 +145,6 @@ def build_config_manage_router() -> APIRouter:
             now=now,
         )
         return to_music_provider_config_view(active_provider=active)
-
-    @router.post(CONFIG_TEACHERS_DAY_PATH)
-    async def set_teachers_day(
-        body: SetTeachersDayRequest,
-        db: Db,
-        admin: Admin,
-        container: Container,
-    ) -> TeachersDayConfigView:
-        """Switch the Teachers' Day feature flag. Owner only. Audited."""
-        now = utc_now()
-        unwrap(await write_teachers_day_enabled(container.redis, body.enabled))
-        enabled = await read_teachers_day_enabled(container.redis)
-        await audit_sink.record(
-            db,
-            container,
-            AuditEntry(
-                action=AuditAction.CONFIG_COMMIT,
-                actor_id=admin.admin_user_id,
-                actor_username=admin.username[:ACTOR_USERNAME_LENGTH],
-                actor_role=admin.role,
-                subject_type="config",
-                subject_id="teachers_day",
-                reason_code=body.reason_code,
-                reason_ref=body.reason_ref,
-                reason_text=body.reason_text,
-            ),
-            now=now,
-        )
-        return to_teachers_day_config_view(
-            enabled=enabled, discount_percent=TEACHERS_DAY_DISCOUNT_PERCENT
-        )
 
     @router.post(CONFIG_CHECKOUT_RAILS_PATH)
     async def set_checkout_rail(

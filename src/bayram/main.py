@@ -12,14 +12,16 @@ The branch is exactly one decision (``use_fake_providers``), and everything down
 it is the same objects wired the same way, because a demo path that exercises different
 code proves nothing about the thing you are demonstrating.
 
-**This process also refuses to start on three configurations that would be silently
-expensive** — see :func:`refuse_an_unsafe_checkout_rail`. They run before anything is built,
-they are about configuration alone, and each of them protects a failure that nothing else in
-the process could ever notice: a live payment rail feeding a credit meter that is switched
-off, another process's credential within reach of this one in production, and a checkout link
-that outlives the draft it was sold against. Refusing a boot is a heavy answer and is the
-right one here for the same reason ``verify_host`` is: the alternative is one customer at a
-time discovering it.
+**This process also refuses to start on configurations that would be silently expensive**
+— see :func:`refuse_an_unsafe_checkout_rail`. They run before anything is built, they are
+about configuration alone, and each of them protects a failure that nothing else in the
+process could ever notice: a live payment rail feeding a credit meter that is switched off,
+another process's credential within reach of this one in production, a checkout link that
+outlives the draft it was sold against, and — in production only — any wiring that hands out
+a song for nothing (the stub rail, placeholder Rahmat credentials, a no-op render gate;
+``bayram.free_song_guard``, ``WEB_AND_MINI_APP_BUILD_PLAN §4.0 F2``). Refusing a boot is a
+heavy answer and is the right one here for the same reason ``verify_host`` is: the
+alternative is one customer at a time discovering it.
 """
 
 from __future__ import annotations
@@ -55,6 +57,11 @@ from bayram.config import FOREIGN_SECRET_ENV_VARS, Settings, env_file, load_sett
 from bayram.db.channel_attributions import SqlChannelAttributions
 from bayram.db.support_tickets import SqlSupportTickets
 from bayram.errors import BayramError, ConfigError
+from bayram.free_song_guard import (
+    refuse_a_free_rail,
+    refuse_a_free_render_gate,
+    refuse_placeholder_rhmt_credentials,
+)
 from bayram.logging import configure_logging, get_logger
 from bayram.payme.pause import is_paused
 from bayram.pipeline.content import LlmContentWriter
@@ -70,7 +77,6 @@ from bayram.runtime.jobs import (
 from bayram.runtime.startup import verify_host
 from bayram.runtime.submitter import ArqOrderSubmitter, InProcessOrderSubmitter
 from bayram.support import resolve_support_quota
-from bayram.teachers_day import read_teachers_day_enabled
 
 __all__ = [
     "main",
@@ -120,7 +126,7 @@ def _reachable_foreign_secrets() -> tuple[str, ...]:
 
 
 def refuse_an_unsafe_checkout_rail(settings: Settings) -> None:
-    """Three boot refusals about money. Raises ``ConfigError``; returns ``None`` when safe.
+    """Boot refusals about money. Raises ``ConfigError``; returns ``None`` when safe.
 
     Called before anything is built, because each of these is a statement about configuration
     alone and none of them needs a database, a Redis or a vendor. A process that is going to
@@ -154,6 +160,12 @@ def refuse_an_unsafe_checkout_rail(settings: Settings) -> None:
     not start being checked then. It cannot fail today — the field is bounded at 24 hours and
     the draft clock is fourteen days — and it is here for the day either number moves, which
     is precisely when nobody will be thinking about the other one.
+
+    **5. A free song in production** (``WEB_AND_MINI_APP_BUILD_PLAN §4.0 F2``). The stub as the
+    only rail, a dark credit meter, and a Rahmat rail built on placeholder credentials — each
+    refused only when ``environment`` is ``prod``, and LAST, so a host that is wrong in one of
+    the ways above is told about that first. The checks live in ``bayram.free_song_guard``
+    because the worker and the Payme gateway run their own halves of them.
     """
     # TWO predicates, and keeping them apart is what lets a stub + checkout.uz deployment boot
     # (DECISIONS.md D28). ``takes_money`` is "any rail can charge a card", which is what the
@@ -236,6 +248,11 @@ def refuse_an_unsafe_checkout_rail(settings: Settings) -> None:
             },
         )
 
+    # **5.** Prod only; see ``bayram.free_song_guard`` for why each one cannot trip a host that
+    # is actually selling. The Rahmat check reads ``.env.rhmt`` exactly as the builder will.
+    refuse_a_free_rail(settings)
+    refuse_placeholder_rhmt_credentials(settings)
+
 
 def _fsm_storage(settings: Settings) -> BaseStorage:
     """Redis in production so a restart does not throw away a half-typed wizard.
@@ -312,18 +329,6 @@ def _music_provider_reader(
 
     async def read() -> str:
         return await read_music_provider(pool, default=default)
-
-    return read
-
-
-def _teachers_day_reader(
-    pool: ArqRedis | None, default: bool
-) -> Callable[[], Awaitable[bool]] | None:
-    if pool is None:
-        return None
-
-    async def read() -> bool:
-        return await read_teachers_day_enabled(pool, default=default)
 
     return read
 
@@ -443,7 +448,7 @@ async def resolve_return_urls(settings: Settings, bot: Bot) -> Settings:
 
 async def run(settings: Settings, *, data_root: Path | None = None) -> None:
     """Build everything, poll until interrupted, then release it all."""
-    # Before anything is built: three statements about configuration alone, each of which
+    # Before anything is built: statements about configuration alone, each of which
     # would otherwise fail silently and on the money path. See the function's docstring.
     refuse_an_unsafe_checkout_rail(settings)
     verify_host(settings)
@@ -464,6 +469,14 @@ async def run(settings: Settings, *, data_root: Path | None = None) -> None:
         music_provider_resolver=_music_provider_reader(pool, default=settings.music_provider),
         rail_enabled=rail_switch,
     )
+    # The render gate as built, not as configured: refused in production when it would be the
+    # bare no-op provider (§4.0 F2). After the container because that is the only place the
+    # gate exists; the container is released before the refusal propagates.
+    try:
+        refuse_a_free_render_gate(container)
+    except ConfigError:
+        await container.aclose()
+        raise
     # Published for the admin panel, which cannot read ``bot.env`` and so cannot otherwise
     # tell a rail switched off by the owner from one this deployment never wired. Best-effort
     # and never raises: a missing value only greys the panel's switches as "unknown".
@@ -578,7 +591,6 @@ async def run(settings: Settings, *, data_root: Path | None = None) -> None:
             if container.session_factory is not None
             else None
         ),
-        teachers_day_reader=_teachers_day_reader(pool, default=settings.teachers_day_enabled),
         # Which price buttons the paywall and ``/balance`` may draw, in routing order, and the
         # owner's switch over each. The SAME list ``build_checkout`` built the composite from
         # and the SAME reader it gated the rails with: a button drawn for a rail the provider

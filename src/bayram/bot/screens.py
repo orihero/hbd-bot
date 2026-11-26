@@ -139,12 +139,19 @@ def resolve_step(step: WizardStep, draft: WizardDraft) -> WizardStep:
     a different one. That is why the own-lyrics path resolves to LYRICS and never to NAME:
     it has no NAME.
     """
+    if draft.occasion is None and step not in (WizardStep.UI_LANGUAGE, WizardStep.OCCASION):
+        # Every order starts at the occasion and every path needs one, so a draft without
+        # one can render nothing past it. This is how a draft parked on a RETIRED occasion
+        # gets back to the question: ``draft.load_draft`` clears it, and this sends the
+        # customer to choose again from whatever step they pressed on (see
+        # ``contracts.RETIRED_OCCASIONS``).
+        return WizardStep.OCCASION
     if step is WizardStep.NAME_CONFIRM:
         # No longer a screen: a customer parked here by a release that still had it is
         # moved FORWARD, to where ✅ would have taken them. See ``states.PARKED_ONLY_STEPS``.
         # Checked before the per-path branches below, which return a step they do not know
         # unchanged — and an unchanged NAME_CONFIRM would never stop resolving.
-        if draft.recipient is None and not (draft.is_own_lyrics or draft.is_teachers_day):
+        if draft.recipient is None and not draft.is_own_lyrics:
             return WizardStep.NAME
         return WizardStep.OUTPUT_LANGUAGE
     if draft.is_own_lyrics:
@@ -152,14 +159,6 @@ def resolve_step(step: WizardStep, draft: WizardDraft) -> WizardStep:
             # LYRICS is second in this order, so it is the earliest thing that can be
             # missing and the only one the customer can act on from a stale Confirm.
             return WizardStep.LYRICS if draft.lyrics is None else WizardStep.OUTPUT_LANGUAGE
-        return step
-    if draft.is_teachers_day:
-        if step is WizardStep.CONFIRM and not draft.is_complete:
-            if draft.lyrics is None:
-                return WizardStep.LYRICS
-            if draft.missing_answers:
-                return WizardStep.OUTPUT_LANGUAGE
-            return WizardStep.NOTE
         return step
     if step is WizardStep.NOTE and draft.recipient is None:
         # The name comes before the note now, and the note is asked about the person by
@@ -176,12 +175,7 @@ def resolve_step(step: WizardStep, draft: WizardDraft) -> WizardStep:
     return step
 
 
-def menu_screen(
-    language: Language,
-    *,
-    is_first_time: bool = False,
-    teachers_day_enabled: bool = False,
-) -> Screen:
+def menu_screen(language: Language, *, is_first_time: bool = False) -> Screen:
     """The home screen: one question and the persistent keyboard under it.
 
     ``is_first_time`` is the whole of the argument about how much to say here.
@@ -199,7 +193,7 @@ def menu_screen(
     body = translate("menu.prompt", language)
     if is_first_time:
         body = f"{translate('start.welcome', language)}\n\n{body}"
-    return Screen(body, main_menu_keyboard(language, teachers_day_enabled=teachers_day_enabled))
+    return Screen(body, main_menu_keyboard(language))
 
 
 def checkout_link_screen(
@@ -399,7 +393,6 @@ def render_step(
     *,
     credits_note: str | None = None,
     offer: CheckoutOffer | None = None,
-    teachers_day_enabled: bool = False,
 ) -> Screen:
     """Render any wizard step. Total over :class:`WizardStep`; never raises.
 
@@ -424,10 +417,8 @@ def render_step(
         case WizardStep.UI_LANGUAGE:
             return _parked_language_screen(language)
         case WizardStep.OCCASION:
-            enabled = teachers_day_enabled or draft.is_teachers_day
             return Screen(
-                translate("wizard.occasion.prompt", language),
-                occasion_keyboard(language, teachers_day_enabled=enabled),
+                translate("wizard.occasion.prompt", language), occasion_keyboard(language)
             )
         case WizardStep.GENRE:
             return Screen(translate("wizard.genre.prompt", language), genre_keyboard(language))
@@ -440,8 +431,8 @@ def render_step(
         case WizardStep.NAME:
             return _name_screen(draft)
         case WizardStep.NAME_CONFIRM:
-            # ``resolve_step`` returns the bring-your-own and Teachers' Day drafts unchanged,
-            # and neither path ever had this step; recursing on NAME_CONFIRM would never end.
+            # ``resolve_step`` returns the bring-your-own draft unchanged, and that path never
+            # had this step; recursing on NAME_CONFIRM would never end.
             forward = resolve_step(step, draft)
             if forward is WizardStep.NAME_CONFIRM:
                 forward = WizardStep.OUTPUT_LANGUAGE
@@ -481,9 +472,7 @@ def _note_screen(draft: WizardDraft) -> Screen:
     language = draft.ui_language
     note = draft.note.strip()
     recipient = draft.recipient
-    if draft.is_teachers_day:
-        prompt = translate("wizard.note.teachers_day_prompt", language, limit=MAX_NOTE_CHARS)
-    elif recipient is not None:
+    if recipient is not None:
         # The name is asked first on the writer's path, so the note can be about somebody.
         prompt = translate(
             "wizard.note.prompt_named", language, limit=MAX_NOTE_CHARS, name=recipient.display
@@ -494,7 +483,7 @@ def _note_screen(draft: WizardDraft) -> Screen:
     if note:
         parts.append(_quoted(note))
     privacy = translate("wizard.note.privacy_line", language).strip()
-    if privacy and not draft.is_teachers_day:
+    if privacy:
         parts.append(privacy)
     return Screen(
         "\n\n".join(parts),
@@ -772,7 +761,7 @@ def _confirm_screen(
         or genre is None
         or vocal_gender is None
         or output_language is None
-        or (recipient is None and not draft.is_own_lyrics and not draft.is_teachers_day)
+        or (recipient is None and not draft.is_own_lyrics)
     ):
         # The downgrade wins over the offer. A draft this screen cannot render is not a
         # screen a price belongs on, and the step it resolves to is never CONFIRM.
@@ -780,18 +769,6 @@ def _confirm_screen(
     if offer is not None and offer.is_paywalled:
         return _paywall_screen(language, offer)
     notes = _confirm_notes(language, credits_note, offer)
-    if draft.is_teachers_day:
-        sender = draft.note.strip() or translate("wizard.confirm.no_sender", language)
-        text = translate(
-            "wizard.confirm.summary_teachers_day",
-            language,
-            occasion=occasion_label(occasion, language),
-            genre=genre_label(genre, language),
-            vocal_gender=vocal_gender_label(vocal_gender, language),
-            output_language=language_label(output_language, language),
-            sender=sender,
-        )
-        return Screen("\n\n".join((text, *notes)), confirm_keyboard(language))
     if recipient is None:
         # The own-lyrics summary. It is headlined by the SONG rather than by a person,
         # because there is no person: the wizard never asked. The note row is gone with the

@@ -35,9 +35,8 @@ The bot offers dedicated categories tailored to different life moments:
 | 6 | **Toʻy / Свадьба** | Wedding congratulations for newlyweds (*Kelin-Kuyov*), engagements (*Fotiha*). |
 | 7 | **Bolalar uchun / Для детей** | Cheerful, magical songs for kids' birthdays and baby showers. |
 | 8 | **Bayram / Праздник** | Calendar holidays (New Year, March 8, Navro'z, etc.). |
-| 9 | **O'qituvchilar kuni / День учителя** | Dedicated holiday category for honoring teachers and mentors. |
-| 10 | **Sababsiz / Без повода** | "Just because" — unexpected smiles on a random Tuesday. |
-| 11 | **Boshqa sabab / Свой повод** | Open-ended custom occasion. |
+| 9 | **Sababsiz / Без повода** | "Just because" — unexpected smiles on a random Tuesday. |
+| 10 | **Boshqa sabab / Свой повод** | Open-ended custom occasion. |
 
 ---
 

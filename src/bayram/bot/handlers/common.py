@@ -114,7 +114,6 @@ async def show_step(
     *,
     credits_note: str | None = None,
     offer: CheckoutOffer | None = None,
-    teachers_day_enabled: bool = False,
 ) -> WizardStep:
     """Persist the draft, move the FSM to ``step`` and put its screen up.
 
@@ -154,7 +153,6 @@ async def show_step(
             draft,
             credits_note=credits_note,
             offer=offer,
-            teachers_day_enabled=teachers_day_enabled,
         ),
     )
     return shown
@@ -441,7 +439,6 @@ async def reset_to_welcome(event: Event, state: FSMContext, deps: BotDeps) -> No
         state,
         draft,
         WizardStep.OCCASION,
-        teachers_day_enabled=await deps.is_teachers_day_enabled(),
     )
 
 

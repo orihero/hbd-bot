@@ -77,6 +77,9 @@ of them now, each in its own module and each registered here:
   module: an unposted card and an undelivered reply are both already visible to an operator —
   on the board and on the ticket's timeline — where a settled-but-unannounced payment was
   visible to nobody, which is the whole reason ``run_payme_sweep`` has a third arm.
+* the two checkout.uz jobs and the Rahmat reconcile poll (:mod:`bayram.checkoutuz.jobs`,
+  :mod:`bayram.rhmt.jobs`) — the rails' backstops for a webhook or callback that never arrived,
+  each settling through its rail's own settlement so a late callback can never grant twice.
 
 The registration is here rather than in each job's own module because ARQ needs one class
 naming every job the process can run, and one place naming them is what keeps the enqueue
@@ -129,6 +132,7 @@ from bayram.pipeline.events import (
 )
 from bayram.pipeline.outcome import PipelineOutcome
 from bayram.pipeline.worker import KIT_JOB_NAME
+from bayram.rhmt.jobs import RHMT_POLL_JOB_NAME, run_rhmt_poll
 from bayram.runtime.activity_job import (
     ACTIVITY_SNAPSHOT_CRON_HOUR,
     ACTIVITY_SNAPSHOT_CRON_MINUTE,
@@ -194,6 +198,8 @@ __all__ = [
     "reconcile_checkoutuz_order",
     "run_checkoutuz_poll",
     "checkoutuz_poll_minutes",
+    "run_rhmt_poll",
+    "rhmt_poll_minutes",
     "build_kit_worker_settings",
     "KIT_JOB_NAME",
     "RETENTION_JOB_NAME",
@@ -210,6 +216,7 @@ __all__ = [
     "SUPPORT_VERIFY_JOB_NAME",
     "CHECKOUTUZ_RECONCILE_JOB_NAME",
     "CHECKOUTUZ_POLL_JOB_NAME",
+    "RHMT_POLL_JOB_NAME",
     "CONTAINER_CTX_KEY",
     "BOT_CTX_KEY",
     "STORAGE_CTX_KEY",
@@ -830,6 +837,37 @@ def checkoutuz_poll_minutes(settings: Settings) -> tuple[int, ...]:
     taken = {
         *sweep_minutes(settings),
         *BROADCAST_DUE_CRON_MINUTE,
+        # The Rahmat poll's minutes are reserved FIRST and this poll yields to them, so the
+        # two never meet whatever either cadence is set to — at the defaults (:01/:06/… and
+        # :03/:08/…) neither loses a minute. One direction only, so neither function calls the
+        # other back.
+        *(rhmt_poll_minutes(settings) if settings.rhmt_poll_enabled else ()),
+        RETENTION_CRON_MINUTE,
+        VENDOR_BALANCE_CRON_MINUTE,
+        ACTIVITY_SNAPSHOT_CRON_MINUTE,
+    }
+    free = tuple(minute for minute in candidates if minute not in taken)
+    return free or candidates
+
+
+def rhmt_poll_minutes(settings: Settings) -> tuple[int, ...]:
+    """Which minutes past the hour :func:`run_rhmt_poll` fires on (§4.0 F5).
+
+    :func:`checkoutuz_poll_minutes`' rule, from :03 rather than :01: at the shipped five that is
+    :03, :08, … :58, which no other entry uses — the Payme sweep owns :00/:05/…, checkout.uz
+    :01/:06/…, the broadcast due sweep :04/:09/… — and the hourly minutes (retention :17,
+    balances :43, the snapshot :07) are filtered out, which at the default skips :43 only. A
+    skipped minute stretches one gap; if the filter would leave nothing, the unfiltered set is
+    used, because a poll that never runs strands every payment whose callback was lost.
+
+    checkout.uz's minutes are NOT filtered here: that poll yields to this one instead (see
+    :func:`checkoutuz_poll_minutes`), so the pair never collides and neither function needs the
+    other's answer to compute its own.
+    """
+    candidates = tuple(range(3, 60, settings.rhmt_poll_minutes))
+    taken = {
+        *sweep_minutes(settings),
+        *BROADCAST_DUE_CRON_MINUTE,
         RETENTION_CRON_MINUTE,
         VENDOR_BALANCE_CRON_MINUTE,
         ACTIVITY_SNAPSHOT_CRON_MINUTE,
@@ -1024,6 +1062,17 @@ def build_kit_worker_settings(
                 max_tries=1,
                 timeout=settings.queue_job_timeout_s,
             ),
+            # THE RAHMAT RECONCILE POLL (§4.0 F5), registered ALWAYS — even with the switch off —
+            # for checkout.uz's reason: ARQ dispatches by NAME, and a job enqueued by hand (or a
+            # stale cron entry in Redis across a restart) must resolve to a function. The name
+            # is stated, like every rail job's here, so a rename cannot silently orphan the
+            # cron entry below. ``max_tries=1``: the next run, minutes away, is the retry.
+            func(
+                run_rhmt_poll,
+                name=RHMT_POLL_JOB_NAME,
+                max_tries=1,
+                timeout=settings.queue_job_timeout_s,
+            ),
         ]
         # The FIL-7 retention schedule, on a clock at last. Hourly rather than nightly for
         # two reasons: every sweep is bounded by ``batch_size``, so a backlog is worked off
@@ -1198,6 +1247,28 @@ def build_kit_worker_settings(
                     run_checkoutuz_poll,
                     name=CHECKOUTUZ_POLL_JOB_NAME,
                     minute=checkoutuz_poll_minutes(settings),  # type: ignore[arg-type]
+                    run_at_startup=False,
+                    unique=True,
+                    max_tries=1,
+                    timeout=settings.queue_job_timeout_s,
+                )
+            )
+        # THE RAHMAT RECONCILE POLL — the backstop for a lost Rahmat callback (§4.0 F5,
+        # :mod:`bayram.rhmt.jobs`). Scheduled whenever ``BAYRAM_RHMT_POLL_ENABLED`` is on — the
+        # kill switch — and deliberately NOT on ``checkout_provider``: a Rahmat payment started
+        # before the rail was switched off must still settle. A deployment that never sold on
+        # Rahmat pays one indexed read per run and never builds a client. Credentials are not
+        # read here, at import, because they live in ``.env.rhmt``; the job resolves them per
+        # run and skips with a WARNING when it has intents to ask about and none to ask with.
+        #
+        # ``unique=True``/``run_at_startup=False``/``max_tries=1`` for the Payme sweep's reasons;
+        # the minutes come from :func:`rhmt_poll_minutes`, off every other entry's minute.
+        if settings.rhmt_poll_enabled:
+            cron_jobs.append(
+                cron(
+                    run_rhmt_poll,
+                    name=RHMT_POLL_JOB_NAME,
+                    minute=rhmt_poll_minutes(settings),  # type: ignore[arg-type]
                     run_at_startup=False,
                     unique=True,
                     max_tries=1,

@@ -134,6 +134,11 @@ all-or-nothing operation with its own rollback.
   records what the first build deliberately leaves out, and §9 Q2/Q3/Q7 are the open questions
   that need a human: who is in the support group, whether indefinite retention has a lawful
   basis, and who may answer a customer unreviewed.
+- [`WEB_AND_MINI_APP_PLAN.md`](product/WEB_AND_MINI_APP_PLAN.md) — web + Telegram Mini App options and the
+  owner decisions of 2026-11-26 (§0: Rahmat only, soʻm only, no Stars, Telegram login at pay).
+- [`WEB_AND_MINI_APP_MOCKUP_SPEC.md`](product/WEB_AND_MINI_APP_MOCKUP_SPEC.md) — screen-by-screen spec (MA-1…MA-9, W-1…W-4).
+- [`WEB_AND_MINI_APP_BUILD_PLAN.md`](product/WEB_AND_MINI_APP_BUILD_PLAN.md) — the build plan: processes, folder
+  structure, refactors (F1–F8, `src/bayram/app/`), milestones R0–M3.
 
 ### `research/`
 

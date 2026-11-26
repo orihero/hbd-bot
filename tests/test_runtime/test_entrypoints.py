@@ -32,6 +32,7 @@ from bayram.runtime.jobs import (
     PAYME_NOTIFY_JOB_NAME,
     PAYME_SWEEP_JOB_NAME,
     RETENTION_JOB_NAME,
+    RHMT_POLL_JOB_NAME,
     SEND_JOB_NAME,
     SUPPORT_CARD_JOB_NAME,
     SUPPORT_RELAY_JOB_NAME,
@@ -240,6 +241,9 @@ async def test_the_worker_registers_the_job_the_submitter_enqueues(settings: Set
         # by string, from the unsigned webhook; the poll is the rail's source of truth.
         CHECKOUTUZ_RECONCILE_JOB_NAME,
         CHECKOUTUZ_POLL_JOB_NAME,
+        # The Rahmat reconcile poll (§4.0 F5): the backstop for a lost Rahmat callback,
+        # registered whether or not its cron is switched on.
+        RHMT_POLL_JOB_NAME,
     ]
     assert worker_settings.max_jobs == settings.worker_concurrency
     assert worker_settings.job_timeout == settings.queue_job_timeout_s

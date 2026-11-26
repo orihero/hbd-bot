@@ -20,21 +20,17 @@ price interpolated INTO them cannot.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
-from typing import Any, Final
+from dataclasses import dataclass
+from typing import Final
 
 from bayram.config import Settings
-from bayram.contracts import Occasion
 
 __all__ = [
     "GROUPING_SPACE",
-    "TEACHERS_DAY_DISCOUNT_PERCENT",
     "format_amount",
     "Pricing",
     "CheckoutOffer",
 ]
-
-TEACHERS_DAY_DISCOUNT_PERCENT: Final[int] = 30
 
 #: U+00A0 NO-BREAK SPACE, and no other separator. A price is the one string on the checkout
 #: screen that must not be split across a line: "49" at the end of one line and "000 soʻm" at
@@ -133,15 +129,6 @@ class Pricing:
     def plan_amount(self) -> str:
         """The plan price as a person reads it, e.g. ``"49 000"``. No currency word."""
         return format_amount(self.plan_amount_minor)
-
-    def for_draft(self, draft: Any | None) -> Pricing:
-        """Return pricing adapted for the given draft (e.g. 30% discount on Teachers' Day)."""
-        if draft is not None and getattr(draft, "occasion", None) is Occasion.TEACHERS_DAY:
-            discounted_single = (
-                self.single_amount_minor * (100 - TEACHERS_DAY_DISCOUNT_PERCENT)
-            ) // 100
-            return replace(self, single_amount_minor=discounted_single)
-        return self
 
 
 @dataclass(frozen=True, slots=True)

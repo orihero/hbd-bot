@@ -295,7 +295,6 @@ async def handle_language_chosen(
         menu_screen(
             language,
             is_first_time=True,
-            teachers_day_enabled=await deps.is_teachers_day_enabled(),
         ),
     )
     if user is not None:
@@ -427,7 +426,6 @@ async def handle_contact_shared(
         menu_screen(
             language,
             is_first_time=True,
-            teachers_day_enabled=await deps.is_teachers_day_enabled(),
         ),
     )
     await fetch_and_store_avatar(bot, telegram_user_id=user.id, profiles=deps.profiles)
@@ -486,7 +484,6 @@ async def _resume_onboarding(
         event,
         menu_screen(
             language,
-            teachers_day_enabled=await deps.is_teachers_day_enabled(),
         ),
     )
 

@@ -15,7 +15,7 @@ from bayram.checkout import (
     PurchaseRequest,
 )
 from bayram.contracts import Err, Language, Ok, Result, err, ok
-from bayram.errors import CheckoutPausedError, PaymentError
+from bayram.errors import CheckoutError, CheckoutPausedError, PaymentError
 from bayram.rhmt.client import RhmtInvoice
 from bayram.rhmt.ports import RHMT_PROVIDER_NAME
 from bayram.rhmt.provider import RhmtCheckoutProvider
@@ -127,6 +127,20 @@ class FakeRhmtClient:
         )
 
 
+class FakeInvoiceStore:
+    """Records what the provider asked to store; can be told to fail or to find no open intent."""
+
+    def __init__(self, *, answer: Result[bool] | None = None) -> None:
+        self.calls: list[tuple[str, str]] = []
+        self._answer: Result[bool] = answer if answer is not None else ok(True)
+
+    async def record_invoice(
+        self, *, public_ref: str, rhmt_uuid: str, now: datetime
+    ) -> Result[bool]:
+        self.calls.append((public_ref, rhmt_uuid))
+        return self._answer
+
+
 async def _not_paused() -> bool:
     return False
 
@@ -142,6 +156,7 @@ async def test_rhmt_checkout_provider_charge_single_song_success() -> None:
     provider = RhmtCheckoutProvider(
         opener=opener,
         client=client,  # type: ignore[arg-type]
+        invoices=FakeInvoiceStore(),
         store_id=1010,
         callback_url="https://pay.bayrambot.uz/rhmt/callback",
         return_url="https://t.me/BayramBot",
@@ -190,6 +205,7 @@ async def test_rhmt_checkout_provider_charge_starter_plan() -> None:
     provider = RhmtCheckoutProvider(
         opener=opener,
         client=client,  # type: ignore[arg-type]
+        invoices=FakeInvoiceStore(),
         store_id=1010,
         callback_url="https://pay.bayrambot.uz/rhmt/callback",
         return_url="https://t.me/BayramBot",
@@ -223,6 +239,7 @@ async def test_rhmt_checkout_provider_paused_rail_refuses() -> None:
     provider = RhmtCheckoutProvider(
         opener=opener,
         client=client,  # type: ignore[arg-type]
+        invoices=FakeInvoiceStore(),
         store_id=1010,
         callback_url="https://pay.bayrambot.uz/rhmt/callback",
         return_url="https://t.me/BayramBot",
@@ -256,6 +273,7 @@ async def test_rhmt_checkout_provider_opener_failure() -> None:
     provider = RhmtCheckoutProvider(
         opener=opener,
         client=client,  # type: ignore[arg-type]
+        invoices=FakeInvoiceStore(),
         store_id=1010,
         callback_url="https://pay.bayrambot.uz/rhmt/callback",
         return_url="https://t.me/BayramBot",
@@ -347,3 +365,169 @@ async def test_composite_checkout_provider_routing() -> None:
     assert res3.value.provider == "payme"
     assert len(primary.calls) == 2
     assert len(secondary.calls) == 1
+
+
+def _provider(client: FakeRhmtClient, invoices: FakeInvoiceStore) -> RhmtCheckoutProvider:
+    return RhmtCheckoutProvider(
+        opener=FakeOpener(),
+        client=client,  # type: ignore[arg-type]
+        invoices=invoices,
+        store_id=1010,
+        callback_url="https://pay.bayrambot.uz/rhmt/callback",
+        return_url="https://t.me/BayramBot",
+        is_sandbox=True,
+        plan_songs=12,
+        plan_days=30,
+        language_of=lambda: Language.UZ_LATN,
+        paused=_not_paused,
+    )
+
+
+def _single() -> PurchaseRequest:
+    return PurchaseRequest(
+        telegram_user_id=12345,
+        product=Product.SINGLE,
+        amount_minor=700000,
+        currency="UZS",
+        idempotency_key="topup:12345:s1:0",
+    )
+
+
+async def test_the_invoice_uuid_is_recorded_against_the_intent_before_the_link_is_handed_out() -> (
+    None
+):
+    # §4.0 F5: the uuid is the only thing Rahmat's status endpoint can be asked about, so a
+    # link the customer can pay must be a link the worker's poll can reconcile.
+    invoices = FakeInvoiceStore()
+
+    res = await _provider(FakeRhmtClient(), invoices).charge(_single())
+
+    assert isinstance(res, Ok)
+    assert invoices.calls == [("ref_rhmt_123456", "uuid-rhmt-xyz")]
+
+
+async def test_a_link_whose_uuid_could_not_be_recorded_is_withheld() -> None:
+    invoices = FakeInvoiceStore(answer=err(PaymentError("database unavailable")))
+
+    res = await _provider(FakeRhmtClient(), invoices).charge(_single())
+
+    assert isinstance(res, Err)
+    assert isinstance(res.error, PaymentError)
+
+
+async def test_a_link_for_an_intent_that_is_no_longer_open_is_withheld() -> None:
+    invoices = FakeInvoiceStore(answer=ok(False))
+
+    res = await _provider(FakeRhmtClient(), invoices).charge(_single())
+
+    assert isinstance(res, Err)
+    assert isinstance(res.error, CheckoutError)
+
+
+async def test_no_uuid_is_recorded_when_rahmat_refuses_the_invoice() -> None:
+    client = FakeRhmtClient()
+    client.should_fail = True
+    invoices = FakeInvoiceStore()
+
+    res = await _provider(client, invoices).charge(_single())
+
+    assert isinstance(res, Err)
+    assert invoices.calls == []
+
+
+class ReplayingOpener(FakeOpener):
+    """``open_intent`` as the SQL ledger behaves: insert-or-ignore on the idempotency key.
+
+    The first open under a key fixes the row's amount; a later open under the same key returns
+    that row unchanged, whatever amount it was asked for.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._rows: dict[str, PaymentIntent] = {}
+
+    async def open_intent(self, **kwargs: Any) -> Result[PaymentIntent]:
+        key = kwargs["idempotency_key"]
+        if key in self._rows:
+            self.calls.append(dict(kwargs))
+            return ok(self._rows[key])
+        opened = await super().open_intent(**kwargs)
+        if isinstance(opened, Ok):
+            self._rows[key] = opened.value
+        return opened
+
+
+async def test_a_replayed_press_invoices_the_intents_amount_not_todays_price() -> None:
+    # §4.0 F1 review: the price can move while a Rahmat link is outstanding (an operator
+    # changing the configured price and restarting the bot). The second press reuses the
+    # idempotency key, the ledger hands back the row opened at the earlier price, and the
+    # callback checks the payment against THAT row — so the invoice must be for the row's
+    # amount, or a paid invoice is refused as a mismatch.
+    opener = ReplayingOpener()
+    client = FakeRhmtClient()
+    provider = RhmtCheckoutProvider(
+        opener=opener,
+        client=client,  # type: ignore[arg-type]
+        invoices=FakeInvoiceStore(),
+        store_id=1010,
+        callback_url="https://pay.bayrambot.uz/rhmt/callback",
+        return_url="https://t.me/BayramBot",
+        is_sandbox=True,
+        plan_songs=12,
+        plan_days=30,
+        language_of=lambda: Language.UZ_LATN,
+        paused=_not_paused,
+    )
+    earlier = PurchaseRequest(
+        telegram_user_id=12345,
+        product=Product.SINGLE,
+        amount_minor=490000,
+        currency="UZS",
+        idempotency_key="topup:12345:s1:0",
+    )
+    full_price = PurchaseRequest(
+        telegram_user_id=12345,
+        product=Product.SINGLE,
+        amount_minor=700000,
+        currency="UZS",
+        idempotency_key="topup:12345:s1:0",
+    )
+
+    first = await provider.charge(earlier)
+    second = await provider.charge(full_price)
+
+    assert isinstance(first, Ok)
+    assert isinstance(second, Ok)
+    assert [c["amount_minor"] for c in client.invoice_calls] == [490000, 490000]
+    # What the bot is told it will collect is what Rahmat was asked to collect.
+    assert second.value.amount_minor == 490000
+    assert second.value.reference == first.value.reference
+
+
+async def test_a_price_cut_also_keeps_the_intents_amount() -> None:
+    # The price LOWERED while a link is outstanding: the replay must not invoice the new, lower
+    # price against a row opened at the higher one either.
+    opener = ReplayingOpener()
+    client = FakeRhmtClient()
+    provider = RhmtCheckoutProvider(
+        opener=opener,
+        client=client,  # type: ignore[arg-type]
+        invoices=FakeInvoiceStore(),
+        store_id=1010,
+        callback_url="https://pay.bayrambot.uz/rhmt/callback",
+        return_url="https://t.me/BayramBot",
+        is_sandbox=True,
+        plan_songs=12,
+        plan_days=30,
+        language_of=lambda: Language.UZ_LATN,
+        paused=_not_paused,
+    )
+    key = "topup:12345:s1:0"
+    base = {"telegram_user_id": 12345, "product": Product.SINGLE, "currency": "UZS"}
+
+    await provider.charge(PurchaseRequest(amount_minor=700000, idempotency_key=key, **base))  # type: ignore[arg-type]
+    res = await provider.charge(PurchaseRequest(amount_minor=490000, idempotency_key=key, **base))  # type: ignore[arg-type]
+
+    assert isinstance(res, Ok)
+    assert [c["amount_minor"] for c in client.invoice_calls] == [700000, 700000]
+    assert res.value.amount_minor == 700000

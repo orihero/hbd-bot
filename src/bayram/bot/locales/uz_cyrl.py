@@ -270,7 +270,6 @@ CATALOGUE: Final[dict[str, str]] = {
     "menu.balance": "🎫 Лимитим",
     "menu.settings": "⚙️ Созламалар",
     "menu.help": "❓ Ёрдам",
-    "menu.teachers_day": "👩‍🏫 Устозлар куни (-30%)",
     # -- settings ------------------------------------------------------------
     # ``{language}`` — бу ўзгариш қўшадиган ягона ўрин эгалловчи, ва унга тил КОДИ эмас,
     # ``language.*`` ёзуви — тилнинг ўз ёзувидаги ўз номи — қўйилади: "Жорий тил: ru" бу
@@ -295,11 +294,6 @@ CATALOGUE: Final[dict[str, str]] = {
         "<b>ўзига хос одатлари, қизиқ воқеалар, севимли иборалари</b> "
         "ёки асосий тилак (<b>меҳр, ҳазил, миннатдорлик</b>)."
     ),
-    "wizard.note.teachers_day_prompt": (
-        "👩‍🏫 <b>Қўшиқ кимнинг номидан бўлсин?</b>\n\n"
-        "Масалан: <i>56-мактаб 9-«А» синфи</i> ёки <i>2013-йил битирувчилари</i>.\n\n"
-        "Матн қилиб ёзинг ({limit} белгигача) ёки ўтказиб юборинг."
-    ),
     "wizard.note.privacy_line": "",
     "wizard.note.too_long": "Бироз узун бўлди. Илтимос, {limit} белгидан ошмасин.",
     "wizard.name.prompt": (
@@ -316,9 +310,6 @@ CATALOGUE: Final[dict[str, str]] = {
     "wizard.output_language.prompt": "{name} учун қўшиқ қайси тилда бўлсин?",
     "wizard.output_language.prompt_noname": "Қўшиқ қайси тилда бўлсин?",
     "wizard.lyrics.writing": "✍️ {name} учун сўзларни ёзаяпман… бу бир дақиқагача олади.",
-    "wizard.lyrics.writing_teachers_day": (
-        "✍️ Устозлар учун сўзларни ёзаяпман… бу бир дақиқагача олади."
-    ),
     "wizard.lyrics.preview": (
         "<b>{title}</b>\n\n"
         "<b>{lyrics}</b>\n\n"
@@ -385,17 +376,6 @@ CATALOGUE: Final[dict[str, str]] = {
         "Сўзларингиз тайёр. Энди ёзиб оламан.\n\n"
         "Бошлаймизми?"
     ),
-    "wizard.confirm.summary_teachers_day": (
-        "<b>👩‍🏫 Устозлар учун қўшиқ</b>\n"
-        "{occasion}\n"
-        "{genre}\n"
-        "{vocal_gender}\n"
-        "🌐 {output_language}\n"
-        "✍️ Кимдан: {sender}\n\n"
-        "Сўзлар тайёр. Энди ёзиб оламиз.\n\n"
-        "Бошлаймизми?"
-    ),
-    "wizard.confirm.no_sender": "—",
     "wizard.lyrics.untitled": "Сизнинг қўшиғингиз",
     "wizard.expired": "Бу сессия ёпилди. Қайтадан бошлашимиз мумкин.",
     "wizard.cancelled": "Бекор қилинди — ҳеч нарса ясалмади ва ҳеч нарса сақланмади.",
@@ -485,7 +465,6 @@ CATALOGUE: Final[dict[str, str]] = {
     "occasion.kids": "👶 Болалар учун",
     "occasion.no_occasion": "🎶 Сабабсиз",
     "occasion.custom": "✨ Бошқа сабаб",
-    "occasion.teachers_day": "👩‍🏫 Устозлар куни",
     "genre.pop": "🎤 Поп",
     "genre.retro_estrada": "📻 Ретро эстрада",
     "genre.hip_hop": "🎧 Хип-хоп",

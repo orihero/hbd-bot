@@ -29,6 +29,8 @@ from arq.connections import RedisSettings
 
 from bayram.bot.app import build_bot, build_storage
 from bayram.config import Settings, load_settings
+from bayram.errors import ConfigError
+from bayram.free_song_guard import refuse_a_free_rail, refuse_a_free_render_gate
 from bayram.logging import configure_logging, get_logger
 from bayram.providers.music.switch import read_music_provider
 from bayram.runtime.container import build_container
@@ -55,7 +57,17 @@ _SETTINGS = _settings()
 
 
 async def build_dependencies() -> Mapping[str, Any]:
-    """Awaited once, at worker startup. Everything expensive is created here."""
+    """Awaited once, at worker startup. Everything expensive is created here.
+
+    **Refuses, in production, to render songs nobody paid for** (``WEB_AND_MINI_APP_BUILD_PLAN
+    §4.0 F2``): the stub as the only rail or a dark credit meter before anything is opened, and
+    a no-op render gate once the container exists. This process is the one that SPENDS a credit,
+    so it is the one that must not start with a gate that lets every order through — the bot's
+    refusals never ran here. Placeholder Rahmat credentials are deliberately NOT checked: the
+    worker never sells, and refusing it over a rail it never calls would stop delivery on a host
+    that is selling correctly (see ``bayram.free_song_guard.refuse_placeholder_rhmt_credentials``).
+    """
+    refuse_a_free_rail(_SETTINGS)
     verify_host(_SETTINGS)
     redis = (
         None
@@ -68,6 +80,17 @@ async def build_dependencies() -> Mapping[str, Any]:
         else (lambda: read_music_provider(redis, default=_SETTINGS.music_provider))
     )
     container = await build_container(_SETTINGS, music_provider_resolver=music_resolver)
+    try:
+        refuse_a_free_render_gate(container)
+    except ConfigError:
+        # Released before the refusal propagates, the way ``shutdown`` releases them —
+        # through ``getattr`` for the reason ``bayram.payme.container`` gives: the
+        # ``types-redis`` stubs predate ``aclose`` and shadow redis-py's own.
+        await container.aclose()
+        close_redis = getattr(redis, "aclose", None)
+        if close_redis is not None:
+            await close_redis()
+        raise
     _LOG.info(
         "worker dependencies built",
         extra={"is_fake": _SETTINGS.use_fake_providers, "environment": _SETTINGS.environment},

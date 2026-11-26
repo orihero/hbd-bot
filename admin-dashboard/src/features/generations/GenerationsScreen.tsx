@@ -47,7 +47,6 @@ type Translate = (path: TranslationPath, params?: Record<string, string | number
 import { AttemptDetailPanel } from "./AttemptDetailPanel";
 import { GeminiSpendBadge } from "./GeminiSpendBadge";
 import { MusicProviderSwitch } from "./MusicProviderSwitch";
-import { TeachersDaySwitch } from "./TeachersDaySwitch";
 import {
   GENERATION_KIND_KEY,
   NAME_STRATEGY_KEY,
@@ -1016,7 +1015,6 @@ export function GenerationsScreen(): JSX.Element {
           /* No subtitle. It printed the same count the Attempts tile does — see `stats`. */
           actions={
             <div className="flex flex-wrap items-center gap-3">
-              <TeachersDaySwitch />
               <MusicProviderSwitch />
               <GeminiSpendBadge />
               <ToolbarButton

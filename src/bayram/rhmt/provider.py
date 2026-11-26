@@ -3,6 +3,9 @@
 Implements ``bayram.checkout.CheckoutProvider``:
   - Opens a PaymentIntent row (provider="rhmt", public_ref as invoice_id)
   - Contacts Rahmat REST API to create an invoice and get checkout_url
+  - Records the invoice uuid in ``rhmt_invoices`` — every one, a re-press included — so the
+    worker's reconcile poll can ask Rahmat about a payment whose callback never arrived
+    (``WEB_AND_MINI_APP_BUILD_PLAN §4.0 F5``)
   - Returns unpaid Purchase(checkout_url=...) to redirect customer
 """
 
@@ -10,20 +13,81 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
-from typing import Final
+from typing import Final, Protocol
+
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from bayram.checkout import PaymentIntentOpener, Product, Purchase, PurchaseRequest
 from bayram.contracts import Err, Language, Result, err, ok
-from bayram.errors import CheckoutPausedError
+from bayram.db.guard import run_guarded
+from bayram.db.rhmt_sql import record_rhmt_invoice
+from bayram.errors import CheckoutError, CheckoutPausedError
 from bayram.logging import get_logger
 from bayram.rhmt.client import RhmtClient
 from bayram.rhmt.ports import RHMT_PROVIDER_NAME
 
-__all__ = ["RHMT_PROVIDER_NAME", "RhmtCheckoutProvider"]
+__all__ = [
+    "RHMT_PROVIDER_NAME",
+    "RhmtCheckoutProvider",
+    "RhmtInvoiceStore",
+    "SqlRhmtInvoiceStore",
+]
 
 _LOG = get_logger(__name__)
 
 _PAUSED_MESSAGE: Final[str] = "the checkout rail is paused; no intent was opened"
+
+
+class RhmtInvoiceStore(Protocol):
+    """The one write the bot needs after Multicard mints an invoice: remember its uuid.
+
+    ADDITIVE, like :class:`~bayram.checkout.PaymentIntentOpener` beside it: it inserts a row
+    for an intent that is still open and grants nothing, so it does not widen what a bot
+    process can do to money. Keyed by ``public_ref`` because that is what
+    :class:`~bayram.checkout.PaymentIntent` carries. Never raises.
+    """
+
+    async def record_invoice(
+        self, *, public_ref: str, rhmt_uuid: str, now: datetime
+    ) -> Result[bool]: ...
+
+
+class SqlRhmtInvoiceStore:
+    """:class:`RhmtInvoiceStore` over :func:`bayram.db.rhmt_sql.record_rhmt_invoice`.
+
+    One short transaction behind :func:`bayram.db.guard.run_guarded`, which turns a database
+    failure into an ``Err`` instead of an exception in the bot — ``SqlCheckoutUzPaymentStore``'s
+    shape. A re-pressed pay button mints another invoice on the same intent; every one is kept
+    and polled, because the customer can pay any link still in the chat. That is logged at
+    INFO with the count, so an operator can see a customer holding several live links.
+    """
+
+    __slots__ = ("_sessions",)
+
+    def __init__(self, session_factory: async_sessionmaker[AsyncSession]) -> None:
+        self._sessions = session_factory
+
+    async def record_invoice(
+        self, *, public_ref: str, rhmt_uuid: str, now: datetime
+    ) -> Result[bool]:
+        async def _write() -> bool:
+            async with self._sessions.begin() as session:
+                recorded, earlier = await record_rhmt_invoice(
+                    session, public_ref=public_ref, rhmt_uuid=rhmt_uuid, now=now
+                )
+            if recorded and earlier:
+                _LOG.info(
+                    "a rahmat intent got another invoice; every one of them is polled",
+                    extra={
+                        "event": "rhmt.invoice_added",
+                        "public_ref": public_ref,
+                        "rhmt_uuid": rhmt_uuid,
+                        "earlier_invoices": earlier,
+                    },
+                )
+            return recorded
+
+        return await run_guarded("rhmt.record_invoice", _write, public_ref=public_ref)
 
 
 class RhmtCheckoutProvider:
@@ -39,6 +103,7 @@ class RhmtCheckoutProvider:
         opener: PaymentIntentOpener,
         client: RhmtClient,
         *,
+        invoices: RhmtInvoiceStore,
         store_id: int,
         callback_url: str,
         return_url: str,
@@ -50,6 +115,7 @@ class RhmtCheckoutProvider:
     ) -> None:
         self._opener = opener
         self._client = client
+        self._invoices = invoices
         self._store_id = store_id
         self._callback_url = callback_url
         self._return_url = return_url
@@ -108,9 +174,19 @@ class RhmtCheckoutProvider:
 
         intent = intent_res.value
 
+        # The amount from the INTENT, never from the request — Payme and checkout.uz make the same
+        # choice. ``open_intent`` is insert-or-ignore on the idempotency key, and a redirect rail
+        # deliberately reuses the key for a second press on the same Confirm screen, so on a
+        # replay the row comes back at the amount it was OPENED at while ``request`` carries
+        # today's price. Those differ whenever the price moved in between — an operator changing
+        # ``BAYRAM_SINGLE_SONG_PRICE_MINOR`` and restarting the bot while a Confirm screen is
+        # still open is enough (§4.0 F1). An invoice at the request's amount would then be paid
+        # in full and refused by the callback as an amount mismatch against the row: money
+        # taken, nothing settled. The row is what the callback checks, so the row is what
+        # Rahmat must be asked to collect.
         invoice_res = await self._client.create_invoice(
             store_id=self._store_id,
-            amount_minor=request.amount_minor,
+            amount_minor=intent.amount_minor,
             invoice_id=intent.public_ref,
             callback_url=self._callback_url,
             return_url=self._return_url,
@@ -125,6 +201,33 @@ class RhmtCheckoutProvider:
             return invoice_res
 
         invoice = invoice_res.value
+        # Recorded BEFORE the link is handed out, ``checkoutuz``'s rule: a link the customer can
+        # pay is a link the worker's poll must be able to ask about, or a lost callback is money
+        # taken with nothing to reconcile it against (§4.0 F5). A link whose uuid could not be
+        # recorded is withheld; the invoice it belongs to is then payable by nobody, and its uuid
+        # is logged in full so an operator can find it if that ever proves wrong.
+        recorded = await self._invoices.record_invoice(
+            public_ref=intent.public_ref, rhmt_uuid=invoice.uuid, now=datetime.now(UTC)
+        )
+        if isinstance(recorded, Err) or not recorded.value:
+            _LOG.error(
+                "a rahmat invoice was created and could not be recorded; not handed out",
+                extra={
+                    "event": "rhmt.invoice_unrecorded",
+                    "public_ref": intent.public_ref,
+                    "rhmt_uuid": invoice.uuid,
+                    "intent_not_open": not isinstance(recorded, Err),
+                },
+            )
+            if isinstance(recorded, Err):
+                return recorded
+            return err(
+                CheckoutError(
+                    "the rahmat intent is no longer open; the payment page was withheld",
+                    context={"public_ref": intent.public_ref},
+                )
+            )
+
         _LOG.info(
             "rahmat invoice created successfully",
             extra={
@@ -139,8 +242,10 @@ class RhmtCheckoutProvider:
                 product=request.product,
                 provider=RHMT_PROVIDER_NAME,
                 reference=intent.public_ref,
-                amount_minor=request.amount_minor,
-                currency=request.currency,
+                # The intent's, for the reason given at ``create_invoice`` above: this is the
+                # amount the customer will actually be asked for.
+                amount_minor=intent.amount_minor,
+                currency=intent.currency,
                 is_paid=False,
                 checkout_url=invoice.checkout_url,
             )

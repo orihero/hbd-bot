@@ -583,7 +583,6 @@ async def _buy_from_balance(
             callback,
             menu_screen(
                 language,
-                teachers_day_enabled=await deps.is_teachers_day_enabled(),
             ),
         )
 
@@ -670,12 +669,8 @@ async def _settle(
         return SettleOutcome.NOTHING
     seq = int(data.get(PURCHASE_SEQ_KEY, 0))
     key = _idempotency_key(user.id, scope, product=product, seq=seq, rail=preferred_provider)
-    draft = await read_draft(state)
-    effective_pricing = pricing.for_draft(draft)
     amount_minor = (
-        effective_pricing.single_amount_minor
-        if product is Product.SINGLE
-        else effective_pricing.plan_amount_minor
+        pricing.single_amount_minor if product is Product.SINGLE else pricing.plan_amount_minor
     )
     charged = await deps.checkout.charge(
         PurchaseRequest(

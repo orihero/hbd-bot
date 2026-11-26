@@ -428,6 +428,13 @@ def test_every_table_holding_personal_data_carries_an_expiry_column() -> None:
     # with them, while a PAID intent's links stay for the reason a receipt does — they are the
     # record of which checkout.uz order a sale, or a refund of a second payment, belongs to.
     #
+    # ``rhmt_invoices`` (revision 0040) is deliberately in NEITHER set, on ``checkoutuz_payments``'
+    # argument above and stronger: IT HOLDS NO TELEGRAM ID, NO AMOUNT AND NO URL. Every column
+    # is Multicard's opaque invoice uuid, a foreign key to ``payment_intents.id`` or a clock the
+    # reconcile poll writes. A person is reachable from it only through ``payment_intents``,
+    # the join ``/forget`` breaks. It is on no clock: ``ON DELETE CASCADE`` from its parent,
+    # and the 400-day sweep of terminal unpaid intents deletes it explicitly first.
+    #
     #: Tables whose personal data is erased ON REQUEST rather than on a clock. The absence of
     #: a row IS the erasure record: ``/forget`` DELETEs it outright (PD-3, a full reset to
     #: first-contact state), so there is nothing for a sweep to find and no ``*_expires_at``

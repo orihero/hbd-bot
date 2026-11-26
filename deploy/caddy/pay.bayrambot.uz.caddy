@@ -54,10 +54,15 @@ http://pay.bayrambot.uz {
 	# or a path rule in the Cloudflare Tunnel ingress if the route ever points at the
 	# gateway directly. Verify with a POST to /checkoutuz/callback after a reload: the
 	# answer is `200 {"ok":true}` from the gateway, not this file's 404.
-	#
-	# /rhmt/* is NOT routed here either and so 404s at this edge today. That is a separate,
-	# open question about the Rahmat rail and is deliberately not changed by this edit.
 	handle /checkoutuz/* {
+		reverse_proxy 127.0.0.1:8091
+	}
+
+	# Rahmat (rhmt.uz) callbacks: POST /rhmt/callback, served by the same gateway process.
+	# This block was live on the host before it was in the repository — read back from
+	# /etc/caddy/Caddyfile on 2026-11-26 — and is committed here so a redeploy of this file
+	# cannot silently drop the only route Rahmat can reach (WEB_AND_MINI_APP_BUILD_PLAN F3).
+	handle /rhmt/* {
 		reverse_proxy 127.0.0.1:8091
 	}
 

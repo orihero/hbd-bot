@@ -2,8 +2,6 @@
  * Runtime configuration endpoints:
  *   - GET /api/config/music-provider
  *   - POST /api/config/music-provider
- *   - GET /api/config/teachers-day
- *   - POST /api/config/teachers-day
  *   - GET /api/config/checkout-rails
  *   - POST /api/config/checkout-rails
  */
@@ -11,11 +9,7 @@
 import { z } from "zod";
 
 import { request, type ApiResult } from "./client";
-import {
-  CONFIG_CHECKOUT_RAILS_PATH,
-  CONFIG_MUSIC_PROVIDER_PATH,
-  CONFIG_TEACHERS_DAY_PATH,
-} from "./constants";
+import { CONFIG_CHECKOUT_RAILS_PATH, CONFIG_MUSIC_PROVIDER_PATH } from "./constants";
 import { reasonedRequestSchema } from "./reveal";
 
 export const musicProviderConfigSchema = z.object({
@@ -29,17 +23,6 @@ export const setMusicProviderRequestSchema = reasonedRequestSchema.extend({
   provider: z.string().min(1),
 });
 export type SetMusicProviderRequest = z.infer<typeof setMusicProviderRequestSchema>;
-
-export const teachersDayConfigSchema = z.object({
-  enabled: z.boolean(),
-  discountPercent: z.number(),
-});
-export type TeachersDayConfig = z.infer<typeof teachersDayConfigSchema>;
-
-export const setTeachersDayRequestSchema = reasonedRequestSchema.extend({
-  enabled: z.boolean(),
-});
-export type SetTeachersDayRequest = z.infer<typeof setTeachersDayRequestSchema>;
 
 /**
  * The rails the owner's switch can address, in the order the bot offers them. Mirrors
@@ -84,8 +67,6 @@ export type SetCheckoutRailRequest = z.infer<typeof setCheckoutRailRequestSchema
 export const CONFIG_ENDPOINT = {
   getMusicProvider: "GET /api/config/music-provider",
   setMusicProvider: "POST /api/config/music-provider",
-  getTeachersDay: "GET /api/config/teachers-day",
-  setTeachersDay: "POST /api/config/teachers-day",
   getCheckoutRails: "GET /api/config/checkout-rails",
   setCheckoutRail: "POST /api/config/checkout-rails",
 } as const;
@@ -113,33 +94,6 @@ export function setMusicProviderConfig(
     method: "POST",
     body: payload,
     schema: musicProviderConfigSchema,
-    ...(signal === undefined ? {} : { signal }),
-  });
-}
-
-/** Read the Teachers' Day feature switch state and discount percentage. */
-export function getTeachersDayConfig(
-  signal?: AbortSignal,
-): Promise<ApiResult<TeachersDayConfig>> {
-  return request({
-    endpoint: CONFIG_ENDPOINT.getTeachersDay,
-    path: CONFIG_TEACHERS_DAY_PATH,
-    schema: teachersDayConfigSchema,
-    ...(signal === undefined ? {} : { signal }),
-  });
-}
-
-/** Set the Teachers' Day switch state. Restricted to Owner role. */
-export function setTeachersDayConfig(
-  payload: SetTeachersDayRequest,
-  signal?: AbortSignal,
-): Promise<ApiResult<TeachersDayConfig>> {
-  return request({
-    endpoint: CONFIG_ENDPOINT.setTeachersDay,
-    path: CONFIG_TEACHERS_DAY_PATH,
-    method: "POST",
-    body: payload,
-    schema: teachersDayConfigSchema,
     ...(signal === undefined ? {} : { signal }),
   });
 }

@@ -31,13 +31,16 @@ from bayram.bot.callbacks import (
     pack_reference,
 )
 from bayram.bot.deps import BotDeps
+from bayram.bot.draft import LyricSource
 from bayram.bot.handlers.common import read_draft
 from bayram.bot.i18n import translate
 from bayram.bot.states import Wizard
 from bayram.config import Settings
 from bayram.contracts import (
+    RETIRED_OCCASIONS,
     Genre,
     Language,
+    Occasion,
     Order,
     Result,
     VoiceGender,
@@ -274,6 +277,63 @@ async def test_edit_music_updates_genre_and_returns_to_confirm(
     assert draft.genre == new_genre
 
     # Assert confirm screen is presented
+    confirm_texts = [text for text, _ in buttons(session.last_screen.reply_markup)]
+    assert translate("button.confirm", Language.EN) in confirm_texts
+
+
+async def test_editing_a_song_delivered_on_a_retired_occasion_keeps_its_lyric(
+    edit_dispatcher: Dispatcher,
+    bot: Bot,
+    session: RecordingSession,
+    state: FSMContext,
+    order_reader: FakeOrderReader,
+) -> None:
+    """A historical Teachers' Day song is edited as its successor, not sent to re-pick one.
+
+    Copying the retired occasion into the edit draft would have ``load_draft`` clear it on
+    the next read, and the occasion question would then hijack the Music option; picking any
+    occasion there drops the delivered lyric and asks for a name the song never had.
+    """
+    # Arrange — the promo's shape: no recipient, an approved lyric.
+    delivered = make_lyrics()
+    order = make_order(
+        telegram_user_id=USER_ID,
+        brief=make_order().brief.model_copy(
+            update={
+                "occasion": Occasion.TEACHERS_DAY,
+                "recipient": None,
+                "genre": Genre.UZBEK_POP,
+                "output_language": Language.EN,
+                "approved_lyrics": delivered,
+            }
+        ),
+    )
+    order_reader.orders[order.id] = order
+    await send(edit_dispatcher, bot, "/start")
+    await press(edit_dispatcher, bot, LanguageCB(slot=LanguageSlot.UI, code=Language.EN).pack())
+    await press(
+        edit_dispatcher,
+        bot,
+        EditSongCB(action=EditAction.MENU, ref=pack_reference(order.id)).pack(),
+    )
+
+    # Act — only the genre is to change.
+    await press(
+        edit_dispatcher,
+        bot,
+        EditSongCB(action=EditAction.MUSIC, ref=pack_reference(order.id)).pack(),
+    )
+    assert await state.get_state() == Wizard.genre.state
+    await press(edit_dispatcher, bot, GenreCB(value=Genre.POP).pack())
+
+    # Assert — the successor occasion, the delivered words, and straight to Confirm.
+    draft = await read_draft(state)
+    assert draft is not None
+    assert draft.occasion is RETIRED_OCCASIONS[Occasion.TEACHERS_DAY]
+    assert draft.genre is Genre.POP
+    assert draft.lyrics == delivered
+    assert draft.lyrics_source is LyricSource.OWN
+    assert await state.get_state() == Wizard.confirm.state
     confirm_texts = [text for text, _ in buttons(session.last_screen.reply_markup)]
     assert translate("button.confirm", Language.EN) in confirm_texts
 

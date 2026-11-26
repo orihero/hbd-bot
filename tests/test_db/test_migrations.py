@@ -173,6 +173,17 @@ _APPROVED_LYRICS_REVISION: Final[str] = "0003"
 _REVISION_BEFORE_APPROVED_LYRICS: Final[str] = "0002"
 _APPROVED_LYRICS_COLUMN: Final[str] = "approved_lyrics"
 
+#: The revision that records every Rahmat invoice behind an intent (§4.0 F5), and the
+#: production head it chains from. Numbered 0040 after 0030 by the branch rule in
+#: ``WEB_AND_MINI_APP_BUILD_PLAN §8``: nothing here enforces contiguous numbers, only one head.
+#: Named by hand for the reason stated on ``_EXPECTED_TABLES``, and the stake is the poller:
+#: this table is the ONLY record of which Multicard invoices a worker must ask about when a
+#: callback was lost, and every test proving a recovered payment is granted exactly once builds
+#: its schema with ``create_all``.
+_RHMT_INVOICES_REVISION: Final[str] = "0040"
+_REVISION_BEFORE_RHMT_INVOICES: Final[str] = "0030"
+_RHMT_INVOICES_TABLE: Final[str] = "rhmt_invoices"
+
 
 def _config() -> Config:
     config = Config(str(_ALEMBIC_INI))
@@ -856,6 +867,42 @@ def test_the_approved_lyrics_column_is_added_and_dropped_by_its_own_revision(
     # the SQLite table on the way back down without losing any of its other columns.
     assert _APPROVED_LYRICS_COLUMN not in before
     assert after == before | {_APPROVED_LYRICS_COLUMN}
+    assert reverted == before
+
+
+def test_the_rhmt_invoices_table_is_registered_as_well_as_migrated() -> None:
+    # Arrange / Act
+    registered = set(Base.metadata.tables)
+
+    # Assert
+    assert _RHMT_INVOICES_TABLE in registered, (
+        f"{_RHMT_INVOICES_TABLE} is created by revision 0040 but no model declares it; "
+        "import RhmtInvoiceRow in src/bayram/db/models/__init__.py"
+    )
+
+
+def test_the_rhmt_invoices_table_is_added_and_dropped_by_its_own_revision(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange — stop at the production head, one revision short of the table.
+    url = _sqlite_url(tmp_path, "rhmt.db")
+    _upgrade(url, monkeypatch, to=_REVISION_BEFORE_RHMT_INVOICES)
+    before = _schema_of(url)
+
+    # Act
+    _upgrade(url, monkeypatch, to=_RHMT_INVOICES_REVISION)
+    after = _schema_of(url)
+    _downgrade(url, monkeypatch, to=_REVISION_BEFORE_RHMT_INVOICES)
+    reverted = _schema_of(url)
+
+    # Assert — exactly one new table, no other table touched (``payment_intents`` included:
+    # an earlier draft of this fix put the uuid there, and could hold only one per intent).
+    assert _RHMT_INVOICES_TABLE not in before
+    assert set(after) == set(before) | {_RHMT_INVOICES_TABLE}
+    assert {name: columns for name, columns in after.items() if name in before} == before
+    assert after[_RHMT_INVOICES_TABLE] == {
+        column.name for column in Base.metadata.tables[_RHMT_INVOICES_TABLE].columns
+    }
     assert reverted == before
 
 

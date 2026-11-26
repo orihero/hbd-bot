@@ -481,3 +481,76 @@ async def test_a_payment_for_an_intent_that_is_no_longer_payable_is_refused(
     async with sessions() as session:
         topups = await session.scalar(sa.select(sa.func.count()).select_from(TopupPurchaseRow))
     assert topups == 0
+
+
+# ---------------------------------------------------------------------------
+# The legacy scheme pins the store (WEB_AND_MINI_APP_BUILD_PLAN §4.0 F4)
+# ---------------------------------------------------------------------------
+async def _state_of(sessions: async_sessionmaker[AsyncSession], public_ref: str) -> object:
+    async with sessions() as session:
+        return await session.scalar(
+            sa.select(PaymentIntentRow.state).where(PaymentIntentRow.public_ref == public_ref)
+        )
+
+
+@pytest.mark.anyio
+async def test_a_legacy_callback_for_another_store_is_refused_and_settles_nothing(
+    sessions: async_sessionmaker[AsyncSession],
+    notifier: _RecordingNotifier,
+) -> None:
+    """Correctly signed for store 2002, which our secret also signs for; we are store 1001."""
+    # Arrange
+    service = RhmtWebhookService(
+        sessions, secret=_SECRET, scheme="success", store_id=1001, notify_enqueue=notifier
+    )
+    intent = await _open_intent(sessions)
+    payload = _make_payload(
+        invoice_id=intent.public_ref, amount=_PRICE, scheme="success", store_id=2002
+    )
+
+    # Act
+    status, body = await service.handle_callback(payload)
+
+    # Assert — the same answer as a forged signature, so a prober learns nothing more.
+    assert status == 400
+    assert body == {"success": False, "error": "invalid signature"}
+    assert await _state_of(sessions, intent.public_ref) != PaymentIntentState.PAID
+    assert notifier.calls == []
+
+
+@pytest.mark.anyio
+async def test_a_legacy_callback_for_our_store_settles(
+    sessions: async_sessionmaker[AsyncSession],
+    notifier: _RecordingNotifier,
+) -> None:
+    service = RhmtWebhookService(
+        sessions, secret=_SECRET, scheme="success", store_id=1001, notify_enqueue=notifier
+    )
+    intent = await _open_intent(sessions)
+    payload = _make_payload(
+        invoice_id=intent.public_ref, amount=_PRICE, scheme="success", store_id=1001
+    )
+
+    status, body = await service.handle_callback(payload)
+
+    assert (status, body) == (200, {"success": True})
+    assert await _state_of(sessions, intent.public_ref) == PaymentIntentState.PAID
+    assert notifier.calls == [intent.public_ref]
+
+
+@pytest.mark.anyio
+async def test_the_store_mismatch_is_logged_as_such(
+    sessions: async_sessionmaker[AsyncSession],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The operator who mistyped BAYRAM_RHMT_STORE_ID must not go hunting a correct secret."""
+    service = RhmtWebhookService(sessions, secret=_SECRET, scheme="success", store_id=1001)
+    intent = await _open_intent(sessions)
+    payload = _make_payload(
+        invoice_id=intent.public_ref, amount=_PRICE, scheme="success", store_id=2002
+    )
+
+    with caplog.at_level("WARNING"):
+        await service.handle_callback(payload)
+
+    assert any("store_id does not match" in record.getMessage() for record in caplog.records)

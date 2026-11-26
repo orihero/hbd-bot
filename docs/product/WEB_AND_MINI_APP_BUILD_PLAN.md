@@ -1,0 +1,428 @@
+---
+title: Bayram web + Mini App — build plan, infrastructure, folder structure and the refactors it needs
+date: 2026-11-26
+status: plan (no code changed)
+companions: WEB_AND_MINI_APP_PLAN.md (product options + owner decisions §0), WEB_AND_MINI_APP_MOCKUP_SPEC.md (screens)
+---
+
+# Bayram web + Mini App — build plan
+
+Source: a five-part read-only review of the codebase on branch `cover` (2026-11-26):
+domain/bot coupling, payments, pipeline/runtime/storage, infra/web stack/frontend, data model/identity.
+Load-bearing claims were spot-checked by hand. Citations are `path:line` on that branch.
+
+Owner decisions this plan is built on (WEB_AND_MINI_APP_PLAN §0): **Rahmat is the only rail on the
+new surfaces; soʻm only; no Telegram Stars anywhere; web sign-in = Telegram login at the pay step;
+Mini App identity = initData.** One React SPA serves both surfaces.
+
+---
+
+## 1. Verdict
+
+The codebase is in better shape for this than its size suggests, and it does **not** need a big-bang
+restructure. Three things are true at once:
+
+1. **The core is already channel-agnostic.** The render pipeline imports no aiogram
+   (`pipeline/`, `storage.py`, `audio/`, `song_edit/` — grep-clean). `ProgressSink` is a protocol
+   (`pipeline/events.py:176`), `Storage` is a port with `size/open_range` (`contracts.py:1334`), and
+   the pure wizard modules (`bot/draft.py`, `order_id.py`, `pricing.py`, `name_entry.py`,
+   `lyrics_entry.py`) load no aiogram either.
+2. **The Telegram coupling is concentrated in five seams**, and each blocks the web/Mini App:
+   - the **purchase sequence** lives in a bot handler (`bot/handlers/checkout.py:591-846`), keyed off FSM data;
+   - **auto-render after payment (D17)** reads the aiogram FSM (`runtime/render_resume.py:283`) and
+     is gated on a successful Telegram DM (`runtime/payme_jobs.py:544`);
+   - the **render job** is Telegram-shaped: `generate_and_deliver(ctx, order_id, chat_id, progress_message_id)`
+     (`runtime/jobs.py:696`);
+   - the **lyric card** is rendered by the Telegram delivery layer at send time and never archived
+     (`bot/delivery.py:386`);
+   - **`/forget`** is orchestrated inside a bot handler (`bot/handlers/commands.py:271`).
+3. **A handful of existing defects must be fixed first**, because the web surface makes them reachable
+   by anyone with a browser (§4.0).
+
+So: fix the defects, extract one thin **application layer** (`src/bayram/app/`) that both the bot and
+the new API call, cut the five seams, then add the new process and SPA beside the existing ones.
+Leave `admin-dashboard/`, `db/` and `bot/` where they are.
+
+---
+
+## 2. Target architecture
+
+```
+                         Cloudflare Tunnel (aizu-vds)
+                                   │
+                         Caddy  http://127.0.0.1:80   (Host split)
+     ┌──────────────┬──────────────┼──────────────────┬─────────────────────┐
+ admin.bayrambot.uz  pay.bayrambot.uz         app.bayrambot.uz        bayrambot.uz (apex)
+     │               /payme /checkoutuz /rhmt        │                  /g/*  /robots.txt only
+     ▼                       ▼                       ▼                       │
+ bayram-admin :8080   bayram-payme :8091      bayram-webapi :8092  ◄────────┘
+ (admin SPA)          (all rail callbacks)    (web/Mini App SPA + /api + /g + /m)
+                              │                      │
+                              └──── Postgres ────────┤──── Redis (arq queue, flags,
+                                                     │      progress streams, rate limits)
+ bayram-bot (aiogram polling)          bayram-worker (arq: render, settle-notify, sweeps)
+```
+
+**New process: `bayram-webapi`** — FastAPI on `127.0.0.1:8092`, one unit, its own env file via the
+pointer pattern (`BAYRAM_WEBAPI_ENV_FILE=/etc/bayram/webapi.env`, `InaccessiblePaths` on the other
+four env files), modelled on the payme unit. It serves:
+
+| Path | What |
+|---|---|
+| `/` , `/assets/*` | the built SPA (`index.html`), nonce-injected like the admin shell |
+| `/api/auth/*` | Telegram login (web) → session cookie; initData (Mini App) → short-lived bearer |
+| `/api/catalog`, `/api/drafts/*`, `/api/lyrics` | wizard + free lyric writes (Turnstile + fail-closed limiter on web) |
+| `/api/checkout` | Rahmat only → `checkout_url` |
+| `/api/payments/{ref}` | poll after returning from Rahmat |
+| `/api/orders`, `/api/orders/{id}/events` | library + SSE progress (Redis stream replay) |
+| `/m/{exp}/{sig}/{key}` | HMAC-signed, Range-capable media (audio, lyric card) |
+| `/g/{code}` , `/g/{code}/audio` | public share page (server-injected `share.html`, no recipient name) |
+| `/healthz`, `/readyz` | release probes |
+
+**Rail callbacks stay on `pay.bayrambot.uz`** in the payme gateway for now (§4.2 for moving them).
+
+**Secrets.** `webapi.env` holds: session signing key, media-URL HMAC key, Telegram login verification
+material, Turnstile secret, the Rahmat create-invoice credential (or keep that in the worker and
+enqueue purchase creation — decide in R2), DB/Redis URLs. It must **refuse to boot** on the stub
+rail, placeholder Rahmat credentials (`runtime/container.py:370`), `credits_enforced=false`,
+sandbox Rahmat in production, or any other process's secret in its environment.
+
+**CSP differs from admin.** `frame-ancestors https://web.telegram.org` (Telegram Web/Desktop run Mini
+Apps in an iframe — admin's `'none'` would blank it), `telegram-web-app.js` vendored under `'self'`,
+`media-src` for `/m/` and `/g/`.
+
+---
+
+## 3. Folder structure after the change
+
+Only **new** or **changed** paths are annotated; everything else stays.
+
+```
+README.md  CLAUDE.md  Makefile  pyproject.toml
+package.json                      NEW  npm workspaces: ["admin-dashboard", "webapp", "packages/*"]
+package-lock.json                 NEW  one lockfile for both SPAs
+
+admin-dashboard/                  UNCHANGED PATH (wired into vite outDir, pyproject, CI, release, tests)
+webapp/                           NEW  the web + Mini App SPA
+  index.html                           app entry
+  share.html                           /g/<code> entry (placeholders filled by webapi)
+  vite.config.ts                       outDir → ../src/bayram/webapi/static ; dev :5175 proxies /api,/g → :8092
+  src/
+    platform/  telegram.ts web.ts      ONE adapter: MainButton/BackButton/theme/initData vs sticky CTA/history/login
+    api/                               typed client on packages/api-core (bearer or cookie)
+    features/  wizard/ lyrics/ checkout/ progress/ player/ library/ share/
+    components/  styles/               the robot-brand design tokens (navy/gold/sky) — NOT shared with admin
+    i18n/generated/<lang>.json         produced by `python -m bayram.i18n.export`, checked in, CI-verified
+packages/                         NEW
+  tsconfig/  eslint-config/            shared strict base (from admin-dashboard/tsconfig.json)
+  api-core/                            the never-throw request<T>()/ApiResult/zod core from admin api/client.ts
+
+src/bayram/
+  app/                            NEW  application layer — NO aiogram, NO fastapi (import-boundary test)
+    catalog/   pricing.py catalog.py            Pricing, build_offer, effective_price
+    drafts/    model.py flow.py validate.py store.py service.py
+    lyrics/    own.py service.py                LyricService.write (both caps, usage scope, injected fail-open/closed)
+    ordering/  ids.py gates.py service.py       OrderingService.confirm(account, draft, progress_target)
+    checkout/  keys.py service.py               CheckoutService.start(account, product, draft, rail, idem_key, return_url)
+    identity.py                                 Account(telegram_user_id, ui_language)
+    erasure.py                                  forget_account — one entry point for bot + webapi
+  http/                           NEW  shared web foundation, extracted from admin/
+    correlation.py unhandled.py request_log.py clientip.py shell.py spa.py
+    security_headers.py (factory taking a policy)  errors.py  settings_base.py  range.py (from admin/services/assets.py)
+  webapi/                         NEW  app.py settings.py container.py
+    routers/  auth.py catalog.py drafts.py lyrics.py checkout.py payments.py orders.py media.py share.py health.py
+    static/                            built SPA (gitignored, packaged into the wheel)
+  payments/                       LATER (R5) rail-neutral: port.py intents.py settle.py sweep.py gateway.py
+                                       + rhmt/ payme/ checkoutuz/ adapters (old import paths kept as shims)
+  runtime/
+    render/    core.py telegram.py library.py progress_bus.py resume.py submitter.py   NEW split of jobs.py
+    worker/    settings.py ctx.py                                                       NEW (dedups 4 copied helpers)
+    flags.py                                                                            NEW (moved from main.py)
+  media_urls.py                   NEW  HMAC sign/verify for /m/ (UrlSigner protocol; R2 can slot in later)
+  db/
+    web_drafts.py web_sessions.py share_links.py     NEW, same Sql* pattern as the rest
+  i18n/
+    locales/*.json                     canonical home for SHARED copy; new web.* namespace
+    export.py                     NEW  allow-listed export to webapp/src/i18n/generated/
+  bot/  admin/  payme/  rhmt/  checkoutuz/  pipeline/  …   unchanged homes; bot shrinks as logic moves to app/
+
+migrations/versions/              + channel columns, web_drafts, web_sessions, share_links, attribution fields
+deploy/
+  systemd/bayram-webapi.service   NEW  (and resync the other four — the repo copies are stale vs the host)
+  caddy/app.bayrambot.uz.caddy    NEW
+  caddy/bayrambot.uz.caddy        NEW  apex: /g/* and robots only, 404 otherwise
+  caddy/pay.bayrambot.uz.caddy    CHANGED  add handle /rhmt/*
+  bayram-release  sudoers.d/  cutover-to-bayram.sh   CHANGED  fifth unit, probe, import check, static assert
+docs/deployment/13-webapi.md      NEW  once the process exists
+```
+
+**Why not a bigger restructure.** Moving `admin-dashboard/` into `apps/`, re-homing `db/` by feature,
+or renaming `bot/` would touch every import and three live branches. The 2026-09-21 bulk path
+rewrite broke three things. None of those moves unblocks the web build. Do them later or never.
+
+---
+
+## 4. Refactors, in order
+
+Sizes: S ≈ ≤1 day, M ≈ 2–4 days, L ≈ a week+. "Risk" is the chance of breaking the live bot.
+
+### 4.0 Fix first — defects the web surface would expose (all S)
+
+| # | Defect | Where | Fix |
+|---|---|---|---|
+| F1 | ~~Teachers' Day discount without the promo flag.~~ **Removed — owner decision 2026-11-26, feature deleted.** The promo is over and the whole feature went with it: the occasion is no longer offered, priced or switchable, and there is no discount anywhere in pricing. `Occasion.TEACHERS_DAY` is kept only as a legacy value so historical briefs still load (`contracts.RETIRED_OCCASIONS`); a parked draft or an old button carrying it is sent back to the occasion question. | — | — |
+| F2 | **Stub checkout grants free songs and is the default.** | `checkout.py:352`, `config.py:930` | webapi refuses to boot on it (and on placeholder Rahmat creds `container.py:370`, `NoopPaymentProvider` `payments.py:56`). |
+| F3 | **Rahmat callback not routed at the edge in the repo.** | `deploy/caddy/pay.bayrambot.uz.caddy:58` | Check the host (Rahmat settled 2026-09-30, so the host differs from the repo), then commit the real route. |
+| F4 | **Rahmat `success` scheme is only an env setting** — default is `webhooks`. | `rhmt/ports.py:38`, `rhmt/settings.py:72` | Boot refusal when not sandbox and scheme ≠ `success`; also compare `store_id` in the md5 path. |
+| F5 | **Lost Rahmat callback = money taken, no credit**; no poller (checkout.uz has one, D28). | `rhmt/service.py`, `rhmt/client.py:199` (`get_payment` never called) | Store `rhmt_uuid` on the intent; add a reconcile cron mirroring `checkoutuz/jobs.py`. (M) |
+| F6 | **`song_edits` is never purged** and holds lyrics with names. | `db/models/song_edit.py` | `expires_at` + purge arm + `/forget` arm. |
+| F7 | **`var/workspace` never swept** — a paid song's working copy outlives its 12-month purge. | `db/retention.py:58` (EPHEMERAL never assigned) | Delete `var/workspace/{order_id}` once archived; replay reads the archive. (M) |
+| F8 | **Migration numbers collide across branches** (0029, 0031–0033 on `cover` / `feat/media-products` / `feat/capture-start-payload`). The one-head test fails on whichever merges second. | `migrations/versions/`, `tests/test_db/test_migrations.py:331` | Renumber before the next merge; decide whether `acquisition_source` is superseded by `channel_attributions`. |
+
+### 4.1 R1 — Application layer `src/bayram/app/` (bot keeps working; re-export shims)
+
+Order by risk, lowest first. **Add direct unit tests for the private helpers before moving them**
+(`_refusal_for`, `_idempotency_key`, `_resumable_order_id`, `build_offer` have none today); the
+existing end-to-end bot tests (`test_checkout` 32, `test_checkout_redirect` 20, `test_submitting` 11…)
+must stay green **unchanged**.
+
+1. **drafts + catalog** (S–M, low): move `WizardDraft`, step orders, `resolve_step`, `validate_note`
+   (today inline in `handlers/questions.py:153`), `resolve_typed_name`, `parse_typed_lyrics`, `Pricing`.
+   FSM codec stays in `bot/`.
+2. **ordering** (M, medium): `gates.py` + `OrderingService.confirm`; progress-message creation
+   becomes a `ProgressTarget` port (today `confirm.py:202` posts it before `submit`).
+3. **checkout** (M, medium): `CheckoutService.start` lifted out of `_settle`; key minting separated
+   from the FSM `seq`; web keys in their own namespace `web:{tg}:{draft_id}:{Idempotency-Key}`.
+   `update_id` / double-tap guards stay a bot adapter.
+4. **lyrics** (M): `LyricService.write` holding both caps (5/draft, 20/day); policy injected — bot
+   fails open as today, web fails **closed** on a Redis limiter.
+5. **erasure** (M): one `forget_account` transaction (profile, credits, tickets, + new drafts,
+   sessions, share links, song_edits). The bot's `/forget` calls it.
+6. **Import-boundary test** (S): `bayram.app.*` never loads `aiogram` or `bayram.bot.*`.
+
+**Traps.**
+- `order_fingerprint` hashes the **whole** draft (`bot/order_id.py:47`). Adding any field to
+  `WizardDraft` changes every order id and breaks resume for intents already open. Keep new fields
+  (e.g. `draft_id`) **outside** the model.
+- The double-tap tests depend on `payment.authorize` being the first await (`confirm.py:358,573`).
+  Don't add an await before it in the service.
+- `src/bayram/moderation/` holds only stale `__pycache__` from `feat/media-products`. Delete it so
+  nobody imports it.
+
+### 4.2 R2 — Payments for a non-Telegram start
+
+1. `PurchaseRequest.return_url`, used ahead of the process-wide value (`rhmt/provider.py:116`).
+   **Derive it server-side** from `(channel, public_ref)` against an allow-list
+   (`https://app.bayrambot.uz/o/<ref>` or `https://t.me/bayram_uzbot/app?startapp=o_<ref>`), not
+   from the client. (S)
+2. **One `settle_intent`** for all three rails (today: inline SQL in `rhmt/service.py:133-200`,
+   `db/payme.py:1029`, `checkoutuz/settle.py`), emitting `payment.settled` after commit. (M)
+3. **Split D17 into settle → render → notify.**
+   - **Settle.** Unchanged.
+   - **Render.** Runs for any channel. For bot orders keep today's behaviour: no render when the chat
+     is blocked, because the kit can't arrive. For web and Mini App orders, render to the library.
+   - **Notify.** Best effort, per channel.
+   - **Draft source.** `plan_resume` reads its draft from a `DraftStore`: `FsmDraftStore` for the bot,
+     `WebDraftStore` for the web.
+
+   Today a web buyer who never started the bot gets Forbidden on the DM. That returns before the
+   render (`payme_jobs.py:544`), so they pay and get no song. Update the D17 text. (M–L)
+4. **Should:** move rail callbacks out of the Payme gateway (`payme/app.py:241-258` refuses to boot
+   without a Payme merchant key, so Rahmat depends on Payme config staying alive). Rename
+   `PAYME_NOTIFY_JOB_NAME` / `run_payme_sweep` to rail-neutral names. Delete the unused
+   `rhmt_intent_ttl_s` (defined twice, read nowhere). (M)
+5. **Decision record:** add a `DECISIONS.md` entry. Rahmat is the only rail on the new surfaces, the
+   §6.2 risk is accepted, and it names the fallback and the trigger that switches to it. (S)
+
+### 4.3 R3 — Render job, progress, media
+
+1. Split `runtime/jobs.py` (1250 lines):
+   - `render/core.run_order(container, order, sink, deliverer)` keeps the retry ladder, `_settle`,
+     scopes and cancel path.
+   - A `Deliverer` protocol, with `TelegramDeliverer` (today's `_send_kit`, `_release_session`,
+     `_tell_the_customer_why`) and `LibraryDeliverer`.
+   - A new `deliver_to_library` job that reuses the deterministic `job_id_for(order.id)`, so bot and
+     web jobs for one order collapse into one.
+   - **Do not build on `pipeline.worker.generate_kit`.** Only a test calls it, and it skips settlement,
+     so a failed run never refunds. Mark it test-only or delete it. (M)
+2. `RedisProgressSink` on a **Redis stream** `bayram:progress:{order_id}` (MAXLEN ~50, TTL ~1 h),
+   plus `FanoutSink` on Telegram jobs. A stream rather than pub/sub, because SSE reconnects with
+   `Last-Event-ID` and a late subscriber gets a replay. (S)
+3. Make the **lyric card** a pipeline asset (`AssetKind.LYRIC_CARD`), archived with a `storage_key`.
+   Telegram delivery then reads that file. (S)
+4. Serve media **from archive keys only**:
+   - `media_urls.py`: HMAC over `key|exp|purpose` with its own secret, and the expiry in the path.
+   - Move Range/206 parsing out of `admin/services/assets.py:298` into `http/range.py`.
+   - `ETag` = asset sha256; `?dl=1` → attachment. (S)
+5. Generalise `ArqOrderSubmitter.submit(order, *, target: TelegramTarget | LibraryTarget)`. Job name
+   strings stay the same, because admin and payme enqueue by name. (S)
+6. **Should:** `runtime/worker/ctx.py` removes four copied helpers (`payme_jobs.py:301`,
+   `support_jobs.py:298`, `broadcast_job.py:257`, `jobs.py:248`). Reorganise `runtime/` by feature
+   in one move-only PR. (S + M)
+7. **Should:** invert `runtime → bot.handlers` imports (`jobs.py:104`, `render_resume.py:140`): move
+   `ORDER_ID_KEY` and similar constants to a leaf module. Then runtime stops pulling in 19 handler
+   modules and aiogram. (S)
+
+`LocalFileStorage` is enough while everything is on one host. Add Cloudflare R2 when the API moves to
+a second host, tunnel egress hurts, or the missing off-box backup gets funded. The `Storage` port and
+a small `UrlSigner` protocol already leave room for it.
+
+### 4.4 R4 — Data model (migrations)
+
+**MUST**
+- `orders.channel` and `payment_intents.channel`: `enum{bot,miniapp,web}` (non-native, as
+  `db/base.py:100`), NOT NULL, default `bot`.
+- `orders.attribution_id`: FK to `channel_attributions`, ON DELETE SET NULL.
+- `payment_intents.rhmt_uuid`.
+- `share_links`:
+  - columns: `short_code` (≥10 base62 chars, unique), `order_id` FK CASCADE, `telegram_user_id`,
+    `show_lyrics`, `sender_display`, `expires_at` (from the asset), `revoked_at`, `revoke_reason`;
+  - a partial unique index on `order_id` for live links;
+  - stats in a separate `share_link_stats` table.
+- **"Recipient name never public" is structural.**
+  - The `/g/` page reads a narrow DTO from a query that never joins `briefs.recipient_*`.
+  - A test asserts that query's compiled SQL references no `recipient_` column.
+  - OG tags are constants, and `og:image` is a generic card.
+  - Refund revokes the link in the same transaction (FR-104).
+- **Keep web-only accounts out of broadcasts and churn.** `db/broadcasts.py:860` selects the audience
+  straight from `users`. Filter on a real bot chat.
+- **Don't write `user_profiles` from webapi** until onboarding stops treating a row's existence as a
+  language choice (`bot/handlers/onboarding.py:214`).
+
+**SHOULD**
+- `web_drafts` in Postgres, not Redis, so the draft can be claimed atomically at sign-in:
+  - `payload` JSONB (holds PII), `version` for optimistic concurrency, `expires_at` + purge arm;
+  - an index on `(telegram_user_id, updated_at desc)`.
+- `web_sessions`: a table, because sign-out and `/forget` must revoke. Copy `admin_sessions`.
+- Mini App sessions: stateless HMAC bearer tokens from initData (TTL ≤1 h), revocable through a
+  per-account `sessions_valid_after` in Redis.
+- `channel_attributions`: add `source`, `share_link_id` and `visitor_key_sha256`. Add a partial unique
+  index on first touch, because the select-then-insert at `db/channel_attributions.py:35` races.
+
+**Later**
+- Split `db/admin/views.py` (2,945 lines, 87 DTOs) per feature.
+- Move the song_edit store into `db/` with `enum_type`.
+- Rename `credit_erasure.py`.
+
+### 4.5 R5 — Config and composition
+
+- Extract `DomainSettings` from the 141-field `config.Settings` (`config.py:206`): pricing, currency,
+  credit policy, lyric budget, rail switches. `Settings` (bot + worker) and the new
+  `WebApiSettings` both extend it. Each keeps its own vendor-key requirements; today's loader would
+  force an ElevenLabs key onto the web API. (S–M)
+- Move the Redis flag readers (pause, rail switch, music provider) out of `main.py:275-322` into
+  `runtime/flags.py`. (S)
+- An `AppServices` bundle built from `runtime.container.build_container` replaces the domain half of
+  `BotDeps`. (S)
+
+### 4.6 Shared web foundation `src/bayram/http/` (S–M)
+
+Extract from `admin/`, which are already leaf modules:
+- `middleware/correlation.py` and `middleware/unhandled.py`;
+- `logging_mw.py`, with the event name as a parameter;
+- `security/clientip.py`, which also absorbs payme's `_peer_ip` copy;
+- `shell.py` (nonce injection) and the `_mount_spa` pattern;
+- the error envelope;
+- the security-headers **factory**, which takes a policy;
+- `verify_origin`.
+
+**Keep admin-only:** sessions, CSRF cookies, permissions, and admin's fail-closed limiter. Admin's
+≥85% coverage gate protects the extraction.
+
+### 4.7 Frontend and i18n (S–M)
+
+- **npm workspaces at the root.** Add `webapp/` as a sibling of `admin-dashboard/`, plus
+  `packages/{tsconfig,eslint-config,api-core}`. The design system is **not** shared, because the new
+  brand is the navy/gold robot.
+- **One wheel.** Build the SPA into `src/bayram/webapi/static/` and add it as a hatch artifact. One
+  version, one rollback, and the existing integrity check in `bayram-release`.
+- **i18n.** `src/bayram/i18n/locales/*.json` becomes the source for shared copy, with a `web.*`
+  namespace and the shared enumerations (occasion, genre, voice and language names).
+  `python -m bayram.i18n.export` writes `webapp/src/i18n/generated/`: allow-listed prefixes,
+  Telegram HTML stripped, `{placeholders}` kept. CI re-runs the export and diffs. Move bot keys to
+  JSON gradually; leave the admin catalogues alone.
+- **Share page.** Vite multi-page build with `share.html`. The web API fills in the escaped OG values
+  and the nonce, so no Jinja dependency until SEO pages arrive.
+
+### 4.8 Deploy and CI wiring (M)
+
+- **Deploy scripts.**
+  - `bayram-release`: add the unit to `UNITS`, `/readyz` to `READY_PROBES`, `bayram.webapi.app` to
+    the import check, a static-asset assertion, and update the "four units" strings.
+  - `sudoers.d/bayram-deploy`: the unit in all three lists.
+  - `cutover-to-bayram.sh`: a fifth unit heredoc in the generator.
+  - **Resync `deploy/systemd/*.service` with the host**; they have drifted.
+- **CI.**
+  - `ci.yml`: the node job becomes a matrix (or runs from the workspace root).
+  - Coverage floor: add `--include='src/bayram/webapi/*'`.
+  - `gate` depends on it.
+  - `release.yml`: build both SPAs before `uv build` and add a `webapp` block to MANIFEST.json.
+  - `pyproject.toml`: add the artifact and fix the stale "TWO ASGI applications" comment.
+- **Ingress.**
+  - Tunnel routes for `app.` and the apex; these live in the Zero Trust dashboard, not the repo.
+  - Caddy files for both; `TRUSTED_PROXY_HOPS=2`.
+
+---
+
+## 5. Milestones (revised)
+
+| Phase | Content | Ships to users? | Size |
+|---|---|---|---|
+| **R0 Hygiene** | Merge or park the live branches (`cover` is far ahead of `main`; `feat/media-products`, `feat/capture-start-payload` carry colliding migrations). Renumber migrations (F8). Commit the host's real Caddy/`/rhmt` route (F3). | No | S–M |
+| **R1 Defects** | F2, F4, F5, F6, F7 (F1 removed with the feature) | Bot gets safer | M |
+| **R2 Seams** | §4.1 app layer, §4.2 payments, §4.3 render/progress/media, §4.5 config. The bot stays green throughout. | No (bot unchanged) | L (≈3 wk) |
+| **M0 webapi foundation** | §4.6 http/, the webapi skeleton + unit + env + CSP + probes, §4.8 deploy/CI, R4 MUST migrations | Health endpoints only | M (≈1.5 wk) |
+| **M1 Web** | W-1…W-4 screens: Telegram login at pay, Rahmat checkout, `/o/<ref>` return + poll, SSE progress, player, library, `share_links` + `/g/` page | **Yes** — public website | L (≈3 wk) |
+| **M2 Mini App** | Same SPA behind the platform adapter: initData auth, MainButton/BackButton/theme, Rahmat via `openLink` + poll, `shareMessage`/`shareToStory`/`downloadFile`, bot menu button "Ilova". Order arrives in chat too. | **Yes** | M (≈2 wk) |
+| **M3 Growth** | Attribution (`ref`), `web_sessions` hardening, `client_events`, R2 storage if needed, SEO occasion pages | Yes | M |
+
+Total to a public website ≈ 8–9 weeks of one developer; Mini App ≈ +2 weeks. R2 is the long pole and
+the one that protects the live bot. Each refactor PR must leave the existing bot suite green
+unchanged.
+
+---
+
+## 6. Corrections to WEB_AND_MINI_APP_PLAN.md
+
+- §2.2 says to reuse `generate_kit`. **Don't.** It is test-only and skips settlement (§4.3).
+- §5 M2 and §5.1 still describe a Stars/XTR rail, Payme/checkout.uz options on
+  `POST /drafts/{id}/checkout`, and a Stars price in `/catalog`. §0 overrides all of these: Rahmat
+  only, soʻm only.
+- §5 M0 item 4 should store `rhmt_uuid` and derive `return_url` server-side; it should not persist a
+  client-supplied URL.
+
+## 7. Questions for the owner or operator
+
+1. On the host, how does `/rhmt/callback` reach the payme process today? The repo's Caddy file
+   answers 404. Paste `/etc/caddy/Caddyfile` or the tunnel ingress rule.
+2. Should the Rahmat create-invoice credential live in the web API process, or should it stay with
+   the worker, with the web API enqueuing purchase creation?
+3. Does Multicard accept a repeated `invoice_id`? `create_invoice` runs on every "pay" press for a
+   reopened intent. Settles whether we reuse an invoice or mint a new one.
+4. Do the bot's Payme and checkout.uz buttons stay? §0 limits only the new surfaces. If they go too,
+   about 3k lines can be removed later.
+5. Which branches are still alive? R0 has to merge or park them before any migration lands.
+
+---
+
+## 8. R0 status (2026-11-26)
+
+- **Base.** Branch `feat/web-app` starts from `v0.1.0-rc7` (`cf0fc9f`), confirmed against the
+  host's release record (`/opt/bayram/release/state.json`: release 0.1.0-rc7, deployed
+  2026-10-15, schema at revision 0030). Unreleased `cover` work (song edits 0031/0032, ES/PT,
+  Spark ACE) is **not** on this branch.
+- **F3 closed.** The host already routes `/rhmt/*` to the gateway; the repository copy of
+  `deploy/caddy/pay.bayrambot.uz.caddy` now carries the same block.
+- **F6 does not apply to this branch** — `song_edits` exists only on `cover`. It must be fixed
+  there before `cover` ships.
+- **F8: migration numbering rule.** Revisions on this branch are numbered from **0040** upward
+  (`down_revision` chains from `0030`, the production head). That keeps every revision id
+  disjoint from `cover` (0031–0032), `feat/media-products` (0030–0033, whose 0030 already
+  collides with production's) and `feat/capture-start-payload` (0029). Whichever branch merges
+  second adds one Alembic merge revision; nothing is renumbered after it has run anywhere.
+- **Open — owner's call.** Which of `feat/media-products`, `feat/capture-start-payload`,
+  `chore/monorepo-layout` are alive. None was deleted or rewritten.
+- **Test isolation.** This branch's integration tests run against their own database
+  (`BAYRAM_TEST_POSTGRES_URL=…/hbd_test_web`) so they never share `hbd_test` with another
+  checkout. Baseline on rc7: 3 unit and 8 integration tests already fail (test-DB grants,
+  a date-dependent plan test, end-to-end kit tests); they are not regressions.

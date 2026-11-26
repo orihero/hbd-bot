@@ -35,6 +35,7 @@ from bayram.db.models.payme_transaction import PaymeTransactionRow
 from bayram.db.models.payment_intent import PaymentIntentRow
 from bayram.db.models.plan_purchase import PlanPurchaseRow
 from bayram.db.models.purge_run import PurgeRunRow
+from bayram.db.models.rhmt_invoice import RhmtInvoiceRow
 from bayram.db.models.support_ticket import SupportTicketRow
 from bayram.db.models.support_ticket_event import SupportTicketEventRow
 from bayram.db.models.topup_purchase import TopupPurchaseRow
@@ -66,6 +67,7 @@ __all__ = [
     "PaymeTransactionRow",
     "PaymeRpcLogRow",
     "CheckoutUzPaymentRow",
+    "RhmtInvoiceRow",
     "LyricBudgetRow",
     "PurgeRunRow",
     "VendorUsageRow",

@@ -126,7 +126,6 @@ async def handle_start(
         message,
         menu_screen(
             await ui_language(state, deps),
-            teachers_day_enabled=await deps.is_teachers_day_enabled(),
         ),
     )
 

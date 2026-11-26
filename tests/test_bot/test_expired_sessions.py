@@ -149,11 +149,15 @@ async def test_a_non_text_message_with_no_draft_reports_an_expired_session(
 async def test_name_confirmation_with_a_draft_that_lost_its_name_asks_again(
     dispatcher: Dispatcher, bot: Bot, session: RecordingSession, state: FSMContext
 ) -> None:
-    # Arrange — a draft that never got a name, parked on the confirmation step
+    # Arrange — a draft that never got a name, parked on the confirmation step. It carries
+    # an occasion, as every draft that reached the name has: one without is sent back to the
+    # occasion question first (``screens.resolve_step``).
     from bayram.bot.draft import WizardDraft
 
     await state.set_state(Wizard.name_confirm)
-    await state.update_data(**WizardDraft(ui_language=Language.EN).to_state_data())
+    await state.update_data(
+        **WizardDraft(ui_language=Language.EN, occasion=Occasion.BIRTHDAY).to_state_data()
+    )
 
     # Act
     await press(dispatcher, bot, NavCB(action=NavAction.NAME_OK).pack())
@@ -196,7 +200,7 @@ async def test_back_on_a_parked_name_confirmation_returns_to_the_name(
     # Arrange
     from bayram.bot.draft import WizardDraft
 
-    draft = WizardDraft(ui_language=Language.EN, recipient=make_name())
+    draft = WizardDraft(ui_language=Language.EN, occasion=Occasion.BIRTHDAY, recipient=make_name())
     await state.set_state(Wizard.name_confirm)
     await state.update_data(**draft.to_state_data())
 

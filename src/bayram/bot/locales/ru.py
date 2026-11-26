@@ -243,7 +243,6 @@ CATALOGUE: Final[dict[str, str]] = {
     "menu.balance": "🎫 Мой лимит",
     "menu.settings": "⚙️ Настройки",
     "menu.help": "❓ Помощь",
-    "menu.teachers_day": "👩‍🏫 День учителя (-30%)",
     # -- settings ------------------------------------------------------------
     # ``{language}`` — единственный плейсхолдер, который добавляет всё это изменение, и в
     # него подставляется подпись ``language.*`` — самоназвание в собственной графике, а не
@@ -266,11 +265,6 @@ CATALOGUE: Final[dict[str, str]] = {
         "Напишите <b>детали</b> (до {limit} симв.): "
         "<b>фишки, истории, любимые фразы</b> или посыл (<b>любовь, юмор, благодарность</b>)."
     ),
-    "wizard.note.teachers_day_prompt": (
-        "👩‍🏫 <b>От кого будет эта песня?</b>\n\n"
-        "Например: <i>9 «А» класс школы №56</i> или <i>выпускники 2013 года</i>.\n\n"
-        "Напишите текстом (до {limit} символов) или пропустите."
-    ),
     "wizard.note.privacy_line": "",
     "wizard.note.too_long": "Немного длинновато. Уложитесь, пожалуйста, в {limit} символов.",
     "wizard.name.prompt": (
@@ -287,7 +281,6 @@ CATALOGUE: Final[dict[str, str]] = {
     "wizard.output_language.prompt": "На каком языке спеть песню для {name}?",
     "wizard.output_language.prompt_noname": "На каком языке спеть песню?",
     "wizard.lyrics.writing": "✍️ Пишу слова для {name}… это займёт до минуты.",
-    "wizard.lyrics.writing_teachers_day": "✍️ Сочиняю слова для учителей… это займет до минуты.",
     "wizard.lyrics.preview": (
         "<b>{title}</b>\n\n"
         "<b>{lyrics}</b>\n\n"
@@ -357,17 +350,6 @@ CATALOGUE: Final[dict[str, str]] = {
         "Ваши слова готовы. Дальше я их записываю.\n\n"
         "Начинать?"
     ),
-    "wizard.confirm.summary_teachers_day": (
-        "<b>👩‍🏫 Песня для учителей</b>\n"
-        "{occasion}\n"
-        "{genre}\n"
-        "{vocal_gender}\n"
-        "🌐 {output_language}\n"
-        "✍️ От кого: {sender}\n\n"
-        "Слова готовы. Теперь запишем песню.\n\n"
-        "Начинаем?"
-    ),
-    "wizard.confirm.no_sender": "—",
     "wizard.lyrics.untitled": "Ваша песня",
     "wizard.expired": "Эта сессия закрылась. Можем пройти всё заново, с самого начала.",
     "wizard.cancelled": "Отменено — ничего не сделано и ничего не сохранено.",
@@ -458,7 +440,6 @@ CATALOGUE: Final[dict[str, str]] = {
     "occasion.kids": "👶 Для детей",
     "occasion.no_occasion": "🎶 Без повода",
     "occasion.custom": "✨ Другой повод",
-    "occasion.teachers_day": "👩‍🏫 День учителя",
     "genre.pop": "🎤 Поп",
     "genre.retro_estrada": "📻 Ретро-эстрада",
     "genre.hip_hop": "🎧 Хип-хоп",

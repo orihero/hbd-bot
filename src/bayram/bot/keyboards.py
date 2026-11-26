@@ -67,7 +67,7 @@ from bayram.bot.i18n import (
     vocal_gender_label,
 )
 from bayram.bot.pricing import CheckoutOffer
-from bayram.contracts import Genre, Language, Occasion, VoiceGender
+from bayram.contracts import OFFERED_OCCASIONS, Genre, Language, Occasion, VoiceGender
 
 __all__ = [
     "language_keyboard",
@@ -102,13 +102,12 @@ __all__ = [
     "MAX_ROW_LABEL_CHARS",
     "MAX_REPLY_ROW_LABEL_CHARS",
     "MENU_BUTTON_KEYS",
-    "ALL_MENU_BUTTON_KEYS",
     "MENU_LABELS",
+    "RETIRED_MENU_LABELS",
     "MENU_GENERATE_LABEL_KEY",
     "MENU_BALANCE_LABEL_KEY",
     "MENU_SETTINGS_LABEL_KEY",
     "MENU_HELP_LABEL_KEY",
-    "MENU_TEACHERS_DAY_LABEL_KEY",
     "REGENERATE_LABEL_KEY",
     "OWN_LYRICS_LABEL_KEY",
     "SKIP_LABEL_KEY",
@@ -207,7 +206,6 @@ MENU_GENERATE_LABEL_KEY: Final[str] = "menu.generate"
 MENU_BALANCE_LABEL_KEY: Final[str] = "menu.balance"
 MENU_SETTINGS_LABEL_KEY: Final[str] = "menu.settings"
 MENU_HELP_LABEL_KEY: Final[str] = "menu.help"
-MENU_TEACHERS_DAY_LABEL_KEY: Final[str] = "menu.teachers_day"
 
 #: ``menu.prompt`` is a MESSAGE BODY and is deliberately absent. The menu router's filter is
 #: ``F.text.in_(MENU_LABELS)`` and ``common.is_menu_label`` reads the same set, so a customer
@@ -220,10 +218,6 @@ MENU_BUTTON_KEYS: Final[tuple[str, ...]] = (
     MENU_SETTINGS_LABEL_KEY,
     MENU_HELP_LABEL_KEY,
 )
-ALL_MENU_BUTTON_KEYS: Final[tuple[str, ...]] = (
-    *MENU_BUTTON_KEYS,
-    MENU_TEACHERS_DAY_LABEL_KEY,
-)
 
 #: Every menu label in every language, computed once at import.
 #:
@@ -232,8 +226,31 @@ ALL_MENU_BUTTON_KEYS: Final[tuple[str, ...]] = (
 #: language still has yesterday's labels pinned and will press one. A set built per-request
 #: from the current language would route those presses to the fallback handler and answer
 #: "that session expired" to a button the bot itself drew.
-MENU_LABELS: Final[frozenset[str]] = frozenset(
-    translate(key, language) for key in ALL_MENU_BUTTON_KEYS for language in SUPPORTED_LANGUAGES
+#: Labels of menu buttons the product no longer draws but a customer may still have PINNED.
+#:
+#: Literal strings rather than catalogue keys, because their keys were deleted with the
+#: feature: these are the four renderings of the retired Teachers' Day promo button
+#: (``menu.teachers_day``, removed 2026-11-26). A persistent reply keyboard stays under the
+#: composer until a message carries a new one, so a customer whose last menu was drawn while
+#: the promo was on can still press it. Without this set that press is ordinary text again —
+#: and the name, the note and the pasted lyric all accept ordinary text, so the button's label
+#: would be stored as a fact about the recipient and sung. Folded into :data:`MENU_LABELS`
+#: so the menu router claims the press (and redraws the current menu, replacing the stale
+#: keyboard) and ``common.is_menu_label`` refuses it at every free-text step.
+RETIRED_MENU_LABELS: Final[frozenset[str]] = frozenset(
+    {
+        "👩‍🏫 Teachers' Day (-30%)",
+        "👩‍🏫 День учителя (-30%)",
+        "👩‍🏫 Ustozlar kuni (-30%)",
+        "👩‍🏫 Устозлар куни (-30%)",
+    }
+)
+
+MENU_LABELS: Final[frozenset[str]] = (
+    frozenset(
+        translate(key, language) for key in MENU_BUTTON_KEYS for language in SUPPORTED_LANGUAGES
+    )
+    | RETIRED_MENU_LABELS
 )
 
 #: Label keys that do NOT follow the ``button.{action.value}`` convention, named here so
@@ -492,9 +509,7 @@ def language_keyboard(
     return markup
 
 
-def occasion_keyboard(
-    language: Language, *, teachers_day_enabled: bool = False
-) -> InlineKeyboardMarkup:
+def occasion_keyboard(language: Language) -> InlineKeyboardMarkup:
     """The occasions, with the bring-your-own-lyrics offer sitting among them.
 
     That button is the one row here this module composes out of its own label rather than
@@ -519,9 +534,7 @@ def occasion_keyboard(
     #: and the partial row before it is flushed so it stays directly above ``CUSTOM``.
     sizes: list[int] = []
     pending = 0
-    for value in Occasion:
-        if value is Occasion.TEACHERS_DAY and not teachers_day_enabled:
-            continue
+    for value in OFFERED_OCCASIONS:
         if value is OWN_LYRICS_SITS_ABOVE:
             if pending:
                 sizes.append(pending)
@@ -1039,9 +1052,7 @@ def support_reasons_keyboard(
     return builder.as_markup()
 
 
-def main_menu_keyboard(
-    language: Language, *, teachers_day_enabled: bool = False
-) -> ReplyKeyboardMarkup:
+def main_menu_keyboard(language: Language) -> ReplyKeyboardMarkup:
     """The persistent menu. Two rows of two, and it is never taken away.
 
     ``is_persistent=True`` is what makes this a MENU rather than a prompt: the keyboard is
@@ -1056,28 +1067,20 @@ def main_menu_keyboard(
 
     Generate and Balance share the first row and Settings and Help the second, so the two
     things a customer came to do are under the thumb and the two they came to read are not.
-    When Teachers' Day promo is active, it sits on its own row prominently at the top level.
 
     The buttons that start a song are green (:data:`GO_STYLE`); Balance, Settings and Help
     are things to read and stay the default colour.
     """
-    rows: list[list[KeyboardButton]] = []
-    if teachers_day_enabled:
-        rows.append(
-            [KeyboardButton(text=translate(MENU_TEACHERS_DAY_LABEL_KEY, language), style=GO_STYLE)]
-        )
-    rows.extend(
+    rows = [
         [
-            [
-                KeyboardButton(text=translate(MENU_GENERATE_LABEL_KEY, language), style=GO_STYLE),
-                KeyboardButton(text=translate(MENU_BALANCE_LABEL_KEY, language)),
-            ],
-            [
-                KeyboardButton(text=translate(MENU_SETTINGS_LABEL_KEY, language)),
-                KeyboardButton(text=translate(MENU_HELP_LABEL_KEY, language)),
-            ],
-        ]
-    )
+            KeyboardButton(text=translate(MENU_GENERATE_LABEL_KEY, language), style=GO_STYLE),
+            KeyboardButton(text=translate(MENU_BALANCE_LABEL_KEY, language)),
+        ],
+        [
+            KeyboardButton(text=translate(MENU_SETTINGS_LABEL_KEY, language)),
+            KeyboardButton(text=translate(MENU_HELP_LABEL_KEY, language)),
+        ],
+    ]
     return ReplyKeyboardMarkup(
         keyboard=rows, resize_keyboard=True, is_persistent=True, one_time_keyboard=False
     )

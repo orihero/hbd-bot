@@ -65,7 +65,12 @@ from bayram.contracts import (
 from bayram.db.models.order import FAILED_REASON_LENGTH
 from bayram.errors import BayramError, NameVerificationExhaustedError, PipelineError
 from bayram.logging import correlation_scope, get_logger
-from bayram.pipeline.assembly import assemble_kit, persist_kit, validate_brief
+from bayram.pipeline.assembly import (
+    assemble_kit,
+    persist_kit,
+    restore_workspace,
+    validate_brief,
+)
 from bayram.pipeline.content import LlmContentWriter
 from bayram.pipeline.events import (
     NullProgressSink,
@@ -725,7 +730,12 @@ class KitPipeline:
         existing = await self._repository.get_kit(order.id)
         if not is_ok(existing):
             return None
-        kit = existing.value
+        # The workspace may already have been swept (§4.0 F7): a finished order's directory
+        # is deleted once its grace window passes, and ``deliver_kit`` reads files, not keys.
+        # Anything missing comes back from the archive here, before anything reads a path.
+        kit = await restore_workspace(
+            existing.value, workspace_root=self._workspace_root, storage=self._storage
+        )
         gaps = self._replayed_gaps(kit)
         _LOGGER.info(
             "order already has a kit; replaying it rather than re-buying it",

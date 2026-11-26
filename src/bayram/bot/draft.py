@@ -56,12 +56,14 @@ from __future__ import annotations
 
 from enum import StrEnum
 from typing import Any, Final
+from uuid import NAMESPACE_URL, uuid5
 
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic import ValidationError as PydanticValidationError
 
 from bayram.bot.i18n import FALLBACK_LANGUAGE
 from bayram.contracts import (
+    RETIRED_OCCASIONS,
     Brief,
     Genre,
     Language,
@@ -79,13 +81,13 @@ __all__ = [
     "WizardDraft",
     "LyricSource",
     "load_draft",
+    "retired_session_id",
     "DRAFT_KEY",
     "UI_LANGUAGE_KEY",
     "ONBOARDED_KEY",
     "MAX_NOTE_CHARS",
     "REQUIRED_ANSWERS",
     "OWN_LYRICS_REQUIRED_ANSWERS",
-    "TEACHERS_DAY_REQUIRED_ANSWERS",
 ]
 
 #: Single FSM-data key holding the whole draft, so no other key can collide with it.
@@ -145,14 +147,6 @@ LYRIC_INPUTS: Final[tuple[str, ...]] = (
 #: incomplete, and ``resolve_step`` would bounce the customer back to a NAME step their path
 #: does not contain.
 OWN_LYRICS_REQUIRED_ANSWERS: Final[tuple[str, ...]] = (
-    "occasion",
-    "genre",
-    "vocal_gender",
-    "output_language",
-)
-
-#: Required answers for Teachers' Day: recipient is not asked.
-TEACHERS_DAY_REQUIRED_ANSWERS: Final[tuple[str, ...]] = (
     "occasion",
     "genre",
     "vocal_gender",
@@ -237,17 +231,10 @@ class WizardDraft(BaseModel):
         return candidate
 
     @property
-    def is_teachers_day(self) -> bool:
-        """True when the song is celebrating Teachers' Day."""
-        return self.occasion is Occasion.TEACHERS_DAY
-
-    @property
     def required_answers(self) -> tuple[str, ...]:
         """Which answers this draft's path actually needs. See the constants above."""
         if self.is_own_lyrics:
             return OWN_LYRICS_REQUIRED_ANSWERS
-        if self.is_teachers_day:
-            return TEACHERS_DAY_REQUIRED_ANSWERS
         return REQUIRED_ANSWERS
 
     @property
@@ -277,8 +264,8 @@ class WizardDraft(BaseModel):
     def to_brief(self) -> Result[Brief]:
         """Build the finished brief, or explain exactly what is still missing.
 
-        The recipient is required on the writer's path and optional on the customer's and on
-        Teachers' Day, which is the asymmetry here — ``missing_answers`` owns that rule, and
+        The recipient is required on the writer's path and optional on the customer's, which
+        is the asymmetry here — ``missing_answers`` owns that rule, and
         this method only has to agree with it. A ``None`` recipient reaching ``Brief`` is not
         a hole: it is how the pipeline is told this song names nobody.
         """
@@ -288,7 +275,7 @@ class WizardDraft(BaseModel):
             occasion is None
             or genre is None
             or vocal_gender is None
-            or (recipient is None and not self.is_own_lyrics and not self.is_teachers_day)
+            or (recipient is None and not self.is_own_lyrics)
             or output_language is None
         ):
             return err(
@@ -312,7 +299,39 @@ class WizardDraft(BaseModel):
 
 
 def load_draft(state_data: dict[str, Any]) -> Result[WizardDraft]:
-    """Read a draft out of raw FSM data. Never raises; never trusts the payload."""
+    """Read a draft out of raw FSM data. Never raises; never trusts the payload.
+
+    **A draft parked on a retired occasion comes back with no occasion at all**
+    (``contracts.RETIRED_OCCASIONS``). FSM drafts survive restarts and deploys and are never
+    swept, so a customer who started a song on an occasion that has since been retired can
+    still press a button on it today. That draft is treated exactly like a stale button: no
+    special path, no special price, just the occasion question again —
+    ``screens.resolve_step`` sends any occasion-less draft there — with every other answer
+    kept. Clearing it through
+    :meth:`WizardDraft.updated` drops a machine-written lyric along with it, because that
+    lyric was written for the occasion that no longer exists; a customer's own words are
+    kept, as they are for any occasion change.
+
+    Done here, at the one door every handler reads a draft through, rather than in each
+    handler: a check in some handlers is a retired occasion that leaks through the others.
+    No field of the draft changes shape, so ``order_id.order_fingerprint`` is untouched for
+    every draft that is not on a retired occasion.
+
+    **The cleared draft is also a new sitting**, which is two more fields:
+
+    * ``session_id`` becomes :func:`retired_session_id` of the old one. The session id is
+      the scope of the checkout idempotency key (``handlers.checkout._idempotency_key``), and
+      a redirect rail never bumps the purchase counter, so under the OLD id the next press
+      would re-open whatever intent the retired path had opened — at the retired path's
+      price (the Teachers' Day promo charged 30 % less), because every rail charges the
+      intent's amount, not the request's. A new scope mints a new intent at today's price.
+      Derived rather than random because this function is pure and may run several times
+      before the draft is written back: every read must agree on the same id.
+    * ``lyric_writes`` goes back to zero. The lyric those writes bought is the one being
+      dropped, and the customer did not choose to drop it; keeping the count would leave a
+      draft that had rerolled to ``MAX_LYRIC_WRITES`` unable to get any lyric at all for the
+      occasion it is now asked to pick. The per-account daily budget still bounds spend.
+    """
     raw = state_data.get(DRAFT_KEY)
     if raw is None:
         return err(ValidationError("no wizard draft in FSM data", context={"key": DRAFT_KEY}))
@@ -324,7 +343,7 @@ def load_draft(state_data: dict[str, Any]) -> Result[WizardDraft]:
             )
         )
     try:
-        return ok(WizardDraft.model_validate(raw))
+        draft = WizardDraft.model_validate(raw)
     except PydanticValidationError as exc:
         return err(
             ValidationError(
@@ -333,3 +352,22 @@ def load_draft(state_data: dict[str, Any]) -> Result[WizardDraft]:
                 cause=exc,
             )
         )
+    if draft.occasion is not None and draft.occasion in RETIRED_OCCASIONS:
+        return ok(
+            draft.updated(
+                occasion=None,
+                session_id=retired_session_id(draft.session_id),
+                lyric_writes=0,
+            )
+        )
+    return ok(draft)
+
+
+def retired_session_id(session_id: str) -> str:
+    """The session id a draft cleared of a retired occasion continues under. See :func:`load_draft`.
+
+    A UUID5 over the old id, in the same 32-hex shape ``uuid4().hex`` mints, so nothing that
+    reads the id can tell it apart from a fresh one — and the same old id always yields the
+    same new one.
+    """
+    return uuid5(NAMESPACE_URL, f"bayram:retired-occasion:{session_id}").hex

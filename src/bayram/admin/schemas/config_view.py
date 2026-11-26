@@ -57,13 +57,10 @@ __all__ = [
     "MusicProviderConfigView",
     "SetCheckoutRailRequest",
     "SetMusicProviderRequest",
-    "TeachersDayConfigView",
-    "SetTeachersDayRequest",
     "endpoint_of",
     "to_checkout_rails_config_view",
     "to_config_view",
     "to_music_provider_config_view",
-    "to_teachers_day_config_view",
 ]
 
 
@@ -280,30 +277,6 @@ def to_music_provider_config_view(
         active_provider=active_provider,
         default_provider=default_provider,
         available_providers=sorted(available_providers),
-    )
-
-
-class TeachersDayConfigView(ApiModel):
-    """The Teachers' Day feature switch state."""
-
-    enabled: bool
-    discount_percent: int
-
-
-class SetTeachersDayRequest(ReasonedRequest):
-    """``POST /api/config/teachers-day``. Owner-only switch."""
-
-    enabled: bool
-
-
-def to_teachers_day_config_view(
-    *,
-    enabled: bool,
-    discount_percent: int = 30,
-) -> TeachersDayConfigView:
-    return TeachersDayConfigView(
-        enabled=enabled,
-        discount_percent=discount_percent,
     )
 
 

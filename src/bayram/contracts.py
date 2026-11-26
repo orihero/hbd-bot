@@ -15,10 +15,11 @@ is what we post to a vendor; nobody ever sees it.
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Mapping, Sequence
 from datetime import datetime
 from enum import StrEnum
 from pathlib import Path
+from types import MappingProxyType
 from typing import Final, Protocol, runtime_checkable
 from uuid import UUID
 
@@ -32,6 +33,8 @@ __all__ = [
     "Language",
     "Script",
     "Occasion",
+    "RETIRED_OCCASIONS",
+    "OFFERED_OCCASIONS",
     "Genre",
     "VoiceGender",
     "OrderState",
@@ -202,9 +205,32 @@ class Occasion(StrEnum):
     #: "nothing to celebrate, just sing", while ``CUSTOM`` says "something you have not
     #: listed".
     NO_OCCASION = "no_occasion"
-    #: Teachers' Day (1st of October in Uzbekistan: Ustoz va murabbiylar kuni).
+    #: LEGACY — never offered, never orderable (owner decision 2026-11-26: Teachers' Day,
+    #: a one-off promo that ran in October 2026, was removed completely). The member stays
+    #: ONLY so the rows written while it ran still load: ``briefs.occasion`` is a plain
+    #: ``VARCHAR`` read back through this enum, so deleting the member would make every
+    #: historical brief, order view, purge and replay that touches one of those rows fail
+    #: validation. See :data:`RETIRED_OCCASIONS` for how it is kept off every screen.
     TEACHERS_DAY = "teachers_day"
     CUSTOM = "custom"
+
+
+#: Occasions kept only so historical rows still load, each mapped to the OFFERED occasion
+#: it is read as wherever one still turns up — today, only a replayed or regenerated
+#: brief's prompt (``pipeline.prompts``), which then takes the ordinary lyric path.
+#:
+#: A retired member is never drawn as a button, a press of an old button carrying one is
+#: answered as a stale button, and a draft parked with one is sent back to the occasion
+#: question (``bot.draft.load_draft``). Retiring rather than deleting is the only safe
+#: shape for a member that was ever written to the database: see :class:`Occasion`.
+RETIRED_OCCASIONS: Final[Mapping[Occasion, Occasion]] = MappingProxyType(
+    {Occasion.TEACHERS_DAY: Occasion.HOLIDAY}
+)
+
+#: What the wizard offers, in declaration order: every :class:`Occasion` that is not retired.
+OFFERED_OCCASIONS: Final[tuple[Occasion, ...]] = tuple(
+    member for member in Occasion if member not in RETIRED_OCCASIONS
+)
 
 
 class Genre(StrEnum):

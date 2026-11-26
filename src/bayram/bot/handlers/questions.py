@@ -7,6 +7,8 @@ and the fallback tells the user the session moved on.
 
 from __future__ import annotations
 
+from typing import Final
+
 from aiogram import F, Router
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message
@@ -34,7 +36,7 @@ from bayram.bot.handlers.common import (
 from bayram.bot.handlers.lyrics import enter_lyrics_step, retagged
 from bayram.bot.i18n import translate
 from bayram.bot.states import Wizard, WizardStep, next_step
-from bayram.contracts import Occasion
+from bayram.contracts import RETIRED_OCCASIONS, Occasion
 from bayram.logging import get_logger
 
 __all__ = ["build_router"]
@@ -51,11 +53,7 @@ def _after(draft: WizardDraft, step: WizardStep) -> WizardStep:
     owns the answer; this only supplies the fallback for the last step, which no handler
     here can reach because CONFIRM is nobody's successor.
     """
-    following = next_step(
-        step,
-        is_own_lyrics=draft.is_own_lyrics,
-        is_teachers_day=draft.is_teachers_day,
-    )
+    following = next_step(step, is_own_lyrics=draft.is_own_lyrics)
     return following if following is not None else step
 
 
@@ -73,14 +71,44 @@ async def handle_ui_language(
     )
 
 
+#: The toast a press on a retired occasion is answered with — the same sentence
+#: ``handlers.fallback.handle_stale_callback`` answers any other dead button with, because that
+#: is exactly what this is: a button from a screen drawn before the occasion was retired.
+_EXPIRED_KEY: Final[str] = "wizard.expired"
+
+
 async def handle_occasion(
     callback: CallbackQuery, callback_data: OccasionCB, state: FSMContext
 ) -> None:
-    await callback.answer()
+    """An occasion picked from the list — refused as a stale button if it is retired.
+
+    ``occasion_keyboard`` draws only ``contracts.OFFERED_OCCASIONS``, but this handler is bound
+    to ``OccasionCB.filter()``, and that filter still parses every :class:`Occasion` member —
+    the retired ones are kept so historical rows load. So a keyboard drawn while a retired
+    occasion was still on sale, still sitting in somebody's chat, or a callback crafted by
+    hand, arrives here carrying it. **The refusal is the rule; the missing button is only its
+    rendering.**
+
+    A refused press is treated as a STALE BUTTON, the way ``handlers.fallback`` treats any
+    other: the "expired" toast where the customer is looking, then the occasion question
+    redrawn in place, so the dead button is gone and the customer can pick a real occasion
+    without starting over. The draft's own occasion needs no clearing here: a draft that
+    carries a retired one has already had it cleared by ``draft.load_draft``.
+    """
     draft = await read_draft(state)
     if draft is None:
+        await callback.answer()
         await expire(callback, state)
         return
+    if callback_data.value in RETIRED_OCCASIONS:
+        _LOG.info(
+            "a retired occasion was pressed; refused as a stale button",
+            extra={"occasion": callback_data.value.value, "state": await state.get_state()},
+        )
+        await callback.answer(translate(_EXPIRED_KEY, draft.ui_language))
+        await show_step(callback, state, draft, WizardStep.OCCASION)
+        return
+    await callback.answer()
     # This is the un-press for the own-lyrics button, and the reason that button needs no
     # "no, go back" of its own: picking a real occasion puts the draft back on the writer's
     # path, whatever it was on before. The occasion step is the ONE place ``lyrics_source``

@@ -389,7 +389,10 @@ async def archive_assets(
     """Copy finished assets to object storage. Archival, so failures are reported, not raised.
 
     Delivery reads the local workspace, which is why a storage outage costs the operator a
-    backup and costs the customer nothing.
+    backup and costs the customer nothing. The archive is also what a REPLAY falls back to
+    once the workspace has been swept (``WEB_AND_MINI_APP_BUILD_PLAN §4.0 F7``), which is why
+    the sweep re-archives any delivered file this step failed to copy before it deletes the
+    directory holding the only other copy.
     """
     failures: list[BayramError] = []
     for asset in assets:

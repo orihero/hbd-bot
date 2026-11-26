@@ -7,8 +7,13 @@ for a long time in a template that no production call path could reach.
 
 from __future__ import annotations
 
-from bayram.contracts import Brief, Language, Occasion
-from bayram.pipeline.prompts import OCCASION_BRIEFS, lyrics_system_prompt, lyrics_user_prompt
+from bayram.contracts import OFFERED_OCCASIONS, RETIRED_OCCASIONS, Brief, Language, Occasion
+from bayram.pipeline.prompts import (
+    OCCASION_BRIEFS,
+    lyrics_system_prompt,
+    lyrics_user_prompt,
+    occasion_brief,
+)
 from bayram.providers.llm.prompt_loader import language_guide
 
 TURNED_COMMA = "ʻ"
@@ -90,9 +95,20 @@ def test_every_occasion_has_a_phrase_the_writer_can_be_given() -> None:
     progress bar — which is the worst place in the run to discover that somebody added an
     occasion to the enum and stopped there. The list was widened from three members to ten
     exactly once and this is the fence that keeps the eleventh honest.
+
+    A RETIRED occasion is the one exception, and it is not a gap: it is read through
+    ``occasion_brief`` as the offered occasion ``RETIRED_OCCASIONS`` maps it to, so it needs
+    no phrase of its own — and must have one to map to.
     """
     # Arrange / Act
-    missing = [occasion.value for occasion in Occasion if occasion not in OCCASION_BRIEFS]
+    missing = [occasion.value for occasion in OFFERED_OCCASIONS if occasion not in OCCASION_BRIEFS]
+    unmapped = [
+        retired.value
+        for retired, successor in RETIRED_OCCASIONS.items()
+        if successor not in OCCASION_BRIEFS
+    ]
 
     # Assert
     assert missing == []
+    assert unmapped == []
+    assert all(occasion_brief(occasion) for occasion in Occasion)

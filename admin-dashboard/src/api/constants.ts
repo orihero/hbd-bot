@@ -277,9 +277,6 @@ export const CONFIG_PREFIX = "/api/config";
 /** `bayram.admin.routers.config.CONFIG_MUSIC_PROVIDER_PATH`. */
 export const CONFIG_MUSIC_PROVIDER_PATH = "/api/config/music-provider";
 
-/** `bayram.admin.routers.config.CONFIG_TEACHERS_DAY_PATH`. */
-export const CONFIG_TEACHERS_DAY_PATH = "/api/config/teachers-day";
-
 /**
  * `bayram.admin.routers.config.CONFIG_CHECKOUT_RAILS_PATH` — the owner's per-rail sale switch
  * (DECISIONS.md D28). GET for every role, POST for the owner only.

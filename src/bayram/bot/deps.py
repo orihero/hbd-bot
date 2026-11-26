@@ -276,8 +276,6 @@ class BotDeps:
     bot_chats: BotChatDirectory | None = None
     #: Records inbound traffic attribution from /start parameters. TRAILING and DEFAULTED.
     channel_attributions: ChannelAttributionStore | None = None
-    #: Reads whether Teachers' Day promo is active. TRAILING and DEFAULTED.
-    teachers_day_reader: Callable[[], Awaitable[bool]] | None = None
     #: THE RAILS THIS DEPLOYMENT WIRED, in the order the paywall draws them
     #: (``bayram.checkout_rails.wired_rails``): ``()`` on a stub deployment, otherwise some
     #: ordered subset of ``("rhmt", "payme", "checkoutuz")``. The first entry is the rail the
@@ -317,12 +315,3 @@ class BotDeps:
         except Exception:
             return self.checkout_rails
         return tuple(allowed)
-
-    async def is_teachers_day_enabled(self) -> bool:
-        """Return True if Teachers' Day promo is currently active."""
-        if self.teachers_day_reader is None:
-            return self.settings.teachers_day_enabled
-        try:
-            return await self.teachers_day_reader()
-        except Exception:
-            return self.settings.teachers_day_enabled

@@ -164,7 +164,7 @@ async def show_confirm(event: Event, state: FSMContext, deps: BotDeps, draft: Wi
         draft,
         WizardStep.CONFIRM,
         credits_note=_confirm_note(balance, deps, draft.ui_language),
-        offer=build_offer(balance, deps, draft=draft, enabled_rails=enabled_rails),
+        offer=build_offer(balance, deps, enabled_rails=enabled_rails),
     )
 
 
@@ -172,7 +172,6 @@ def build_offer(
     balance: Result[CreditBalance] | None,
     deps: BotDeps,
     *,
-    draft: WizardDraft | None = None,
     enabled_rails: tuple[str, ...] | None = None,
 ) -> CheckoutOffer | None:
     """What this account may buy, or ``None`` for "draw the screen this bot drew yesterday".
@@ -219,7 +218,6 @@ def build_offer(
     pricing = deps.pricing
     if store is None or pricing is None or balance is None or isinstance(balance, Err):
         return None
-    effective_pricing = pricing.for_draft(draft)
     state = balance.value
     ends_at = state.plan_ends_at
     return CheckoutOffer(
@@ -234,8 +232,8 @@ def build_offer(
         # sell a second plan for, so the button that would take that money is not drawn
         # either way. A customer whose plan is still running keeps minting from it; nothing
         # here revokes what was already bought.
-        is_plan_offered=effective_pricing.is_plan_sold and ends_at is None,
-        pricing=effective_pricing,
+        is_plan_offered=pricing.is_plan_sold and ends_at is None,
+        pricing=pricing,
         rails=_offered_rails(deps.checkout_rails, enabled_rails),
         primary_rail=deps.checkout_rails[0] if deps.checkout_rails else _STUB_RAIL,
     )

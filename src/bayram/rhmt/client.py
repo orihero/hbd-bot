@@ -5,7 +5,8 @@ Handles:
   - Bearer token caching with early refresh (-60s)
   - 401 recovery (token invalidation and single retry)
   - Invoice creation: POST /payment/invoice
-  - Payment status lookup: GET /payment/{uuid}
+  - Payment status lookup: GET /payment/{uuid} (by PAYMENT uuid)
+  - Invoice status lookup: GET /payment/invoice/{uuid} (by INVOICE uuid — the reconcile poll's)
 
 Amounts are always in UZS tiyin (minor units, 1 UZS = 100 tiyin) end-to-end.
 """
@@ -14,9 +15,9 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from time import time
-from typing import Any, Final
+from typing import Any, Final, Protocol
 
 import httpx
 
@@ -25,7 +26,14 @@ from bayram.errors import PaymentError
 from bayram.logging import get_logger
 from bayram.rhmt.ports import RHMT_PROD_BASE_URL, RHMT_SANDBOX_BASE_URL
 
-__all__ = ["RhmtClient", "RhmtInvoice", "DEFAULT_TIMEOUT_S"]
+__all__ = [
+    "RhmtClient",
+    "RhmtInvoice",
+    "RhmtInvoiceState",
+    "RhmtStatusApi",
+    "DEFAULT_TIMEOUT_S",
+    "read_invoice",
+]
 
 _LOG = get_logger(__name__)
 
@@ -43,6 +51,95 @@ class RhmtInvoice:
     checkout_url: str
     status: str
     raw: dict[str, Any]
+
+
+@dataclass(frozen=True, slots=True)
+class RhmtInvoiceState:
+    """What ``GET /payment/invoice/{uuid}`` says about one invoice, as the reconcile poll reads it.
+
+    ``status`` is the invoice's PAYMENT status (``data.payment.status``), lower-cased and
+    stripped; ``""`` when the invoice carries no payment yet or no status — which the poll
+    treats as "not paid", never as paid. ``amount_minor`` and ``invoice_id`` are ``None`` when
+    absent or unreadable, and the poll refuses to settle on a paid answer missing either,
+    because both are what the settlement checks the payment against. ``payment_uuid`` is the
+    PAYMENT's own uuid (the one a callback carries as ``uuid``), ``None`` when absent.
+    ``paid_at`` is ``payment_time`` read as Tashkent time (GMT+5, which is how Multicard states
+    it) and converted to UTC, ``None`` when absent or unreadable.
+    """
+
+    uuid: str
+    status: str
+    amount_minor: int | None
+    invoice_id: str | None
+    payment_uuid: str | None
+    paid_at: datetime | None
+    raw: dict[str, Any]
+
+
+class RhmtStatusApi(Protocol):
+    """The one vendor call the worker's reconcile poll makes. :class:`RhmtClient` satisfies it;
+    the tests' scripted fake does too, so no test ever reaches Rahmat."""
+
+    async def invoice_status(self, uuid: str) -> Result[RhmtInvoiceState]: ...
+
+
+#: Multicard states every instant as Tashkent wall-clock time, ``YYYY-mm-dd HH:MM:SS``.
+_TASHKENT_OFFSET: Final[timedelta] = timedelta(hours=5)
+
+
+def read_invoice(body: dict[str, Any], *, uuid: str) -> RhmtInvoiceState:
+    """Read a ``GET /payment/invoice/{uuid}`` body. Never raises.
+
+    The documented shape (docs.multicard.uz, "Получение информации о созданном инвойсе") is
+    ``{"success": true, "data": {invoice}}`` where the invoice carries ``amount`` (tiyin),
+    ``invoice_id`` (ours) and a ``payment`` object with ``uuid``, ``status``,
+    ``payment_amount``, ``store_invoice_id`` and ``payment_time``. The status is read from
+    ``payment`` ONLY: the invoice itself has no status field, and guessing one from elsewhere
+    is how a draft gets read as paid. The amount is the payment's ``payment_amount`` (the
+    principal, before any commission the payer bears), falling back to the invoice's
+    ``amount``; the reference is the invoice's ``invoice_id``, falling back to the payment's
+    ``store_invoice_id``.
+    """
+    raw_data = body.get("data")
+    data: dict[str, Any] = raw_data if isinstance(raw_data, dict) else {}
+    raw_payment = data.get("payment")
+    payment: dict[str, Any] = raw_payment if isinstance(raw_payment, dict) else {}
+    status = str(payment.get("status") or "").strip().lower()
+    amount = _int_or_none(payment.get("payment_amount"))
+    if amount is None:
+        amount = _int_or_none(data.get("amount"))
+    invoice_id = (
+        str(data.get("invoice_id") or payment.get("store_invoice_id") or "").strip() or None
+    )
+    payment_uuid = str(payment.get("uuid") or "").strip() or None
+    return RhmtInvoiceState(
+        uuid=str(data.get("uuid") or uuid),
+        status=status,
+        amount_minor=amount,
+        invoice_id=invoice_id,
+        payment_uuid=payment_uuid,
+        paid_at=_tashkent_instant(payment.get("payment_time")),
+        raw=body,
+    )
+
+
+def _int_or_none(value: Any) -> int | None:
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _tashkent_instant(value: Any) -> datetime | None:
+    if not value:
+        return None
+    try:
+        local = datetime.strptime(str(value).strip(), "%Y-%m-%d %H:%M:%S")
+    except ValueError:
+        return None
+    return (local - _TASHKENT_OFFSET).replace(tzinfo=UTC)
 
 
 class RhmtClient:
@@ -199,6 +296,25 @@ class RhmtClient:
     async def get_payment(self, uuid: str) -> Result[dict[str, Any]]:
         """Query payment status by payment uuid."""
         return await self._request("GET", f"/payment/{uuid}")
+
+    async def get_invoice(self, uuid: str) -> Result[dict[str, Any]]:
+        """Query an invoice — and the payment made against it — by INVOICE uuid."""
+        return await self._request("GET", f"/payment/invoice/{uuid}")
+
+    async def invoice_status(self, uuid: str) -> Result[RhmtInvoiceState]:
+        """:meth:`get_invoice`, read into a :class:`RhmtInvoiceState`. Satisfies
+        :class:`RhmtStatusApi`.
+
+        The poll holds INVOICE uuids (what ``POST /payment/invoice`` returns), and
+        ``GET /payment/{uuid}`` is keyed by the PAYMENT uuid — a different value, which a
+        callback carries beside ``invoice_uuid``. Asking the payment endpoint with an invoice
+        uuid would only ever answer "not found". An unknown uuid, a cancelled invoice
+        (``ERROR_TRANS_NOT_READY``) and a network failure all arrive as ``Err``.
+        """
+        res = await self.get_invoice(uuid)
+        if isinstance(res, Err):
+            return res
+        return ok(read_invoice(res.value, uuid=uuid))
 
     async def aclose(self) -> None:
         """Close underlying HTTP client if owned."""

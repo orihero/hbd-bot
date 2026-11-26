@@ -88,7 +88,6 @@ async def handle_stray_message(message: Message, state: FSMContext, deps: BotDep
             message,
             menu_screen(
                 await ui_language(state, deps),
-                teachers_day_enabled=await deps.is_teachers_day_enabled(),
             ),
         )
         return

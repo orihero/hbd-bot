@@ -904,30 +904,6 @@ export interface GenerationsTranslations {
   readonly subtitleAll: string;
   readonly subtitleFiltered: string;
   readonly searchPlaceholder: string;
-  /** The Teachers' Day promo switch in the Generations toolbar. `{percent}` is the discount. */
-  readonly teachersDay: {
-    readonly label: string;
-    readonly loading: string;
-    readonly active: string;
-    readonly off: string;
-    readonly enableAria: string;
-    readonly disableAria: string;
-    readonly turnOn: string;
-    readonly turnOff: string;
-    readonly enableTitle: string;
-    readonly disableTitle: string;
-    readonly enableDescription: string;
-    readonly disableDescription: string;
-    readonly confirmOn: string;
-    readonly confirmOff: string;
-    readonly pendingOn: string;
-    readonly pendingOff: string;
-    readonly errorTitle: string;
-    readonly reasonLabel: string;
-    readonly reasonHint: string;
-    readonly enableDetail: string;
-    readonly disableDetail: string;
-  };
   readonly subjects: {
     readonly ledger: string;
     readonly attempt: string;

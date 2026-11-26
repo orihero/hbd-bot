@@ -171,6 +171,7 @@ from bayram.db.models.order import OrderRow
 from bayram.db.models.payme_rpc_log import PaymeRpcLogRow
 from bayram.db.models.payment_intent import PaymentIntentRow
 from bayram.db.models.purge_run import PurgeRunRow
+from bayram.db.models.rhmt_invoice import RhmtInvoiceRow
 from bayram.db.models.vendor_usage import VendorUsageRow
 from bayram.db.purge_admin import (
     admin_sessions_due,
@@ -1178,6 +1179,10 @@ async def _purge_terminal_intents(session: AsyncSession, *, cutoff: datetime, li
     await session.execute(
         sa.delete(CheckoutUzPaymentRow).where(CheckoutUzPaymentRow.intent_id.in_(due))
     )
+    # ``rhmt_invoices`` cascades on Postgres; deleted explicitly anyway so SQLite, which never
+    # enforces the cascade here, leaves no orphan behind either. A Rahmat intent is due only
+    # once terminal and unpaid, so its invoices are links nobody paid through.
+    await session.execute(sa.delete(RhmtInvoiceRow).where(RhmtInvoiceRow.intent_id.in_(due)))
     await session.execute(sa.delete(PaymentIntentRow).where(PaymentIntentRow.id.in_(due)))
     return len(due)
 

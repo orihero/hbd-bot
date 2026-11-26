@@ -270,7 +270,6 @@ CATALOGUE: Final[dict[str, str]] = {
     "menu.balance": "🎫 Limitim",
     "menu.settings": "⚙️ Sozlamalar",
     "menu.help": "❓ Yordam",
-    "menu.teachers_day": "👩‍🏫 Ustozlar kuni (-30%)",
     # -- settings ------------------------------------------------------------
     # ``{language}`` — bu oʻzgarish qoʻshadigan yagona oʻrin egallovchi, va unga til KODI
     # emas, ``language.*`` yozuvi — tilning oʻz yozuvidagi oʻz nomi — qoʻyiladi: "Joriy
@@ -295,11 +294,6 @@ CATALOGUE: Final[dict[str, str]] = {
         "<b>oʻziga xos odatlari, qiziq voqealar, sevimli iboralari</b> "
         "yoki asosiy tilak (<b>mehr, hazil, minnatdorlik</b>)."
     ),
-    "wizard.note.teachers_day_prompt": (
-        "👩‍🏫 <b>Qoʻshiq kimning nomidan boʻlsin?</b>\n\n"
-        "Masalan: <i>56-maktab 9-«A» sinfi</i> yoki <i>2013-yil bitiruvchilari</i>.\n\n"
-        "Matn qilib yozing ({limit} belgigacha) yoki oʻtkazib yuboring."
-    ),
     "wizard.note.privacy_line": "",
     "wizard.note.too_long": "Biroz uzun boʻldi. Iltimos, {limit} belgidan oshmasin.",
     "wizard.name.prompt": (
@@ -316,9 +310,6 @@ CATALOGUE: Final[dict[str, str]] = {
     "wizard.output_language.prompt": "{name} uchun qoʻshiq qaysi tilda boʻlsin?",
     "wizard.output_language.prompt_noname": "Qoʻshiq qaysi tilda boʻlsin?",
     "wizard.lyrics.writing": ("✍️ {name} uchun soʻzlarni yozayapman… bu bir daqiqagacha oladi."),
-    "wizard.lyrics.writing_teachers_day": (
-        "✍️ Ustozlar uchun soʻzlarni yozayapman… bu bir daqiqagacha oladi."
-    ),
     "wizard.lyrics.preview": (
         "<b>{title}</b>\n\n"
         "<b>{lyrics}</b>\n\n"
@@ -387,17 +378,6 @@ CATALOGUE: Final[dict[str, str]] = {
         "Soʻzlaringiz tayyor. Endi yozib olaman.\n\n"
         "Boshlaymizmi?"
     ),
-    "wizard.confirm.summary_teachers_day": (
-        "<b>👩‍🏫 Ustozlar uchun qoʻshiq</b>\n"
-        "{occasion}\n"
-        "{genre}\n"
-        "{vocal_gender}\n"
-        "🌐 {output_language}\n"
-        "✍️ Kimdan: {sender}\n\n"
-        "Soʻzlar tayyor. Endi yozib olamiz.\n\n"
-        "Boshlaymizmi?"
-    ),
-    "wizard.confirm.no_sender": "—",
     "wizard.lyrics.untitled": "Sizning qoʻshigʻingiz",
     "wizard.expired": "Bu sessiya yopildi. Qaytadan boshlashimiz mumkin.",
     "wizard.cancelled": "Bekor qilindi — hech narsa yasalmadi va hech narsa saqlanmadi.",
@@ -488,7 +468,6 @@ CATALOGUE: Final[dict[str, str]] = {
     "occasion.kids": "👶 Bolalar uchun",
     "occasion.no_occasion": "🎶 Sababsiz",
     "occasion.custom": "✨ Boshqa sabab",
-    "occasion.teachers_day": "👩‍🏫 Ustozlar kuni",
     "genre.pop": "🎤 Pop",
     "genre.retro_estrada": "📻 Retro estrada",
     "genre.hip_hop": "🎧 Xip-xop",

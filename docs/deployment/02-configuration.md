@@ -609,6 +609,9 @@ inside a module rather than a boot-time refusal.
 | `BAYRAM_QUEUE_JOB_TIMEOUT_S` | `Settings` | `900.0` (`:633`) | Also feeds the derived settlement grace — see the next row. |
 | `BAYRAM_QUEUE_MAX_TRIES` | `Settings` | `5` (`:638-648`) | Same. |
 | `BAYRAM_SETTLEMENT_GRACE_S` | `Settings` | `None` → **derived** (`:548-556`) | The only field whose unset value is a derivation rather than a constant: `queue_job_timeout_s × queue_max_tries` plus backoff deferrals, 4550s under shipped defaults. `.env.example:317` ships it commented out, and that is correct — a fixed grace shorter than the queue ladder makes the sweep refund orders that are still rendering. |
+| `BAYRAM_WORKSPACE_SWEEP_ENABLED` | `Settings` | `true` | The kill switch for the workspace sweep (`WEB_AND_MINI_APP_BUILD_PLAN §4.0 F7`, `bayram.runtime.workspace_sweep`), which runs inside the hourly retention job after the purge. `false` skips it (the job result carries `workspace: {"enabled": false}`); the database purge is unaffected. |
+| `BAYRAM_WORKSPACE_SWEEP_DRY_RUN` | `Settings` | `false` | `true` makes every decision and logs `workspace sweep would delete a directory` per order id, but deletes and archives nothing. Use it for the first run on a host. |
+| `BAYRAM_WORKSPACE_SWEEP_BATCH` | `Settings` | `200`, `1..5000` | The most directories one run deletes. A backlog drains across hourly runs; `is_batch_full: true` on `workspace sweep complete` means more remain. |
 
 ### Broadcasts (the newsletter pipeline)
 
@@ -805,6 +808,67 @@ missing), written from the admin panel by the OWNER with no restart. It can swit
 but never on: a rail the env does not wire stays off whatever the key says. At boot the bot
 publishes the rails it wired to `bayram:checkout:wired_rails`, which is how the panel knows
 whether a rail is "live in env" without reading this file.
+
+### Rahmat reconcile poll (worker)
+
+`WEB_AND_MINI_APP_BUILD_PLAN §4.0 F5`. Rahmat settles on its callback; the worker's poll
+(`bayram.rhmt.jobs`) is the backstop for a callback that never arrived. Every invoice the bot
+hands out is recorded in `rhmt_invoices` (revision 0040) — every one, because a re-pressed pay
+button mints another invoice on the same intent while the earlier link stays payable. The poll
+asks `GET /payment/invoice/{uuid}` (the endpoint keyed by the INVOICE uuid) about each open
+invoice at least three minutes old, while its intent is live or lapsed by under 30 minutes.
+
+It settles a paid invoice through the callback's own settlement — so a late callback afterwards
+grants nothing twice — but only once the payment has read `success` on two runs at least ten
+minutes apart, and ten minutes after Multicard's own `payment_time`. Multicard reverses a
+payment whose callback got a non-200 and freezes one whose callback timed out, so a fresh
+`success` may still be undone; a lost callback therefore credits the customer after roughly
+15–20 minutes, not 5. It never cancels an intent.
+
+Log lines that need a human, all ERROR:
+
+- `rhmt.poll_paid_unsettled`: a confirmed payment the settlement refused (intent already
+  expired, amount or reference mismatch). Refund or settle by hand.
+- `rhmt.poll_gave_up`: an invoice left the window with its outcome still unknown (every status
+  call failed, or a success arrived too late to confirm). Check it in the Rahmat cabinet.
+- `rhmt.revert_after_settlement`: Multicard reported a settled payment as reversed. The grant
+  was not taken back.
+
+`rhmt.poll_settled` (WARNING) marks each payment whose callback was lost;
+`rhmt.poll_success_reversed` (WARNING) marks a success the settle delay kept from being granted.
+
+| Variable | Default | Consequence |
+| --- | --- | --- |
+| `BAYRAM_RHMT_POLL_ENABLED` | `true` | The kill switch. `false` removes the cron at the next worker restart; the callback is unaffected. Independent of `BAYRAM_CHECKOUT_PROVIDER`, so payments started before Rahmat was switched off still settle. |
+| `BAYRAM_RHMT_POLL_MINUTES` | `5`, `1..60` | Customer-facing: with the ten-minute settle delay, a paid customer whose callback is lost waits about two intervals plus ten minutes. Counted from :03; checkout.uz's poll yields its minutes to this one (`bayram.runtime.jobs.rhmt_poll_minutes`). |
+| `BAYRAM_RHMT_POLL_BATCH` | `50`, `1..500` | The maximum number of status calls in one pass. |
+
+**The worker needs the Rahmat credentials.** It resolves `BAYRAM_RHMT_APPLICATION_ID` and
+`BAYRAM_RHMT_SECRET` exactly as the bot does (`.env.rhmt` in the working directory or the file
+`BAYRAM_RHMT_ENV_FILE` names, then the bot's dotenv for the application id). Without them the
+worker still boots — this is not a boot refusal — but every run that finds open Rahmat invoices
+logs WARNING `rhmt.poll_skipped` and asks nothing.
+
+### Rahmat callback scheme (gateway)
+
+`WEB_AND_MINI_APP_BUILD_PLAN §4.0 F4`. The gateway verifies Rahmat's callback with the secret
+and the scheme in **its own** `.env.rhmt` (or the file `BAYRAM_RHMT_ENV_FILE` names). Rahmat
+posts the legacy md5 `success` callback with no `status` field, so on a host taking real Rahmat
+payments that file must hold:
+
+```
+BAYRAM_RHMT_CALLBACK_SCHEME=success
+BAYRAM_RHMT_STORE_ID=<the store id Rahmat issued>   # recommended; 0 or absent skips the check
+```
+
+| Variable | Default | Consequence |
+| --- | --- | --- |
+| `BAYRAM_RHMT_CALLBACK_SCHEME` | `webhooks` | Under `webhooks` every real callback fails verification (400 "invalid signature"). In a **prod** gateway with a Rahmat secret, any value but `success` (case and whitespace ignored) is **not a boot refusal**: the gateway boots and Payme serves, but the Rahmat service is not attached — `/rhmt/callback` answers 503 — and one CRITICAL `rhmt.boot.callback_scheme_unverifiable` line names the variable. The worker's reconcile poll (section above) still settles paid intents. Fix the line and restart the gateway. Outside prod nothing is checked. |
+| `BAYRAM_RHMT_STORE_ID` | `0` | Under `success`, a callback validly signed but naming another store is answered exactly like a bad signature and logged as a store mismatch. `0` checks nothing. A wrong non-zero value rejects every callback, so copy it exactly. |
+
+**Check before a release** that touches the gateway, on the host:
+`grep -c '^BAYRAM_RHMT_CALLBACK_SCHEME=success' <the gateway's .env.rhmt>` must print `1`; after
+the restart, the gateway's journal must contain no `rhmt.boot.callback_scheme_unverifiable`.
 
 ---
 

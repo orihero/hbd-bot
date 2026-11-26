@@ -44,7 +44,7 @@ from bayram.bot.i18n import translate
 from bayram.bot.keyboards import OWN_LYRICS_LABEL_KEY, occasion_keyboard
 from bayram.bot.lyrics_entry import MAX_LYRIC_CHARS, MIN_LYRIC_CHARS
 from bayram.bot.states import OWN_LYRICS_ORDER, WIZARD_ORDER, Wizard, WizardStep
-from bayram.contracts import Genre, Language, Occasion, VoiceGender
+from bayram.contracts import OFFERED_OCCASIONS, Genre, Language, Occasion, VoiceGender
 from bayram.watermark import WATERMARK_HANDLE
 from tests.test_bot.conftest import (
     RecordingContentWriter,
@@ -127,13 +127,7 @@ def test_every_occasion_is_still_offered_beside_it() -> None:
     offered = {data for _, data in buttons(occasion_keyboard(Language.EN))}
 
     # Assert
-    assert {
-        OccasionCB(value=value).pack() for value in Occasion if value is not Occasion.TEACHERS_DAY
-    } <= offered
-    offered_with_promo = {
-        data for _, data in buttons(occasion_keyboard(Language.EN, teachers_day_enabled=True))
-    }
-    assert OccasionCB(value=Occasion.TEACHERS_DAY).pack() in offered_with_promo
+    assert {OccasionCB(value=value).pack() for value in OFFERED_OCCASIONS} <= offered
 
 
 # ---------------------------------------------------------------------------

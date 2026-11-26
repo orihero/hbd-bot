@@ -109,7 +109,6 @@ from bayram.admin.routers.config import (
     CONFIG_CHECKOUT_RAILS_PATH,
     CONFIG_MUSIC_PROVIDER_PATH,
     CONFIG_PATH,
-    CONFIG_TEACHERS_DAY_PATH,
 )
 from bayram.admin.routers.credits import USER_CREDITS_GRANT_PATH, USER_CREDITS_PATH
 from bayram.admin.routers.dashboard import (
@@ -411,8 +410,6 @@ MOUNTED_ROUTES: Final[frozenset[tuple[str, str, Permission | None]]] = frozenset
         ("GET", CONFIG_PATH, Permission.CONFIG_READ),
         ("GET", CONFIG_MUSIC_PROVIDER_PATH, Permission.CONFIG_READ),
         ("POST", CONFIG_MUSIC_PROVIDER_PATH, Permission.CONFIG_MANAGE),
-        ("GET", CONFIG_TEACHERS_DAY_PATH, Permission.CONFIG_READ),
-        ("POST", CONFIG_TEACHERS_DAY_PATH, Permission.CONFIG_MANAGE),
         ("GET", CONFIG_CHECKOUT_RAILS_PATH, Permission.CONFIG_READ),
         ("POST", CONFIG_CHECKOUT_RAILS_PATH, Permission.CONFIG_MANAGE),
         ("GET", GEMINI_SPEND_PATH, Permission.DASHBOARD_READ),
@@ -577,7 +574,6 @@ MUTATIONS: Final[frozenset[tuple[str, str]]] = frozenset(
         ("POST", SUPPORT_GROUP_SELECT_PATH),
         ("POST", SUPPORT_GROUP_CLEAR_PATH),
         ("POST", CONFIG_MUSIC_PROVIDER_PATH),
-        ("POST", CONFIG_TEACHERS_DAY_PATH),
         ("POST", CONFIG_CHECKOUT_RAILS_PATH),
     }
 )
@@ -1009,10 +1005,6 @@ _MUTATION_BODIES: Final[dict[str, dict[str, Any]]] = {
     # Music provider switch.
     CONFIG_MUSIC_PROVIDER_PATH: {
         "provider": "gemini",
-        "reasonCode": AuditReasonCode.ROUTINE_OPS.value,
-    },
-    CONFIG_TEACHERS_DAY_PATH: {
-        "enabled": True,
         "reasonCode": AuditReasonCode.ROUTINE_OPS.value,
     },
     # The owner's per-rail checkout switch (DECISIONS.md D28).
