@@ -426,3 +426,19 @@ unchanged.
   (`BAYRAM_TEST_POSTGRES_URL=…/hbd_test_web`) so they never share `hbd_test` with another
   checkout. Baseline on rc7: 3 unit and 8 integration tests already fail (test-DB grants,
   a date-dependent plan test, end-to-end kit tests); they are not regressions.
+
+## 9. Host changes and vendor checks (2026-11-26)
+
+- **Gateway now runs as prod.** `/etc/bayram/payme.env` had no `BAYRAM_ENVIRONMENT`, so
+  `bayram-payme` booted as `dev` and every prod refusal in it was disarmed. Added
+  `BAYRAM_ENVIRONMENT=prod` (backup `payme.env.bak-20261126`) after a dry run of rc7's boot
+  refusals under prod passed; the restarted gateway logs `payme.boot.ok` with
+  `environment: prod` and `/healthz` answers 200. The F2/F4 refusals in §8 arm on it when
+  this branch ships.
+- **Rahmat invoice status shape confirmed live.** One read-only `GET /payment/invoice/{uuid}`
+  on the latest paid invoice: `success: true`; status sits only in `data.payment.status`
+  (`"success"`); `amount` and `payment_amount` are integers and equal (`commission_type`
+  `down` — the merchant bears the commission); `data.invoice_id` is ours; `payment_time` is
+  Tashkent wall-clock `YYYY-mm-dd HH:MM:SS`. This is exactly what `read_invoice` and the F5
+  poll assume. Untested: an invoice whose commission is `up` (payer-borne), where
+  `total_amount` would exceed `amount`; the poll reads `payment_amount`, the principal.
