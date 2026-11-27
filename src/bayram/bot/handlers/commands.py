@@ -44,6 +44,7 @@ from aiogram.filters import Command
 from aiogram.fsm.context import FSMContext
 from aiogram.types import BotCommand, Message
 
+from bayram.app.erasure import ErasurePorts, forget_account
 from bayram.bot.cleanup import TRACKING_KEYS
 from bayram.bot.deps import BotDeps
 from bayram.bot.handlers.balance import handle_balance
@@ -59,7 +60,7 @@ from bayram.bot.keyboards import start_over_keyboard
 from bayram.bot.middleware import resolve_language
 from bayram.bot.screens import Screen
 from bayram.bot.states import Wizard
-from bayram.contracts import Err, Language, Result, SupportTicketSource, ok
+from bayram.contracts import Err, Language, SupportTicketSource
 from bayram.db.retention import DEFAULT_RETENTION_POLICY
 from bayram.logging import get_logger
 
@@ -183,10 +184,10 @@ async def handle_forget(message: Message, state: FSMContext, deps: BotDeps) -> N
     ``user_profiles`` row holds their phone number, their ``@username``, the name Telegram
     gave for them and their profile photograph — the most sensitive things this product
     stores about anybody, and the only ones that identify the person sending the command
-    rather than the person the song is for. :func:`_forget_profile` DELETES that row and the
-    stored avatar object; it does not null a set of columns, because a half-erased row is
-    still a row that says somebody was here, and the whole promise of this command is that
-    afterwards there is nothing to distinguish an erased customer from one who has never
+    rather than the person the song is for. ``bayram.app.erasure.forget_account`` DELETES that
+    row and the stored avatar object; it does not null a set of columns, because a half-erased
+    row is still a row that says somebody was here, and the whole promise of this command is
+    that afterwards there is nothing to distinguish an erased customer from one who has never
     used the bot.
 
     **Both erasures are attempted, always, and the profile one goes first.** Ordering is not
@@ -242,8 +243,8 @@ async def handle_forget(message: Message, state: FSMContext, deps: BotDeps) -> N
     time-based sweep — there is no per-user erasure of the ORDER, and no repository handle
     on :class:`~bayram.bot.deps.BotDeps` to call one with. Those rows go on the schedule
     ``/privacy`` states. The PROFILE half of that gap is now closed — ``deps.profiles`` is
-    the handle, and :func:`_forget_profile` is the call — but the order half is untouched by
-    it. Wiring that one is a further ``BotDeps`` field and a ``purge_user`` in
+    the handle, and ``bayram.app.erasure.forget_account`` is the call — but the order half is
+    untouched by it. Wiring that one is a further ``BotDeps`` field and a ``purge_user`` in
     :mod:`bayram.db.purge` that is PLANNED and does not exist (``docs/product/ADMIN_PANEL_PLAN.md``
     §9.3); until both exist this command must not be described as deleting more than it
     deletes.
@@ -294,84 +295,30 @@ async def handle_forget(message: Message, state: FSMContext, deps: BotDeps) -> N
     )
     keyboard = start_over_keyboard(language)
     telegram_user_id = user.id if user else None
-    forgotten = await _forget_profile(deps, telegram_user_id)
-    erased = await _forget_credits(deps, telegram_user_id)
-    torn_up = await _forget_tickets(deps, telegram_user_id)
-    failure = next(
-        (result for result in (forgotten, erased, torn_up) if isinstance(result, Err)), None
-    )
+    failure = await forget_account(telegram_user_id, _erasure_ports(deps))
     if isinstance(failure, Err):
         await present(message, Screen(error_text(failure.error, language), keyboard))
         return
     await present(message, Screen(translate("privacy.forgotten", language), keyboard))
 
 
-async def _forget_profile(deps: BotDeps, telegram_user_id: int | None) -> Result[None]:
-    """Erase who the customer is: the ``user_profiles`` row and the avatar's bytes.
+def _erasure_ports(deps: BotDeps) -> ErasurePorts:
+    """The stores ``/forget`` reaches on this bot: profile, credit record, support tickets.
 
-    What goes is the phone number, the ``@username``, the first and last names Telegram gave
-    for them, and the stored profile photograph. The row is DELETED rather than blanked, and
-    the object is unlinked, because this table is on none of the four retention clocks
-    ``/privacy`` enumerates — the absence of the row IS the erasure record, and a row of
-    nulls would be a lasting statement that somebody was here. The ``users`` row survives on
-    purpose: an operator's block must outlast a data-subject request, or the request becomes
-    a way to lift one.
+    The erasure itself — every arm runs, first ``Err`` wins, an unwired store or an unknown
+    sender succeeds — is :func:`bayram.app.erasure.forget_account`
+    (WEB_AND_MINI_APP_BUILD_PLAN §4.1, R1 item 5), shared with the web surface.
 
-    An unwired store and an unknown sender both succeed, exactly as :func:`_forget_credits`
-    does. Neither is a failure the customer could act on: a deployment with no profile store
-    has never written a row to erase, and an update with no ``from_user`` names nobody. The
-    two helpers are deliberately the same shape, because the caller reports the first ``Err``
-    of the pair and a difference between them would show up there as an inconsistency in what
-    "it worked" means.
+    **An unwired ticket eraser is a supported configuration and NOT a silent hole**, but it is
+    the one case in which the privacy exemption names a route that does not run — see
+    :attr:`bayram.bot.deps.BotDeps.support_erasure`, and ``bayram.main``, which says so at boot
+    on a deployment that stores tickets without wiring this.
     """
-    store = deps.profiles
-    if store is None or telegram_user_id is None:
-        return ok(None)
-    forgotten = await store.forget(telegram_user_id)
-    if isinstance(forgotten, Err):
-        _LOG.error("the profile could not be erased", extra=forgotten.error.to_log_dict())
-    return forgotten
-
-
-async def _forget_credits(deps: BotDeps, telegram_user_id: int | None) -> Result[None]:
-    """Erase the credit record, or say plainly that there was nothing to erase it in.
-
-    An unwired meter and an unknown sender both succeed: neither is a failure the customer
-    could act on, and neither leaves a row behind — a deployment with no entitlement store
-    has never written one, and an update with no ``from_user`` names nobody to erase.
-    """
-    store = deps.entitlements
-    if store is None or telegram_user_id is None:
-        return ok(None)
-    erased = await store.forget(telegram_user_id)
-    if isinstance(erased, Err):
-        _LOG.error("the credit record could not be erased", extra=erased.error.to_log_dict())
-    return erased
-
-
-async def _forget_tickets(deps: BotDeps, telegram_user_id: int | None) -> Result[None]:
-    """Delete this customer\'s support tickets and everything written on their timelines.
-
-    The same shape as its two neighbours, deliberately: an unwired store and an unknown sender
-    both succeed, the caller reports the first ``Err`` of the three, and a difference between
-    them would show up there as an inconsistency in what "it worked" means. The count is
-    dropped rather than returned because the confirmation the customer reads does not quote
-    numbers; it is logged, where it is the one piece of evidence that this arm did anything.
-
-    **Unwired is a supported configuration and NOT a silent hole**, but it is the one case in
-    which the privacy exemption names a route that does not run — see
-    :attr:`bayram.bot.deps.BotDeps.support_erasure`, and ``bayram.main``, which says so at
-    boot on a deployment that stores tickets without wiring this.
-    """
-    store = deps.support_erasure
-    if store is None or telegram_user_id is None:
-        return ok(None)
-    removed = await store.forget_tickets(telegram_user_id)
-    if isinstance(removed, Err):
-        _LOG.error("the support tickets could not be erased", extra=removed.error.to_log_dict())
-        return removed
-    _LOG.info("support tickets erased on request", extra={"tickets_deleted": removed.value})
-    return ok(None)
+    return ErasurePorts(
+        profiles=deps.profiles,
+        credits=deps.entitlements,
+        tickets=deps.support_erasure,
+    )
 
 
 def build_router() -> Router:

@@ -12,5 +12,11 @@ existing import keeps working.
   balance earns.
 * :mod:`bayram.app.ordering` — the order id, the submit gates, and
   ``OrderingService.confirm`` (progress frames through a ``ProgressTarget`` port).
+* :mod:`bayram.app.lyrics` — ``LyricService.write``, the lyric write under the per-draft cap
+  and the daily budget, with the budget-gap policy injected (bot fails open, web closed).
+* :mod:`bayram.app.erasure` — ``forget_account``, the one erasure entry point.
 * :mod:`bayram.app.identity` — who is asking.
+
+``tests/test_app/test_import_boundary.py`` imports every module here in a fresh interpreter
+and fails if ``aiogram``, ``fastapi`` or ``bayram.bot`` is loaded.
 """
