@@ -33,7 +33,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from bayram.bot.cleanup import PROGRESS_MESSAGE_ID_KEY, SCREEN_MESSAGE_ID_KEY, TRACKING_KEYS
 from bayram.bot.delivery import BLOCKED_BY_CUSTOMER_KEY, deliver_kit
-from bayram.bot.handlers.submitting import ORDER_ID_KEY
+from bayram.bot.fsm_keys import ORDER_ID_KEY
 from bayram.bot.i18n import translate
 from bayram.bot.keyboards import start_over_keyboard
 from bayram.bot.progress import TelegramProgressSink
@@ -55,6 +55,7 @@ from bayram.runtime.render.core import (
     run_order,
     utc_now,
 )
+from bayram.runtime.render.progress_bus import FanoutSink, StreamEndingDeliverer, stream_sink_for
 
 __all__ = [
     "BOT_CTX_KEY",
@@ -154,7 +155,19 @@ async def generate_and_deliver(
         language=order.brief.ui_language,
     )
     deliverer = TelegramDeliverer(ctx=ctx, container=container, bot=bot, chat_id=chat_id, sink=sink)
-    return await run_order(container, order, sink, deliverer, ctx=ctx)
+    # The same events also go to the order's Redis stream (§4.3 item 2), AFTER the chat: the
+    # fan-out isolates the two, so the chat sees exactly the frames it saw before. A context
+    # without Redis (tests, in-process runs) has no stream and runs exactly as it always did.
+    stream = stream_sink_for(ctx, order.id)
+    if stream is None:
+        return await run_order(container, order, sink, deliverer, ctx=ctx)
+    return await run_order(
+        container,
+        order,
+        FanoutSink(sink, stream),
+        StreamEndingDeliverer(deliverer, stream),
+        ctx=ctx,
+    )
 
 
 async def _tell_the_customer_why(

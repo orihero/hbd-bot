@@ -379,11 +379,22 @@ async def deliver_kit(
 async def _send_lyric_image(
     bot: Bot, *, chat_id: int, kit: Kit, language: Language, out: _Outbox
 ) -> tuple[str, ...]:
-    """The auto-generated lyric card image, sent before the song itself."""
+    """The lyric card image, sent before the song itself.
+
+    The pipeline draws the card and archives it as ``AssetKind.LYRIC_CARD``
+    (WEB_AND_MINI_APP_BUILD_PLAN §4.3 item 3), so a kit normally carries it and this sends that
+    file — restored from the archive on a replay whose workspace was swept. A kit archived
+    before the card was an asset has none, and the card is drawn here on the fly, as it always
+    was.
+    """
     key = "lyric_image"
     if out.is_sent(key):
         return ()
-    image_path = kit.song.path.parent / LYRICS_IMAGE_FILENAME
+    card = kit.lyric_card
+    if card is not None and card.path.exists():
+        image_path = card.path
+    else:
+        image_path = kit.song.path.parent / LYRICS_IMAGE_FILENAME
     if not image_path.exists():
         rendered = render_lyrics_image(
             kit.lyrics,

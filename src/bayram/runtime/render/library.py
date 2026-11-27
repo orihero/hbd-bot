@@ -19,8 +19,9 @@ deliverer that sends nothing. A web buyer reads their song from the archive (``/
 It enqueues under the SAME deterministic ``job_id_for(order.id)`` as the bot's job, so two
 submits for one order — from any surface — collapse into one job.
 
-**No aiogram, no Telegram call.** Progress goes to a :class:`NullProgressSink` until the Redis
-progress stream exists (§4.3 item 2), which will be handed to :func:`run_order` here.
+**No aiogram, no Telegram call.** Progress goes to the order's Redis stream
+(``render.progress_bus``, §4.3 item 2), end entry included, which the web process replays over
+SSE; a context without Redis reports to a :class:`NullProgressSink`.
 """
 
 from __future__ import annotations
@@ -49,6 +50,7 @@ from bayram.runtime.render.core import (
     run_order,
     utc_now,
 )
+from bayram.runtime.render.progress_bus import StreamEndingDeliverer, stream_sink_for
 
 __all__ = ["LIBRARY_JOB_NAME", "LibraryDeliverer", "deliver_to_library"]
 
@@ -146,7 +148,12 @@ async def deliver_to_library(ctx: Mapping[str, Any], order_id: str) -> dict[str,
     if isinstance(order, dict):
         return order
     deliverer = LibraryDeliverer(ctx=ctx, container=container)
-    return await run_order(container, order, NullProgressSink(), deliverer, ctx=ctx)
+    stream = stream_sink_for(ctx, order.id)
+    if stream is None:
+        return await run_order(container, order, NullProgressSink(), deliverer, ctx=ctx)
+    return await run_order(
+        container, order, stream, StreamEndingDeliverer(deliverer, stream), ctx=ctx
+    )
 
 
 assert deliver_to_library.__name__ == LIBRARY_JOB_NAME, (

@@ -162,7 +162,7 @@ from bayram.app.drafts.store import DraftStore, ParkedDraft, WebDraftStore
 from bayram.app.ordering.service import ProgressAddress, ProgressTarget
 from bayram.bot.cleanup import SCREEN_MESSAGE_ID_KEY, ids_of, retire_message_id
 from bayram.bot.draft import load_draft
-from bayram.bot.handlers.submitting import ORDER_ID_KEY, PROGRESS_MESSAGE_ID_KEY
+from bayram.bot.fsm_keys import ORDER_ID_KEY, PROGRESS_MESSAGE_ID_KEY
 from bayram.bot.order_id import order_id_for
 from bayram.bot.progress import queued_text
 from bayram.bot.states import Wizard

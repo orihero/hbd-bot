@@ -24,12 +24,14 @@ from pathlib import Path
 from typing import Final
 
 from bayram.audio.cover import COVER_MIME, COVER_SUFFIX, render_cover
+from bayram.audio.lyrics_image import LYRICS_IMAGE_FILENAME, LYRICS_IMAGE_MIME, render_lyrics_image
 from bayram.config import Settings
 from bayram.contracts import (
     AssetKind,
     AudioPostProcessor,
     Err,
     GeneratedAsset,
+    Language,
     LyricDraft,
     NameCandidate,
     RenderedAudio,
@@ -46,6 +48,7 @@ from bayram.watermark import SHEET_RULE, audio_tags
 
 __all__ = [
     "cover_asset",
+    "lyric_card_asset",
     "song_asset",
     "greeting_asset",
     "lyric_sheet_asset",
@@ -169,6 +172,40 @@ async def cover_asset(*, workspace: Path) -> GeneratedAsset | None:
         path=rendered.value,
         duration_s=0.0,
         mime=COVER_MIME,
+        sha256=sha256_of(rendered.value),
+    )
+
+
+def lyric_card_asset(
+    lyrics: LyricDraft, *, workspace: Path, language: Language, provider: str | None
+) -> GeneratedAsset | None:
+    """Draw the lyric card image, or ``None`` when it could not be drawn.
+
+    WEB_AND_MINI_APP_BUILD_PLAN §4.3 item 3. The card used to be drawn by the Telegram
+    delivery layer at send time and never archived, so only the chat ever had it. Drawn here
+    it is archived with a ``storage_key`` like every other asset, the web library can serve
+    it, and the Telegram send reads this file.
+
+    The same call delivery made, with the same arguments — the customer's UI language and the
+    song's provider (which picks the card's theme) — written to the same filename beside the
+    song, so the card a customer receives is byte-for-byte the one they received before.
+    ``None`` rather than a ``Result`` for the cover's reason: a kit without a card is
+    complete, and delivery still draws one on the fly when this did not.
+    """
+    rendered = render_lyrics_image(
+        lyrics, workspace / LYRICS_IMAGE_FILENAME, language=language, provider=provider
+    )
+    if isinstance(rendered, Err):
+        _LOGGER.warning(
+            "the lyric card could not be drawn; delivery will try again at send time",
+            extra={"workspace": str(workspace), **rendered.error.to_log_dict()},
+        )
+        return None
+    return GeneratedAsset(
+        kind=AssetKind.LYRIC_CARD,
+        path=rendered.value,
+        duration_s=0.0,
+        mime=LYRICS_IMAGE_MIME,
         sha256=sha256_of(rendered.value),
     )
 

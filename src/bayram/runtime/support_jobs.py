@@ -31,7 +31,7 @@ carry the state it acts on. Both are handed ids and re-read:
 
 **A RELAY IS THE SAME ACT AS A STAFFER'S REPLY, THROUGH A DIFFERENT DOOR, AND IT OWES THE
 CUSTOMER THE SAME THREE THINGS.** One message, to one person, out of one catalogue key: render
-through :func:`bayram.bot.handlers.support.relay_text_for` so the length is bounded against the
+through :func:`bayram.bot.support_relay.relay_text_for` so the length is bounded against the
 FINISHED message, stamp ``relayed_at``, and re-point ``support_tickets.prompt_message_id`` at
 the relay's own ``message_id`` so the reply it invites resolves back to the ticket instead of
 into a half-finished wizard. This module shipped doing none of the three — it owned a template
@@ -106,8 +106,8 @@ from arq.worker import Retry
 from redis.asyncio import Redis
 
 from bayram.bot.delivery import is_blocked_by_customer, order_reference
-from bayram.bot.handlers.support import post_card, relay_text_for, support_group_target
 from bayram.bot.support_card import card_keyboard, render_card
+from bayram.bot.support_relay import post_card, relay_text_for, support_group_target
 from bayram.bot_chats import BotChatDirectory, BotChatSnapshot
 from bayram.config import Settings
 from bayram.contracts import BotChatType, Result, SupportTicketEventKind, is_err, is_ok
@@ -277,7 +277,7 @@ GROUP_PACER_POLICY: Final[PacerPolicy] = PacerPolicy(
     park_key=SEND_PARK_KEY,
 )
 
-# THE RELAY IS RENDERED BY ``bayram.bot.handlers.support.relay_text_for``, AND THIS MODULE
+# THE RELAY IS RENDERED BY ``bayram.bot.support_relay.relay_text_for``, AND THIS MODULE
 # DELIBERATELY OWNS NO TEMPLATE KEY AND NO LENGTH OF ITS OWN.
 #
 # It used to own both — a ``RELAY_MESSAGE_KEY`` naming ``support.ticket.reply`` and a
@@ -454,7 +454,7 @@ async def sync_support_card(ctx: Mapping[str, Any], ticket_id: str) -> None:
     **Two arms, and which one runs is decided by the latch and not by the caller.**
 
     * The ticket has never been posted (``group_message_id IS NULL``). The card is POSTED, and
-      through :func:`bayram.bot.handlers.support.post_card` rather than through a second copy
+      through :func:`bayram.bot.support_relay.post_card` rather than through a second copy
       of the send/claim/settle dance written here. That sequence is the one thing in this
       feature that must not exist twice: the claim is a conditional ``UPDATE`` whose rowcount
       is the lock, it cannot precede the send (Telegram issues the ``message_id`` in the
@@ -536,7 +536,7 @@ async def _post_first_card(
 
     **The whole container is taken rather than ``Settings``, and that is the shape of the
     change.** The support group is a ``bot_chats`` row now, so this arm needs the directory port
-    as well as the panel URL, and :func:`~bayram.bot.handlers.support.support_group_target` is
+    as well as the panel URL, and :func:`~bayram.bot.support_relay.support_group_target` is
     the same resolution the BOT's door makes — one function, so the two doors cannot come to
     disagree about what "no group" means.
 
@@ -737,7 +737,7 @@ async def relay_support_reply(ctx: Mapping[str, Any], ticket_id: str, event_id: 
     staff-group door (``bayram.bot.handlers.support._relay_to_customer``) and left standing
     here, where the operator's own reply comes out of the panel: same failure, different door.
     An operator's Send must therefore do exactly the three things a staffer's reply does —
-    render through :func:`~bayram.bot.handlers.support.relay_text_for`, stamp, re-point — and
+    render through :func:`~bayram.bot.support_relay.relay_text_for`, stamp, re-point — and
     the three are asserted of this function rather than of the door it copies.
 
     **The stamp goes first and the re-point second, and the two failures are independent.** The
@@ -1453,7 +1453,7 @@ async def _prove_the_bot_can_post(
             text=VERIFICATION_CONFIRMATION,
             # ``None`` — which aiogram omits entirely — is the ordinary case, and a ``0`` here
             # would be refused by any group that is not a forum. The column is nullable for
-            # exactly that reason; see ``handlers.support._send_card``, which sends the real
+            # exactly that reason; see ``bot.support_relay._send_card``, which sends the real
             # cards through the identical shape.
             message_thread_id=chat.thread_id,
         )

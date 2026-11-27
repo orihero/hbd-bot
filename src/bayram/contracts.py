@@ -271,6 +271,12 @@ class AssetKind(StrEnum):
     GREETING = "greeting"
     LYRIC_SHEET = "lyric_sheet"
     COVER = "cover"
+    #: The lyric card image sent before the song (WEB_AND_MINI_APP_BUILD_PLAN §4.3 item 3).
+    #: Rendered by the pipeline and archived like every other asset; orders made before it
+    #: existed have no such row and have the card drawn at delivery instead. A release
+    #: without this member cannot load these rows (the column is a validating enum): delete
+    #: them before rolling back past it (WEB_AND_MINI_APP_BUILD_PLAN §4.3 item 3).
+    LYRIC_CARD = "lyric_card"
 
 
 class NameStrategy(StrEnum):
@@ -1182,11 +1188,15 @@ class Kit(_Frozen):
     lyrics: LyricDraft
     cover: GeneratedAsset | None = None
     name_verdicts: tuple[NameVerdict, ...] = ()
+    #: The lyric card image. Optional like the cover: a kit without one is complete, and a kit
+    #: archived before the card became an asset has none (delivery then draws it on the fly).
+    lyric_card: GeneratedAsset | None = None
 
     @property
     def all_assets(self) -> tuple[GeneratedAsset, ...]:
         cover = (self.cover,) if self.cover is not None else ()
-        return (self.song, *self.greetings, self.lyric_sheet, *cover)
+        card = (self.lyric_card,) if self.lyric_card is not None else ()
+        return (self.song, *self.greetings, self.lyric_sheet, *cover, *card)
 
 
 class Order(_Frozen):

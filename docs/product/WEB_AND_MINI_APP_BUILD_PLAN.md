@@ -292,12 +292,42 @@ must stay green **unchanged**.
 2. `RedisProgressSink` on a **Redis stream** `bayram:progress:{order_id}` (MAXLEN ~50, TTL ~1 h),
    plus `FanoutSink` on Telegram jobs. A stream rather than pub/sub, because SSE reconnects with
    `Last-Event-ID` and a late subscriber gets a replay. (S)
+   **Built on `feat/web-app` (2026-11-27):** `runtime/render/progress_bus.py` — `RedisProgressSink`
+   (`XADD … MAXLEN ~ 50`, then `EXPIRE 3600`; a write bounded at 2 s and never raised),
+   `FanoutSink` (in order, each sink isolated), an `end` entry per run (`StreamEndingDeliverer`
+   writes `delivered` / `not_delivered` / `failed` / `timed_out`, with the failure's locale key —
+   `error.delivery_failed` for a failed hand-over), and `decode_entry` for the reader. An end
+   carries `final`: `timed_out` is `final: false`, because arq re-runs a cancelled job and the
+   replay appends new events after it — a reader keeps waiting until a final end. The Telegram job fans out to its chat sink FIRST and the
+   stream second; the library job reports to the stream alone. A job context without
+   `ctx["redis"]` (tests, in-process runs) has no stream and runs exactly as before. **Open:** the
+   SSE reader in webapi (M1).
 3. Make the **lyric card** a pipeline asset (`AssetKind.LYRIC_CARD`), archived with a `storage_key`.
    Telegram delivery then reads that file. (S)
+   **Built on `feat/web-app` (2026-11-27):** `pipeline.assets.lyric_card_asset` draws the card in
+   `assemble_kit` (same renderer, the order's UI language and the song's provider, same
+   `lyrics.png` beside the song), `Kit.lyric_card` is optional and last in `all_assets`, so it is
+   archived, recorded with its `storage_key`, re-read by `_build_kit` and restored on a swept
+   replay like every other asset. Delivery sends `kit.lyric_card.path` and falls back to today's
+   on-the-fly render for a kit archived before the change. No migration: `assets.kind` is a
+   `VARCHAR(32)` with no CHECK. A card that cannot be drawn is a warning, not a gap.
+   **Rollback hazard (one-way data change):** `assets.kind` is read through a validating
+   non-native `sa.Enum`, and rc7's `AssetKind` has no `lyric_card`. Rolling the host back to a
+   release without it makes every order rendered since unreadable (`LookupError` in `_build_kit`,
+   replays, admin asset views, purge). Before such a rollback, run
+   `DELETE FROM assets WHERE kind = 'lyric_card';` — safe, because the older release draws the card
+   at send time and never reads that row (the archived `lyrics.png` file may stay).
 4. Serve media **from archive keys only**:
    - `media_urls.py`: HMAC over `key|exp|purpose` with its own secret, and the expiry in the path.
    - Move Range/206 parsing out of `admin/services/assets.py:298` into `http/range.py`.
    - `ETag` = asset sha256; `?dl=1` → attachment. (S)
+   **Built on `feat/web-app` (2026-11-27):** `src/bayram/media_urls.py` — `UrlSigner` protocol and
+   `HmacMediaSigner` (key ≥ 32 bytes; `sig = base64url(HMAC-SHA256(key|exp|purpose))`; purposes
+   `play` / `download` / `share`, signed but not in the URL; archive keys only; TTL ≤ 24 h;
+   `verify` → `valid` / `invalid` / `expired`, constant-time, shape → signature → expiry).
+   `src/bayram/http/range.py` holds `parse_range` / `ByteRange` / `RangeOutcome` (moved, the
+   admin module re-exports them) and `etag_for(sha256)` / `etag_matches(If-None-Match)`. **Open:**
+   the `/m/` route itself, `?dl=1`, and the `BAYRAM_WEBAPI_MEDIA_URL_KEY` setting (webapi, §4.5).
 5. Generalise `ArqOrderSubmitter.submit(order, *, target: TelegramTarget | LibraryTarget)`. Job name
    strings stay the same, because admin and payme enqueue by name. (S)
    **Built on `feat/web-app` (2026-11-27):** `runtime/render/targets.py`. The old
@@ -312,6 +342,15 @@ must stay green **unchanged**.
 7. **Should:** invert `runtime → bot.handlers` imports (`jobs.py:104`, `render_resume.py:140`): move
    `ORDER_ID_KEY` and similar constants to a leaf module. Then runtime stops pulling in 19 handler
    modules and aiogram. (S)
+   **Built on `feat/web-app` (2026-11-27):** `bot/fsm_keys.py` (imports nothing) holds
+   `ORDER_ID_KEY`, `PROGRESS_MESSAGE_ID_KEY`, `SCREEN_MESSAGE_ID_KEY`, `MENU_MESSAGE_ID_KEY`,
+   `NOTICE_MESSAGE_IDS_KEY`, `TRACKING_KEYS`; `bot.cleanup` and `handlers.submitting` re-export
+   them. The support jobs' second path into the handler package went too: `post_card`,
+   `support_group_target`, `relay_text_for` moved to `bot/support_relay.py` (re-exported by
+   `handlers.support`). `runtime.jobs`, `render_resume`, `render.telegram`, `support_jobs` and
+   `payme_jobs` now load no `bayram.bot.handlers` module (pinned by a fresh-interpreter test).
+   They still load aiogram and the non-handler bot modules (delivery, progress, keyboards),
+   which the Telegram job genuinely needs.
 
 `LocalFileStorage` is enough while everything is on one host. Add Cloudflare R2 when the API moves to
 a second host, tunnel egress hurts, or the missing off-box backup gets funded. The `Storage` port and

@@ -44,13 +44,20 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable, Iterable
 from contextvars import ContextVar
 from dataclasses import dataclass, field
-from typing import Any, Final
+from typing import Any
 
 from aiogram import BaseMiddleware, Bot
 from aiogram.exceptions import TelegramAPIError
 from aiogram.fsm.context import FSMContext
 from aiogram.types import Message, TelegramObject
 
+from bayram.bot.fsm_keys import (
+    MENU_MESSAGE_ID_KEY,
+    NOTICE_MESSAGE_IDS_KEY,
+    PROGRESS_MESSAGE_ID_KEY,
+    SCREEN_MESSAGE_ID_KEY,
+    TRACKING_KEYS,
+)
 from bayram.logging import get_logger
 
 __all__ = [
@@ -73,32 +80,10 @@ __all__ = [
 
 _LOG = get_logger(__name__)
 
-#: The inline screen the customer is looking at — the last message ``present`` drew.
-SCREEN_MESSAGE_ID_KEY: Final[str] = "screen_message_id"
-
-#: The last message that carried the persistent reply keyboard (``menu_screen``).
-MENU_MESSAGE_ID_KEY: Final[str] = "menu_message_id"
-
-#: One-sentence notices ``say`` sent that have not been retired yet. A list, because one
-#: handler can say two things.
-NOTICE_MESSAGE_IDS_KEY: Final[str] = "notice_message_ids"
-
-#: FSM-data key holding the message the worker is editing its progress frames into. Kept
-#: because a session that outlives its own progress message is a session nobody can find
-#: their way back to, and an operator reading a log wants both ids together.
-#:
-#: Declared here rather than in ``handlers.submitting`` (which re-exports it) because the
-#: tracker has to skip it and this module must not import the handlers package.
-PROGRESS_MESSAGE_ID_KEY: Final[str] = "progress_message_id"
-
-#: The three keys above that are chat layout rather than session state. They survive
-#: ``handlers.common.clear_keeping_identity``: a cancelled run's last screen is still on the
-#: customer's chat, and forgetting its id is exactly how it would become a leftover.
-TRACKING_KEYS: Final[tuple[str, ...]] = (
-    SCREEN_MESSAGE_ID_KEY,
-    MENU_MESSAGE_ID_KEY,
-    NOTICE_MESSAGE_IDS_KEY,
-)
+#: The FSM-data keys this module tracks — ``SCREEN_MESSAGE_ID_KEY``, ``MENU_MESSAGE_ID_KEY``,
+#: ``NOTICE_MESSAGE_IDS_KEY``, ``PROGRESS_MESSAGE_ID_KEY`` and ``TRACKING_KEYS`` — are declared
+#: in the leaf module ``bayram.bot.fsm_keys`` (so the worker can read them without importing
+#: the bot) and re-exported here, where every caller already looks for them.
 
 
 @dataclass(slots=True)

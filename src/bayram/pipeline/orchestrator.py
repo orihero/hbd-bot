@@ -661,6 +661,7 @@ class KitPipeline:
             post=self._post,
             settings=self._settings,
             ledger=ledger,
+            card_language=order.brief.ui_language,
         )
 
     async def _persist(self, order: Order, kit: Kit, ledger: RunLedger) -> Result[Kit]:

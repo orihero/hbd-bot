@@ -463,7 +463,7 @@ class RelayAddressee(Protocol):
     other is the admin read layer's — and ``bayram.support`` may not import either direction
     without the circular import this module's header forbids.
 
-    So the seam is STRUCTURAL: ``bayram.bot.handlers.support.relay_text_for`` takes this
+    So the seam is STRUCTURAL: ``bayram.bot.support_relay.relay_text_for`` takes this
     protocol, both callers satisfy it by having the fields, and ``mypy --strict`` proves it at
     each call site. The two alternatives were both refused. Widening the parameter to ``Any``
     would turn a rename of either field into a runtime ``AttributeError`` in the one job that

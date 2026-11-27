@@ -29,6 +29,7 @@ from bayram.contracts import (
     GeneratedAsset,
     Kit,
     KitRepository,
+    Language,
     LyricDraft,
     Result,
     Storage,
@@ -41,6 +42,7 @@ from bayram.pipeline.assets import (
     archive_assets,
     cover_asset,
     greeting_asset,
+    lyric_card_asset,
     lyric_sheet_asset,
     song_asset,
 )
@@ -136,8 +138,14 @@ async def assemble_kit(
     post: AudioPostProcessor,
     settings: Settings,
     ledger: RunLedger,
+    card_language: Language | None = None,
 ) -> Result[Kit]:
-    """Post-process every rendered asset and bind them into one deliverable."""
+    """Post-process every rendered asset and bind them into one deliverable.
+
+    ``card_language`` is the customer's UI language, which the lyric card is drawn in. Without
+    one no card is drawn here (the kit is complete without it, and delivery draws it at send
+    time, as it did before the card was an asset).
+    """
     workspace = order_workspace(workspace_root, order_id)
     # The cover comes FIRST because the song's branding pass muxes it in, and that pass is
     # part of building the song asset. A cover that could not be drawn is ``None`` and
@@ -176,6 +184,16 @@ async def assemble_kit(
     sheet = lyric_sheet_asset(lyrics, workspace=workspace)
     if isinstance(sheet, Err):
         return sheet
+    card = (
+        lyric_card_asset(
+            lyrics,
+            workspace=workspace,
+            language=card_language,
+            provider=rendered_song.value.provider,
+        )
+        if card_language is not None
+        else None
+    )
     return ok(
         Kit(
             order_id=order_id,
@@ -187,6 +205,7 @@ async def assemble_kit(
             # later point at which one could be attached.
             cover=cover,
             name_verdicts=song.verdicts,
+            lyric_card=card,
         )
     )
 
@@ -266,6 +285,7 @@ async def restore_workspace(kit: Kit, *, workspace_root: Path, storage: Storage)
             "greetings": tuple(swap(greeting) for greeting in kit.greetings),
             "lyric_sheet": swap(kit.lyric_sheet),
             "cover": swap(kit.cover) if kit.cover is not None else None,
+            "lyric_card": swap(kit.lyric_card) if kit.lyric_card is not None else None,
         }
     )
 
