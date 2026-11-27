@@ -62,7 +62,7 @@ import os
 import secrets
 from collections.abc import AsyncIterator, Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
-from ipaddress import IPv6Address, ip_address, ip_network
+from ipaddress import ip_address, ip_network
 from time import perf_counter
 from typing import Any, Final
 
@@ -81,6 +81,7 @@ from bayram.config import ENV_PREFIX, VENDOR_SECRET_FIELDS, resolve_env_file
 from bayram.db.engine import ping
 from bayram.errors import ConfigError
 from bayram.free_song_guard import refuse_a_placeholder_rhmt_secret
+from bayram.http.clientip import FORWARDED_FOR_HEADER, forwarded_client_ip, normalise_ip
 from bayram.logging import configure_logging, get_logger
 from bayram.payme.auth import presented_login, verify_basic
 from bayram.payme.container import PaymeContainer, QueuedNotifier, build_payme_container
@@ -121,7 +122,6 @@ READY_PATH: Final[str] = "/readyz"
 
 PROBE_TOKEN_HEADER: Final[str] = "X-Probe-Token"
 AUTHORIZATION_HEADER: Final[str] = "Authorization"
-FORWARDED_FOR_HEADER: Final[str] = "X-Forwarded-For"
 
 STATUS_OK: Final[str] = "ok"
 STATUS_DEGRADED: Final[str] = "degraded"
@@ -270,34 +270,12 @@ def _refuse_a_blank_key(settings: PaymeSettings) -> None:
 def _normalised_ip(value: str | None) -> str | None:
     """One address in canonical form, or ``None``. Never raises.
 
-    Tolerates the two forms proxies actually emit — ``203.0.113.7:443`` and
-    ``[2001:db8::1]:443`` — and unwraps IPv4-mapped IPv6 so the same caller reads the same way
-    over a v4 and a dual-stack socket. The same rules
-    ``bayram.admin.security.clientip._parse_ip`` applies, restated in a dozen lines because
-    :mod:`bayram.payme` may not import :mod:`bayram.admin`: they are different processes with
-    different blast radii, and a shared import would be the first thread pulling that apart.
+    :func:`bayram.http.clientip.normalise_ip` — the same rules the admin panel applies (a source
+    port, bracketed IPv6, IPv4-mapped IPv6 unwrapped). Shared through ``bayram.http`` rather
+    than imported from :mod:`bayram.admin`, which this package may never name: they are
+    different processes with different blast radii (WEB_AND_MINI_APP_BUILD_PLAN §4.6).
     """
-    if value is None:
-        return None
-    candidate = value.strip()
-    if not candidate:
-        return None
-    if candidate.startswith("["):
-        candidate = candidate.partition("]")[0][1:]
-    elif candidate.count(":") == 1:
-        candidate = candidate.split(":", 1)[0]
-    try:
-        parsed = ip_address(candidate)
-    except ValueError:
-        return None
-    if isinstance(parsed, IPv6Address) and parsed.ipv4_mapped is not None:
-        return str(parsed.ipv4_mapped)
-    return str(parsed)
-
-
-#: A proxy chain deeper than this does not exist in this deployment; an attacker-supplied
-#: 10 000-entry header does. Matches ``bayram.admin.security.clientip.MAX_FORWARDED_ENTRIES``.
-_MAX_FORWARDED_ENTRIES: Final[int] = 32
+    return normalise_ip(value)
 
 
 def _peer_ip(request: Request, *, hops: int) -> str | None:
@@ -312,17 +290,11 @@ def _peer_ip(request: Request, *, hops: int) -> str | None:
     back to the peer — an address that is wrong-but-ours beats one that is attacker-chosen.
     """
     client = request.client
-    peer = _normalised_ip(client.host if client is not None else None)
-    if hops <= 0:
-        return peer
-    forwarded = request.headers.get(FORWARDED_FOR_HEADER)
-    if not forwarded:
-        return peer
-    entries = forwarded.split(",")[-_MAX_FORWARDED_ENTRIES:]
-    index = len(entries) - hops
-    if index < 0:
-        return peer
-    return _normalised_ip(entries[index]) or peer
+    return forwarded_client_ip(
+        peer_ip=client.host if client is not None else None,
+        forwarded_for=request.headers.get(FORWARDED_FOR_HEADER),
+        hops=hops,
+    )
 
 
 def _refuse_unknown_caller(peer: str | None, settings: PaymeSettings) -> bool:

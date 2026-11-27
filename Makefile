@@ -137,8 +137,8 @@ test-all: ## Every test, including those marked integration
 cov: ## Unit tests with the 80% coverage gate
 	$(PYTHON) -m pytest -m "not integration" --cov --cov-report=term-missing
 
-cov-admin: cov ## Re-report the same run against src/bayram/admin alone, gated at 85%
-	$(PYTHON) -m coverage report --include='src/bayram/admin/*' --fail-under=85
+cov-admin: cov ## Re-report the same run against src/bayram/admin and the shared src/bayram/http, gated at 85%
+	$(PYTHON) -m coverage report --include='src/bayram/admin/*,src/bayram/http/*' --fail-under=85
 
 lint: ## ruff check
 	$(PYTHON) -m ruff check $(SRC) $(TESTS)

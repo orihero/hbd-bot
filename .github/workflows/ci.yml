@@ -113,8 +113,11 @@ jobs:
       - name: Unit suite with the 80% floor
         run: make cov
 
-      - name: Re-report against src/bayram/admin at 85%
-        run: .venv/bin/python -m coverage report --include='src/bayram/admin/*' --fail-under=85
+      # src/bayram/http is the shared web foundation: mostly admin's extracted middleware
+      # (WEB_AND_MINI_APP_BUILD_PLAN §4.6), plus range.py (R2), which was never admin code. The
+      # whole package is held to admin's stricter gate on purpose — it serves admin and webapi.
+      - name: Re-report against src/bayram/admin and src/bayram/http at 85%
+        run: .venv/bin/python -m coverage report --include='src/bayram/admin/*,src/bayram/http/*' --fail-under=85
 
   node:
     name: Console — typecheck, lint, vitest, locales

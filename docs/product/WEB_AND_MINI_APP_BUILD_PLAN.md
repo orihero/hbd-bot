@@ -418,6 +418,17 @@ Extract from `admin/`, which are already leaf modules:
 **Keep admin-only:** sessions, CSRF cookies, permissions, and admin's fail-closed limiter. Admin's
 ≥85% coverage gate protects the extraction.
 
+**Status (2026-11-27, `feat/web-app`): extracted.** `src/bayram/http/` now holds `correlation`,
+`unhandled`, `request_log` (event name is a parameter), `clientip` (admin's resolver plus
+`forwarded_client_ip`, the Payme gateway's hop-count rule kept identical and pinned by a parity
+test), `shell` + `spa` (`spa_index_endpoint`, `mount_spa`), `errors` (the envelope only — each
+process keeps its own code taxonomy), `security_headers` (`SecurityPolicy` +
+`security_headers_middleware(policy)`) and `origin` (`verify_origin`). Every old `bayram.admin`
+import path re-exports or binds the shared piece, so the admin and payme suites run unchanged.
+The CI/Makefile 85% re-report now covers `src/bayram/http/*` as well as `src/bayram/admin/*`.
+The web API's own `SecurityPolicy` (Telegram `frame-ancestors`, `media-src` for `/m/` and `/g/`)
+is written with the webapi process, not here.
+
 ### 4.7 Frontend and i18n (S–M)
 
 - **npm workspaces at the root.** Add `webapp/` as a sibling of `admin-dashboard/`, plus
