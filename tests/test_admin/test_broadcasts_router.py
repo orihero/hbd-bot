@@ -208,6 +208,7 @@ async def seed_users(panel: Panel, *count_ids: int) -> None:
                     ui_language=Language.RU,
                     is_blocked=False,
                     last_seen_at=NOW,
+                    bot_chat_started_at=NOW,  # a bot user; the column fails closed
                     created_at=NOW,
                     updated_at=NOW,
                 )
@@ -450,6 +451,29 @@ async def test_an_audience_that_moved_since_the_preview_is_a_409_that_writes_not
     assert error["details"] == {"expectedAudienceSize": 30, "audienceSize": 3}
     assert await stored_campaigns(panel) == []
     assert panel.queue.calls == []
+
+
+async def test_a_web_only_account_is_not_counted_into_the_frozen_audience(
+    panel: Panel,
+) -> None:
+    # Arrange — three accounts, one of them web-only (no bot chat). The preview leaves it out,
+    # so the create count must too, or every such segment would be a false 409
+    # (WEB_AND_MINI_APP_BUILD_PLAN §4.4).
+    await seed_users(panel, RECIPIENT_ID, TEST_RECIPIENT_ID, STRANGER_ID)
+    async with panel.container.session_factory.begin() as db:
+        await db.execute(
+            sa.update(UserRow)
+            .where(UserRow.telegram_user_id == STRANGER_ID)
+            .values(bot_chat_started_at=None)
+        )
+    await signed_in(panel)
+
+    # Act
+    response = await post(panel, BROADCASTS_PATH, create_body(expectedAudienceSize=2))
+
+    # Assert
+    assert response.status_code == 200
+    assert response.json()["broadcast"]["progress"]["audienceSize"] == 2
 
 
 async def test_drift_inside_the_tolerance_is_composed_rather_than_refused(

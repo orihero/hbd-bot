@@ -46,6 +46,7 @@ from bayram.bot.keyboards import paid_late_keyboard, start_over_keyboard
 from bayram.bot.order_id import order_id_for
 from bayram.bot.progress import queued_text
 from bayram.bot.states import Wizard
+from bayram.checkout import PaymentIntent as CheckoutPaymentIntent
 from bayram.checkout import PaymentIntentState, Product
 from bayram.config import Settings
 from bayram.contracts import Genre, Language, Occasion, OrderState, VoiceGender, is_ok
@@ -1543,10 +1544,36 @@ def _as_web(
     )
 
 
-def test_every_intent_is_a_bot_intent_until_the_channel_is_recorded() -> None:
-    # Assert — the bot's order is the only one production can reach today; the argument is
-    # not read until ``payment_intents`` records a channel.
-    assert sale_channel_of(None) is SaleChannel.BOT  # type: ignore[arg-type]
+@pytest.mark.parametrize("channel", list(SaleChannel))
+def test_the_sale_channel_is_read_off_the_stored_intent(channel: SaleChannel) -> None:
+    # Arrange — ``payment_intents.channel`` (revision 0041) now records the surface; the
+    # placeholder that answered BOT for every intent is gone (WEB_AND_MINI_APP_BUILD_PLAN §4.4).
+    intent = CheckoutPaymentIntent(
+        public_ref="9f2c4d6a8b0e1f3c5d7a9b0c",
+        idempotency_key="topup:8589934592:sess:0",
+        telegram_user_id=8_589_934_592,
+        product=Product.SINGLE,
+        amount_minor=700_000,
+        currency="UZS",
+        language="uz_latn",
+        merchant_id="000000000000000000000000",
+        is_sandbox=True,
+        plan_songs=None,
+        plan_days=None,
+        state=PaymentIntentState.PENDING,
+        valid_until=datetime(2026, 9, 9, 12, 0, tzinfo=UTC),
+        settled_at=None,
+        notified_at=None,
+        channel=channel,
+    )
+
+    # Act / Assert
+    assert sale_channel_of(intent) is channel
+
+
+def test_an_intent_built_without_a_channel_is_the_bots() -> None:
+    # Assert — the default every pre-0041 row and every existing constructor gets.
+    assert CheckoutPaymentIntent.__dataclass_fields__["channel"].default is SaleChannel.BOT
 
 
 def test_the_bots_draft_store_satisfies_the_port(bot: Bot, storage: MemoryStorage) -> None:

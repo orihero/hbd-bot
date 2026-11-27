@@ -53,6 +53,7 @@ from datetime import datetime
 from typing import Any, Final
 from uuid import UUID, uuid4
 
+import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from bayram.contracts import Language, Result
@@ -615,7 +616,14 @@ async def touch(
     inbound update, and one that reset the flag would unblock an abuser the moment they
     sent their next message.
     """
-    set_: dict[str, Any] = {"last_seen_at": now, "updated_at": now}
+    set_: dict[str, Any] = {
+        "last_seen_at": now,
+        "updated_at": now,
+        # A touch IS a bot update, so this account now has a real bot chat. ``coalesce`` keeps
+        # the first instant; it only ever fills the NULL a web-only account was born with
+        # (WEB_AND_MINI_APP_BUILD_PLAN §4.4, ``UserRow.bot_chat_started_at``).
+        "bot_chat_started_at": sa.func.coalesce(UserRow.bot_chat_started_at, now),
+    }
     if ui_language is not None:
         set_["ui_language"] = ui_language
     await session.execute(
@@ -630,6 +638,8 @@ async def touch(
                 "last_seen_at": now,
                 "created_at": now,
                 "updated_at": now,
+                # Every touch is an inbound bot update: a real bot chat.
+                "bot_chat_started_at": now,
             },
             index_elements=["telegram_user_id"],
             set_=set_,

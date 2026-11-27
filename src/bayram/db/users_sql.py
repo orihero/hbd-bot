@@ -64,6 +64,7 @@ async def ensure_user(
     ui_language: Language | None,
     now: datetime,
     is_language_authoritative: bool,
+    is_bot_chat: bool,
 ) -> UUID:
     """Find or create this account's ``users`` row, stamp its liveness, return its id.
 
@@ -107,6 +108,9 @@ async def ensure_user(
             context={"telegram_user_id": telegram_user_id},
         )
     set_: dict[str, Any] = {"last_seen_at": now, "updated_at": now}
+    if is_bot_chat:
+        # Fills the NULL of an account that was web-only until now; keeps the first instant.
+        set_["bot_chat_started_at"] = sa.func.coalesce(UserRow.bot_chat_started_at, now)
     if is_language_authoritative and ui_language is not None:
         set_["ui_language"] = ui_language
     await session.execute(
@@ -122,6 +126,9 @@ async def ensure_user(
                 "last_seen_at": now,
                 "created_at": now,
                 "updated_at": now,
+                # Required, not defaulted: an account the web creates must never be counted
+                # as reachable by a broadcast (WEB_AND_MINI_APP_BUILD_PLAN §4.4).
+                "bot_chat_started_at": now if is_bot_chat else None,
             },
             index_elements=["telegram_user_id"],
             set_=set_,

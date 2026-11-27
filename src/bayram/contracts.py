@@ -30,6 +30,7 @@ from bayram.errors import BayramError
 
 __all__ = [
     # Enums
+    "SaleChannel",
     "Language",
     "Script",
     "Occasion",
@@ -264,6 +265,23 @@ class OrderState(StrEnum):
     DELIVERED = "delivered"
     FAILED = "failed"
     CANCELLED = "cancelled"
+
+
+class SaleChannel(StrEnum):
+    """The surface a purchase (and the order it pays for) was started on.
+
+    Persisted as ``orders.channel`` and ``payment_intents.channel`` (a non-native enum,
+    WEB_AND_MINI_APP_BUILD_PLAN §4.4), which is why it lives here in the shared vocabulary:
+    ``bayram.db`` maps it and may not import ``bayram.app``.
+    ``bayram.checkout`` and ``bayram.app.checkout.return_urls`` re-export it.
+    """
+
+    #: The Telegram bot. Every row written before the column existed reads as this.
+    BOT = "bot"
+    #: The web app at ``app.bayrambot.uz``.
+    WEB = "web"
+    #: The Telegram Mini App.
+    MINIAPP = "miniapp"
 
 
 class AssetKind(StrEnum):

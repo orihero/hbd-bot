@@ -104,6 +104,7 @@ from bayram.db.models.broadcast_recipient import BroadcastRecipientRow
 from bayram.db.models.user import UserRow
 
 __all__ = [
+    "has_bot_chat",
     "EXPAND_CHUNK_SIZE",
     "SEND_CHUNK_SIZE",
     "DUE_SCAN_LIMIT",
@@ -818,6 +819,18 @@ def decode_expand_cursor(raw: str | None) -> Cursor | None:
     return decoded.value
 
 
+def has_bot_chat() -> ColumnElement[bool]:
+    """Accounts a campaign can reach at all: the ones that have really talked to the bot.
+
+    A web-only account (signed in with Telegram on the website, never pressed Start in the
+    bot) has ``users.bot_chat_started_at IS NULL`` and is left out of EVERY campaign — of the
+    count the operator approves and of the expansion alike, so "audience minus skips equals
+    messages" stays arithmetic (WEB_AND_MINI_APP_BUILD_PLAN §4.4). It is not a skip row: a
+    message to someone with no chat cannot be sent, so they were never in the audience.
+    """
+    return UserRow.bot_chat_started_at.is_not(None)
+
+
 async def expand_chunk(
     session: AsyncSession,
     *,
@@ -863,7 +876,7 @@ async def expand_chunk(
         UserRow.is_blocked,
         UserRow.blocked_bot_at,
         UserRow.created_at,
-    )
+    ).where(has_bot_chat())
     if predicate is not None:
         statement = statement.where(predicate)
     resume_at = keyset_predicate(UserRow.created_at, UserRow.id, cursor)

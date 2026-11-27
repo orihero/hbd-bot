@@ -289,6 +289,7 @@ async def test_record_language_is_authoritative_and_an_order_is_not(
             ui_language=Language.EN,
             now=_NOON + timedelta(hours=1),
             is_language_authoritative=False,
+            is_bot_chat=True,
         )
 
     # Assert — the choice survived the order.

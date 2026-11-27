@@ -54,6 +54,7 @@ from bayram.checkout_rails import publish_wired_rails, wired_rails
 from bayram.config import FOREIGN_SECRET_ENV_VARS, Settings, env_file, load_settings
 from bayram.db.channel_attributions import SqlChannelAttributions
 from bayram.db.support_tickets import SqlSupportTickets
+from bayram.db.web_erasure import web_erasure_arms
 from bayram.errors import BayramError, ConfigError
 from bayram.free_song_guard import (
     refuse_a_free_rail,
@@ -513,6 +514,9 @@ async def run(settings: Settings, *, data_root: Path | None = None) -> None:
             else None
         ),
         order_reader=container.repository,
+        # ``/forget`` also erases what the website holds — drafts, sessions, share links
+        # (WEB_AND_MINI_APP_BUILD_PLAN §4.4). Empty tables for a bot-only customer.
+        erasure_arms=web_erasure_arms(container.session_factory),
     )
     # The lock that makes a state filter a real gate. Built from the same Redis as the
     # storage, so it holds across every process that could handle this chat.

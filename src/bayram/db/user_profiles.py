@@ -456,6 +456,7 @@ class SqlUserProfiles:
                 ui_language=ui_language,
                 now=now,
                 is_language_authoritative=True,
+                is_bot_chat=True,  # onboarding happens in the bot chat
             )
             await upsert_language(
                 session, user_id=user_id, telegram_user_id=telegram_user_id, now=now
@@ -488,6 +489,7 @@ class SqlUserProfiles:
                 ui_language=None,
                 now=now,
                 is_language_authoritative=False,
+                is_bot_chat=True,  # onboarding happens in the bot chat
             )
             await upsert_contact(
                 session,

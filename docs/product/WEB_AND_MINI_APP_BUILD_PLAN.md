@@ -378,6 +378,28 @@ a small `UrlSigner` protocol already leave room for it.
 - **Don't write `user_profiles` from webapi** until onboarding stops treating a row's existence as a
   language choice (`bot/handlers/onboarding.py:214`).
 
+**Status (2026-11-27, `feat/web-app`).** Revisions 0041–0043 land the MUST items plus
+`web_drafts` and `web_sessions`: `orders.channel`/`payment_intents.channel` (server default
+`bot`), `orders.attribution_id` (SET NULL), `users.bot_chat_started_at` (the "real bot chat"
+the broadcast audience now filters on; backfilled from `created_at`), `share_links` +
+`share_link_stats` with the live-link partial unique index, and the purge/`/forget` arms for all
+three new tables. `payment_intents.rhmt_uuid` was **not** added: revision 0040's `rhmt_invoices`
+already records every Rahmat invoice per intent. The broadcast audience (the wizard's
+`/segments/preview`, the create-time recount and `expand_chunk`) is limited to accounts with a
+real bot chat. Still open:
+- Writing `channel` from the web checkout. The `PaymentIntentOpener` port does not carry it yet;
+  `SqlPaymeLedger.open_intent` does.
+- Share-link revocation on a refund of a *delivered* order (FR-104). The revoke is wired into
+  `credit_settlement.refund`, which only runs for failed or undelivered orders, so it never
+  finds a link today. This branch has no automatic delivered-order refund: Payme
+  cancel-after-perform is refused, and a real refund is a cabinet action plus an operator
+  credit correction. Whichever path M1/M2 adds for that refund must call
+  `share_links.revoke_for_order` in its own transaction.
+- `users.bot_chat_started_at` defaults to the insert instant, because all three current writers
+  of `users` are bot-side. The first web-side writer must write `NULL` explicitly through a Core
+  insert, or the account will count as reachable by broadcasts.
+- Churn, and the `channel_attributions` SHOULD items.
+
 **SHOULD**
 - `web_drafts` in Postgres, not Redis, so the draft can be claimed atomically at sign-in:
   - `payload` JSONB (holds PII), `version` for optimistic concurrency, `expires_at` + purge arm;

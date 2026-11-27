@@ -20,9 +20,12 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable
-from enum import StrEnum
 from functools import partial
 from typing import Final
+
+# Moved to ``bayram.contracts`` (WEB_AND_MINI_APP_BUILD_PLAN §4.4) so ``bayram.db`` can map it;
+# re-exported here so every existing import keeps working.
+from bayram.contracts import SaleChannel
 
 __all__ = [
     "MINIAPP_RETURN_TEMPLATE",
@@ -31,17 +34,6 @@ __all__ = [
     "return_url_for",
     "return_url_resolver",
 ]
-
-
-class SaleChannel(StrEnum):
-    """The surface a purchase was started on."""
-
-    #: The Telegram bot. Its return URL is the process-wide value, unchanged.
-    BOT = "bot"
-    #: The web app at ``app.bayrambot.uz``.
-    WEB = "web"
-    #: The Telegram Mini App.
-    MINIAPP = "miniapp"
 
 
 #: The web order page. ``<ref>`` is the intent's ``public_ref``.

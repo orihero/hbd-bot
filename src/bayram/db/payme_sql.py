@@ -69,6 +69,7 @@ from uuid import UUID, uuid4
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from bayram.contracts import SaleChannel
 from bayram.db.credit_sql import insert_or_ignore, rowcount_of
 from bayram.db.enums import CreditEntryKind, IntentProduct, PaymentIntentState, PaymeState
 from bayram.db.models.credit_ledger import CreditLedgerRow
@@ -438,6 +439,7 @@ async def insert_intent(
     valid_until: datetime,
     resume_order_id: UUID | None,
     now: datetime,
+    channel: SaleChannel = SaleChannel.BOT,
 ) -> bool:
     """Open one payment. ``True`` when THIS caller wrote it, ``False`` on a replayed key.
 
@@ -478,6 +480,9 @@ async def insert_intent(
             "merchant_id": merchant_id,
             "is_sandbox": is_sandbox,
             "language": language,
+            # The surface the sale started on (WEB_AND_MINI_APP_BUILD_PLAN §4.4). Written once,
+            # by the insert, and never updated: a replayed key keeps the winner's channel.
+            "channel": channel,
             "state": PaymentIntentState.PENDING,
             "active_transaction_id": None,
             "valid_until": valid_until,

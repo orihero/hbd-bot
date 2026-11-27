@@ -12,6 +12,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Final
 
+from bayram.app.erasure import ErasureArm
 from bayram.app.services import AppServices
 from bayram.bot.chatlog import ChatRecorder
 from bayram.bot.payment import DEFAULT_CURRENCY, FREE_AMOUNT_MINOR, NoopPaymentProvider
@@ -309,6 +310,11 @@ class BotDeps:
     rail_enabled_reader: Callable[[str], Awaitable[bool]] | None = None
     #: Reads past orders to enable editing finished songs. TRAILING and DEFAULTED.
     order_reader: OrderReader | None = None
+    #: The web surface's ``/forget`` arms — web drafts, web sessions, share links
+    #: (WEB_AND_MINI_APP_BUILD_PLAN §4.4). A customer may have used the website, so the bot's
+    #: ``/forget`` erases what the web holds too. ``()`` (every ``BotDeps`` built outside
+    #: ``bayram.main``) reaches none of those tables. TRAILING and DEFAULTED.
+    erasure_arms: tuple[ErasureArm, ...] = ()
 
     @classmethod
     def from_services(
@@ -326,6 +332,7 @@ class BotDeps:
         bot_chats: BotChatDirectory | None = None,
         channel_attributions: ChannelAttributionStore | None = None,
         order_reader: OrderReader | None = None,
+        erasure_arms: tuple[ErasureArm, ...] = (),
     ) -> BotDeps:
         """The bot's dependencies: the domain half from ``services``, the Telegram half given.
 
@@ -357,6 +364,7 @@ class BotDeps:
             checkout_rails=services.checkout_rails,
             rail_enabled_reader=services.rail_enabled,
             order_reader=order_reader,
+            erasure_arms=erasure_arms,
         )
 
     @property

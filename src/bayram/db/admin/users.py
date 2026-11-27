@@ -239,6 +239,14 @@ class UserFilters:
     #: page ordered by one key while the stored document claims another is a campaign
     #: preview that describes an audience nobody will see in that order.
     sort: SortSpec | None = None
+    #: ``True`` keeps only accounts that have really talked to the bot
+    #: (``users.bot_chat_started_at IS NOT NULL``) — the population a broadcast can reach.
+    #: The campaign wizard's preview and the create count both set it, and ``expand_chunk``
+    #: applies the same clause, so the number an operator approves, the number the server
+    #: recounts and the rows the expansion writes are one population
+    #: (WEB_AND_MINI_APP_BUILD_PLAN §4.4). The Users page leaves it ``False``: a web-only
+    #: account is still a customer an operator must be able to find.
+    bot_chat_only: bool = False
 
     def __post_init__(self) -> None:
         if self.segment is None or self.sort is None:
@@ -703,6 +711,8 @@ def _filtered(filters: UserFilters) -> Select[tuple[UserRow]]:
     # screen an operator checks it against can never be two different populations.
     if filters.segment is not None and filters.segment.predicate is not None:
         statement = statement.where(filters.segment.predicate)
+    if filters.bot_chat_only:
+        statement = statement.where(UserRow.bot_chat_started_at.is_not(None))
     return statement
 
 

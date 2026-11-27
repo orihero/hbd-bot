@@ -157,6 +157,9 @@ class SqlKitRepository:
                 # the customer READS in. Passing True here would let every brief stamp over
                 # a settings choice — the defect ``bayram.bot.gate`` names at gate.py:124-128.
                 is_language_authoritative=False,
+                # Only the bot creates orders today; the web order path (M1) must pass
+                # ``order.channel is SaleChannel.BOT`` instead (WEB_AND_MINI_APP_BUILD_PLAN §4.4).
+                is_bot_chat=True,
                 now=now,
             )
             session.add(

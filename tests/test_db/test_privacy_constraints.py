@@ -176,7 +176,18 @@ def test_every_table_holding_personal_data_carries_an_expiry_column() -> None:
         "name_records",
         "admin_audit_log",
         "chat_messages",
+        # The web surface (revisions 0042-0043, WEB_AND_MINI_APP_BUILD_PLAN §4.4). Each is
+        # ALSO deleted by ``/forget`` (``bayram.db.web_erasure``); the clock bounds the rows
+        # nobody asked about. ``share_links`` holds the sender's display text and expires with
+        # the song; ``web_drafts`` holds a recipient's name; ``web_sessions`` holds IPs and
+        # user agents.
+        "share_links",
+        "web_drafts",
+        "web_sessions",
     }
+    # ``share_link_stats`` (revision 0042) is deliberately in NEITHER set: a link id, two
+    # integers and one clock — nothing about a person — and it goes with its link by
+    # ``ON DELETE CASCADE`` (and explicitly, in the share-link sweep).
     # ``vendor_usage`` (revision 0016) is deliberately in NEITHER set. It holds no personal
     # data to be clocked or erased: every column is a closed enum, an integer, a machine id
     # (an adapter name, a vendor model id, a correlation id) or a bounded error code from the

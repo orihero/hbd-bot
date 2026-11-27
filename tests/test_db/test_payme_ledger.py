@@ -28,7 +28,7 @@ import pytest
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from bayram.checkout import PaymentIntent, PaymentIntentOpener, Product
+from bayram.checkout import PaymentIntent, PaymentIntentOpener, Product, SaleChannel
 from bayram.contracts import is_err, is_ok
 from bayram.db.enums import CreditEntryKind, PaymentIntentState, PaymeState
 from bayram.db.models import CreditAccountRow, CreditLedgerRow
@@ -48,6 +48,7 @@ from bayram.db.payme_sql import (
     transaction_count_for_intent,
 )
 from bayram.payme.ports import PAYME_PROVIDER_NAME, PaymeLedger
+from bayram.runtime.render_resume import sale_channel_of
 from tests.test_db.conftest import MovableClock
 from tests.test_db.rail_helpers import add, make_grant, make_intent, make_topup_receipt, settle
 
@@ -920,3 +921,49 @@ async def test_a_replayed_open_returns_the_first_presss_marker(
     # Assert — one intent, one reference, and the FIRST press's render.
     assert replayed.public_ref == first.public_ref
     assert replayed.resume_order_id == first_draft
+
+
+@pytest.mark.parametrize("channel", list(SaleChannel))
+async def test_the_sale_channel_round_trips_through_the_stored_intent(
+    sessions: async_sessionmaker[AsyncSession], clock: MovableClock, channel: SaleChannel
+) -> None:
+    """``payment_intents.channel`` is written by ``insert_intent`` and read back by the view.
+
+    The persistence half of ``render_resume.sale_channel_of`` (WEB_AND_MINI_APP_BUILD_PLAN
+    §4.4): the opened intent, a re-read by reference and the column all agree.
+    """
+    # Arrange
+    ledger = _ledger(sessions, clock)
+
+    # Act
+    opened = await ledger.open_intent(
+        telegram_user_id=_USER,
+        product=Product.SINGLE,
+        amount_minor=_PRICE,
+        currency="UZS",
+        idempotency_key=f"topup:{_USER}:channel:{channel.value}",
+        language="uz_latn",
+        merchant_id=_MERCHANT,
+        is_sandbox=True,
+        channel=channel,
+    )
+    assert is_ok(opened), opened
+    reread = await ledger.intent(public_ref=opened.value.public_ref)
+
+    # Assert
+    assert opened.value.channel is channel
+    assert is_ok(reread) and reread.value is not None
+    assert reread.value.channel is channel
+    assert sale_channel_of(reread.value) is channel
+    assert (await _row(sessions, opened.value.public_ref)).channel == channel
+
+
+async def test_an_intent_opened_without_a_channel_is_stored_as_the_bots(
+    sessions: async_sessionmaker[AsyncSession], clock: MovableClock
+) -> None:
+    # Arrange / Act — the bot's call shape, which names no channel.
+    opened = await _open(_ledger(sessions, clock))
+
+    # Assert
+    assert (await _row(sessions, opened.public_ref)).channel == SaleChannel.BOT
+    assert opened.channel is SaleChannel.BOT

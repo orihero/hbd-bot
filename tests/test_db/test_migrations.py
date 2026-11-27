@@ -184,6 +184,25 @@ _RHMT_INVOICES_REVISION: Final[str] = "0040"
 _REVISION_BEFORE_RHMT_INVOICES: Final[str] = "0030"
 _RHMT_INVOICES_TABLE: Final[str] = "rhmt_invoices"
 
+#: The web surface's data model (WEB_AND_MINI_APP_BUILD_PLAN §4.4), numbered on from 0040 by
+#: the same branch rule. 0041 adds columns only; 0042 and 0043 add tables. Named by hand for
+#: the reason stated on ``_EXPECTED_TABLES``.
+_SALE_CHANNELS_REVISION: Final[str] = "0041"
+_SHARE_LINKS_REVISION: Final[str] = "0042"
+_WEB_DRAFTS_REVISION: Final[str] = "0043"
+_SALE_CHANNEL_COLUMNS: Final[dict[str, set[str]]] = {
+    "orders": {"channel", "attribution_id"},
+    "payment_intents": {"channel"},
+    "users": {"bot_chat_started_at"},
+}
+_SHARE_LINK_TABLES: Final[frozenset[str]] = frozenset({"share_links", "share_link_stats"})
+_WEB_SESSION_TABLES: Final[frozenset[str]] = frozenset({"web_drafts", "web_sessions"})
+_WEB_PURGE_COUNTERS: Final[set[str]] = {
+    "share_links_deleted",
+    "web_drafts_deleted",
+    "web_sessions_deleted",
+}
+
 
 def _config() -> Config:
     config = Config(str(_ALEMBIC_INI))
@@ -904,6 +923,81 @@ def test_the_rhmt_invoices_table_is_added_and_dropped_by_its_own_revision(
         column.name for column in Base.metadata.tables[_RHMT_INVOICES_TABLE].columns
     }
     assert reverted == before
+
+
+def test_the_web_tables_are_registered_as_well_as_migrated() -> None:
+    # Arrange / Act
+    missing = sorted((_SHARE_LINK_TABLES | _WEB_SESSION_TABLES) - set(Base.metadata.tables))
+
+    # Assert
+    assert missing == [], (
+        f"{missing} are created by revisions 0042-0043 but no model declares them; "
+        "import them in src/bayram/db/models/__init__.py"
+    )
+
+
+def test_the_sale_channel_columns_are_added_and_dropped_by_their_own_revision(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    url = _sqlite_url(tmp_path, "channels.db")
+    _upgrade(url, monkeypatch, to=_REVISION_BEFORE_RHMT_INVOICES)
+    _upgrade(url, monkeypatch, to=_RHMT_INVOICES_REVISION)
+    before = _schema_of(url)
+
+    # Act
+    _upgrade(url, monkeypatch, to=_SALE_CHANNELS_REVISION)
+    after = _schema_of(url)
+    _downgrade(url, monkeypatch, to=_RHMT_INVOICES_REVISION)
+    reverted = _schema_of(url)
+
+    # Assert — columns only, no table; payment_intents.rhmt_uuid deliberately absent (0040's
+    # rhmt_invoices already holds every invoice uuid).
+    assert set(after) == set(before)
+    for table, columns in _SALE_CHANNEL_COLUMNS.items():
+        assert after[table] == before[table] | columns
+    assert "rhmt_uuid" not in after["payment_intents"]
+    assert reverted == before
+
+
+def test_the_share_and_web_tables_are_added_and_dropped_by_their_own_revisions(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    url = _sqlite_url(tmp_path, "web.db")
+    _upgrade(url, monkeypatch, to=_SALE_CHANNELS_REVISION)
+    before = _schema_of(url)
+
+    # Act
+    _upgrade(url, monkeypatch, to=_SHARE_LINKS_REVISION)
+    with_links = _schema_of(url)
+    _upgrade(url, monkeypatch, to=_WEB_DRAFTS_REVISION)
+    with_web = _schema_of(url)
+    _downgrade(url, monkeypatch, to=_SALE_CHANNELS_REVISION)
+    reverted = _schema_of(url)
+
+    # Assert
+    assert set(with_links) == set(before) | _SHARE_LINK_TABLES
+    assert set(with_web) == set(before) | _SHARE_LINK_TABLES | _WEB_SESSION_TABLES
+    assert with_web["purge_runs"] == before["purge_runs"] | _WEB_PURGE_COUNTERS
+    for table in _SHARE_LINK_TABLES | _WEB_SESSION_TABLES:
+        assert with_web[table] == {c.name for c in Base.metadata.tables[table].columns}
+    assert reverted == before
+
+
+def test_the_live_share_link_index_is_unique_and_partial(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    url = _sqlite_url(tmp_path, "live-link.db")
+    _upgrade(url, monkeypatch)
+
+    # Act
+    indexes = _index_columns_of(url, "share_links")
+
+    # Assert — unique on order_id; the partial predicate is what lets revoked rows pile up.
+    assert indexes["uq_share_links_live_order_id"] == (("order_id",), True)
+    assert indexes["ix_share_links_short_code"] == (("short_code",), True)
 
 
 def test_the_migration_records_its_revision(

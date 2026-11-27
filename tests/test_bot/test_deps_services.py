@@ -18,6 +18,7 @@ from bayram.bot.handlers import commands, confirm, lyrics
 from bayram.bot.handlers.lyrics import MAX_LYRIC_WRITES
 from bayram.checkout import StubCheckoutProvider
 from bayram.config import Settings
+from bayram.contracts import Result, ok
 from bayram.payments import NoopPaymentProvider
 from tests.test_bot.conftest import FakePurchases, RecordingContentWriter, RecordingSubmitter
 
@@ -87,3 +88,21 @@ def test_a_port_swapped_on_deps_reaches_the_service_built_from_it(settings: Sett
 
     assert built.sells is False
     assert built.pricing is None
+
+
+def test_forget_reaches_the_web_surfaces_erasure_arms(settings: Settings) -> None:
+    # Arrange — WEB_AND_MINI_APP_BUILD_PLAN §4.4: the bot's /forget erases what the web holds.
+    class _Arm:
+        name = "web_drafts"
+
+        async def erase(self, telegram_user_id: int) -> Result[None]:
+            return ok(None)
+
+    arm = _Arm()
+    deps = replace(_deps(_services(settings), settings), erasure_arms=(arm,))
+
+    # Act
+    ports = commands._erasure_ports(deps)
+
+    # Assert
+    assert tuple(ports.extra_arms) == (arm,)

@@ -37,6 +37,8 @@ __all__ = [
     # --- chat logging (ADMIN_PANEL_PLAN §5.7) ----------------------------------
     "ChatDirection",
     "ChatMessageKind",
+    # --- public share links (WEB_AND_MINI_APP_BUILD_PLAN §4.4) -------------------
+    "ShareLinkRevokeReason",
 ]
 
 
@@ -546,3 +548,19 @@ class ChatMessageKind(StrEnum):
     VOICE = "voice"
     TOAST = "toast"
     ACTION = "action"
+
+
+class ShareLinkRevokeReason(StrEnum):
+    """Why a ``share_links`` row stopped working before its clock ran out.
+
+    Kept on the revoked row so "when did this link die, and why" stays answerable — the
+    ``admin_sessions.revoked_at`` argument. ``/forget`` does not appear: an erasure DELETES the
+    owner's links rather than revoking them, and the absence of the row is the record.
+    """
+
+    #: The sender turned the link off, or replaced it with a new one.
+    OWNER = "owner"
+    #: The order was refunded (FR-104), in the same transaction as the refund.
+    REFUND = "refund"
+    #: An operator took it down.
+    OPERATOR = "operator"

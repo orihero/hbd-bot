@@ -440,6 +440,7 @@ async def seed_accounts(
                     ui_language=language,
                     is_blocked=False,
                     last_seen_at=joined,
+                    bot_chat_started_at=joined,  # a bot user; the column fails closed
                     blocked_bot_at=joined if telegram_user_id in blocked_bot else None,
                     created_at=joined - timedelta(minutes=offset),
                     updated_at=joined,

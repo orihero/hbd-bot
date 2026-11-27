@@ -67,7 +67,7 @@ from uuid import UUID, uuid4
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from bayram.checkout import PaymentIntent, Product
+from bayram.checkout import PaymentIntent, Product, SaleChannel
 from bayram.checkout import PaymentIntentState as CheckoutIntentState
 from bayram.contracts import Result
 from bayram.db.base import utc_now
@@ -190,6 +190,7 @@ def _intent_view(row: PaymentIntentRow) -> PaymentIntent:
         notified_at=row.notified_at,
         resume_order_id=row.resume_order_id,
         provider=row.provider,
+        channel=row.channel,
     )
 
 
@@ -277,7 +278,13 @@ class SqlPaymeLedger:
         plan_days: int | None = None,
         resume_order_id: UUID | None = None,
         provider: str = PAYME_PROVIDER_NAME,
+        channel: SaleChannel = SaleChannel.BOT,
     ) -> Result[PaymentIntent]:
+        """``PaymentIntentOpener.open_intent``, plus the store-only ``channel`` it records.
+
+        ``channel`` is not on the port yet (WEB_AND_MINI_APP_BUILD_PLAN §4.4): every caller
+        today is the bot, and the default writes exactly what the column's default would.
+        """
         return await run_guarded(
             "payme.open_intent",
             lambda: self._open_intent(
@@ -293,6 +300,7 @@ class SqlPaymeLedger:
                 plan_days=plan_days,
                 resume_order_id=resume_order_id,
                 provider=provider,
+                channel=channel,
             ),
             telegram_user_id=telegram_user_id,
             idempotency_key=idempotency_key,
@@ -436,6 +444,7 @@ class SqlPaymeLedger:
         plan_days: int | None,
         resume_order_id: UUID | None = None,
         provider: str = PAYME_PROVIDER_NAME,
+        channel: SaleChannel = SaleChannel.BOT,
     ) -> PaymentIntent:
         """Insert-or-ignore, then read the WINNER back. A replay writes nothing.
 
@@ -479,6 +488,7 @@ class SqlPaymeLedger:
                 valid_until=now + timedelta(seconds=self._intent_ttl_s),
                 resume_order_id=resume_order_id,
                 now=now,
+                channel=channel,
             )
             row = await intent_by_key(session, idempotency_key)
             if row is None:

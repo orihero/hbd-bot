@@ -121,6 +121,7 @@ from uuid import UUID, uuid4
 import sqlalchemy as sa
 from sqlalchemy.orm import Mapped, mapped_column
 
+from bayram.contracts import SaleChannel
 from bayram.db.base import Base, TimestampMixin, UtcDateTime, enum_type
 from bayram.db.enums import IntentProduct, PaymentIntentState
 
@@ -347,3 +348,13 @@ class PaymentIntentRow(Base, TimestampMixin):
     #: they have a song, one 🎬 press away. So the render claims first and acts second, and
     #: the failure it accepts is the behaviour that already ships.
     resumed_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
+    #: The surface this sale started on — bot, Mini App or web (revision 0041,
+    #: WEB_AND_MINI_APP_BUILD_PLAN §4.4). A non-native enum like every other one here, NOT NULL
+    #: with a server default of ``bot`` so every intent opened before the column existed — all
+    #: of them the bot's — reads truthfully without a backfill. Written once by the insert.
+    channel: Mapped[SaleChannel] = mapped_column(
+        enum_type(SaleChannel),
+        nullable=False,
+        default=SaleChannel.BOT,
+        server_default=SaleChannel.BOT.value,
+    )

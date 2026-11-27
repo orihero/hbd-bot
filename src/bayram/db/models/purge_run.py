@@ -120,6 +120,12 @@ class PurgeRunRow(Base):
     #: shows here as a small figure beside a large backlog long before it shows anywhere else.
     #: A sweep whose count is not stored is a backlog the panel reports as zero.
     broadcast_recipients_deleted: Mapped[int] = mapped_column(sa.Integer, nullable=False, default=0)
+    #: The web surface's three clocks (revision 0043, WEB_AND_MINI_APP_BUILD_PLAN §4.4):
+    #: ``share_links`` past the song's own clock, abandoned ``web_drafts`` (which hold a
+    #: recipient's name) and ``web_sessions`` past their absolute cap.
+    share_links_deleted: Mapped[int] = mapped_column(sa.Integer, nullable=False, default=0)
+    web_drafts_deleted: Mapped[int] = mapped_column(sa.Integer, nullable=False, default=0)
+    web_sessions_deleted: Mapped[int] = mapped_column(sa.Integer, nullable=False, default=0)
 
     # -- bytes --------------------------------------------------------------
     #: Keys ``purge_expired`` handed back, i.e. rows whose objects are now orphaned.

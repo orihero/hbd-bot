@@ -61,7 +61,7 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from bayram.contracts import Result, err, ok
+from bayram.contracts import Result, SaleChannel, err, ok
 from bayram.entitlements import CreditBalance
 from bayram.errors import CheckoutError
 from bayram.logging import get_logger
@@ -70,6 +70,7 @@ __all__ = [
     # Vocabulary
     "Product",
     "Plan",
+    "SaleChannel",
     # Values
     "PurchaseRequest",
     "Purchase",
@@ -742,6 +743,13 @@ class PaymentIntent:
     #: settle; each rail therefore refuses a foreign intent (``DECISIONS.md D28``). Settlement
     #: also stamps the receipt with it, so a force-settled checkout.uz sale is not filed as Payme.
     provider: str = "payme"
+    #: The surface this intent was opened on — ``payment_intents.channel``, copied verbatim
+    #: (WEB_AND_MINI_APP_BUILD_PLAN §4.4). Trailing and defaulted to :attr:`SaleChannel.BOT`
+    #: for the reason ``provider`` is: every row written before the column existed was the
+    #: bot's, and every existing constructor keeps compiling. Read by
+    #: ``bayram.runtime.render_resume.sale_channel_of`` to decide where a settled payment's
+    #: render is announced.
+    channel: SaleChannel = SaleChannel.BOT
 
 
 @runtime_checkable

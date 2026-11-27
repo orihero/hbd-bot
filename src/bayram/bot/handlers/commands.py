@@ -303,7 +303,10 @@ async def handle_forget(message: Message, state: FSMContext, deps: BotDeps) -> N
 
 
 def _erasure_ports(deps: BotDeps) -> ErasurePorts:
-    """The stores ``/forget`` reaches on this bot: profile, credit record, support tickets.
+    """The stores ``/forget`` reaches: profile, credit record, support tickets, and the web's.
+
+    The web's are ``deps.erasure_arms`` — web drafts, web sessions and share links
+    (WEB_AND_MINI_APP_BUILD_PLAN §4.4) — empty on a deployment with no database.
 
     The erasure itself — every arm runs, first ``Err`` wins, an unwired store or an unknown
     sender succeeds — is :func:`bayram.app.erasure.forget_account`
@@ -314,7 +317,9 @@ def _erasure_ports(deps: BotDeps) -> ErasurePorts:
     :attr:`bayram.bot.deps.BotDeps.support_erasure`, and ``bayram.main``, which says so at boot
     on a deployment that stores tickets without wiring this.
     """
-    return deps.app_services.erasure_ports(tickets=deps.support_erasure)
+    return deps.app_services.erasure_ports(
+        tickets=deps.support_erasure, extra_arms=deps.erasure_arms
+    )
 
 
 def build_router() -> Router:

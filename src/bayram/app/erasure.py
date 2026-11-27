@@ -32,9 +32,10 @@ call rather than growing a second erasure path:
 * ``web_sessions`` — login sessions and Mini App bearers (§4.4, R4);
 * ``share_links`` — public ``/g/<code>`` links to a song (§4.4, R4).
 
-None of those tables exists yet. When one lands, it implements :class:`ErasureArm` and is
-passed in :attr:`ErasurePorts.extra_arms` (or earns a named field here once it is wired in
-both processes). Arms run in the order given, after the three above.
+All three exist as of revisions 0042–0043 (§4.4). Each implements :class:`ErasureArm` and
+is passed in :attr:`ErasurePorts.extra_arms` — ``bayram.db.web_erasure.web_erasure_arms``
+builds them, and the bot's ``/forget`` passes them through ``BotDeps.erasure_arms``. Each
+DELETES the account's rows. Arms run in the order given, after the three above.
 
 What this does NOT erase is stated in ``handle_forget``'s docstring and stays true: an order
 that reached the queue is on the ``/privacy`` retention schedule, and there is no per-user
@@ -121,7 +122,7 @@ class ErasurePorts:
     profiles: AccountEraser | None = None
     credits: AccountEraser | None = None
     tickets: SupportTicketEraser | None = None
-    #: Web drafts, web sessions, share links — see the module docstring. Empty today.
+    #: Web drafts, web sessions, share links — see the module docstring.
     extra_arms: Sequence[ErasureArm] = field(default_factory=tuple)
 
 

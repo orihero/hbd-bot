@@ -423,14 +423,13 @@ class ChatProgressTarget:
 
 
 def sale_channel_of(intent: PaymentIntent) -> SaleChannel:
-    """The surface ``intent`` was bought on. :attr:`SaleChannel.BOT` for every intent today.
+    """The surface ``intent`` was bought on: ``payment_intents.channel``, as stored.
 
-    ``payment_intents`` does not record a channel yet; the column lands with the web's data
-    model (WEB_AND_MINI_APP_BUILD_PLAN §4.4). Until then every intent was opened by the bot,
-    and this is the one function that changes when that is no longer true.
+    The column landed with the web's data model (revision 0041, WEB_AND_MINI_APP_BUILD_PLAN
+    §4.4) with a server default of ``bot``, so every intent opened before it — all of them
+    the bot's — answers :attr:`SaleChannel.BOT`, exactly as this function did before it.
     """
-    del intent
-    return SaleChannel.BOT
+    return SaleChannel(intent.channel)
 
 
 def fsm_draft_store(ctx: Mapping[str, Any], bot: Bot, intent: PaymentIntent) -> DraftStore | None:
