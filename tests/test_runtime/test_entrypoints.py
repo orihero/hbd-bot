@@ -29,6 +29,7 @@ from bayram.runtime.jobs import (
     DUE_JOB_NAME,
     EXPAND_JOB_NAME,
     KIT_JOB_NAME,
+    LIBRARY_JOB_NAME,
     PAYME_NOTIFY_JOB_NAME,
     PAYME_SWEEP_JOB_NAME,
     RETENTION_JOB_NAME,
@@ -244,6 +245,9 @@ async def test_the_worker_registers_the_job_the_submitter_enqueues(settings: Set
         # The Rahmat reconcile poll (§4.0 F5): the backstop for a lost Rahmat callback,
         # registered whether or not its cron is switched on.
         RHMT_POLL_JOB_NAME,
+        # The library render (WEB_AND_MINI_APP_BUILD_PLAN §4.3 item 1): the web and Mini App
+        # twin of the kit job, enqueued by name under the same deterministic job id.
+        LIBRARY_JOB_NAME,
     ]
     assert worker_settings.max_jobs == settings.worker_concurrency
     assert worker_settings.job_timeout == settings.queue_job_timeout_s

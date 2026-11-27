@@ -69,6 +69,7 @@ from bayram.runtime.jobs import (
     BOT_CTX_KEY,
     CONTAINER_CTX_KEY,
     STORAGE_CTX_KEY,
+    deliver_to_library,
     generate_and_deliver,
 )
 from bayram.runtime.startup import verify_host
@@ -315,9 +316,16 @@ async def build_submitter(
             summary = await generate_and_deliver(ctx, order_id, chat_id, progress_message_id)
             _LOG.info("inline job finished", extra=summary)
 
+        async def run_library_inline(order_id: str) -> None:
+            summary = await deliver_to_library(ctx, order_id)
+            _LOG.info("inline library job finished", extra=summary)
+
         return (
             InProcessOrderSubmitter(
-                container.repository, run_inline, is_production=settings.is_production
+                container.repository,
+                run_inline,
+                is_production=settings.is_production,
+                library_runner=run_library_inline,
             ),
             None,
         )

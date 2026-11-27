@@ -278,6 +278,17 @@ must stay green **unchanged**.
      web jobs for one order collapse into one.
    - **Do not build on `pipeline.worker.generate_kit`.** Only a test calls it, and it skips settlement,
      so a failed run never refunds. Mark it test-only or delete it. (M)
+   **Built on `feat/web-app` (2026-11-27):** `runtime/render/core.py` (`run_order`, `settle`,
+   the retry ladder, both scopes, the cancel path; no aiogram), `render/telegram.py`
+   (`TelegramDeliverer`, `generate_and_deliver`) and `render/library.py` (`LibraryDeliverer`,
+   `deliver_to_library`). The library deliverer treats the archive as the delivery: it
+   re-archives any asset the pipeline's best-effort archive step missed, and a song or lyric
+   sheet it still cannot keep is retried like a refused send and, on the last attempt,
+   `NOT_DELIVERED` (consumed, the Telegram rule). It reports to a `NullProgressSink` until
+   item 2. `runtime/jobs.py` re-exports every old name, privates included; job strings are
+   unchanged and `deliver_to_library` is registered in `WorkerSettings`.
+   `pipeline.worker.generate_kit` / `build_worker_settings` are marked test-only and refuse
+   `environment=prod`.
 2. `RedisProgressSink` on a **Redis stream** `bayram:progress:{order_id}` (MAXLEN ~50, TTL ~1 h),
    plus `FanoutSink` on Telegram jobs. A stream rather than pub/sub, because SSE reconnects with
    `Last-Event-ID` and a late subscriber gets a replay. (S)
@@ -289,6 +300,12 @@ must stay green **unchanged**.
    - `ETag` = asset sha256; `?dl=1` → attachment. (S)
 5. Generalise `ArqOrderSubmitter.submit(order, *, target: TelegramTarget | LibraryTarget)`. Job name
    strings stay the same, because admin and payme enqueue by name. (S)
+   **Built on `feat/web-app` (2026-11-27):** `runtime/render/targets.py`. The old
+   `submit(order, chat_id=…, progress_message_id=…)` shape still works and means a
+   `TelegramTarget`; `LibraryTarget` enqueues `deliver_to_library` under the same
+   `job_id_for(order.id)`. Mixing the two shapes is a `TypeError`. `InProcessOrderSubmitter`
+   takes an optional `library_runner` and refuses a library target without one, before it
+   writes anything. `bot.ports.OrderSubmitter` and `OrderingService` are unchanged.
 6. **Should:** `runtime/worker/ctx.py` removes four copied helpers (`payme_jobs.py:301`,
    `support_jobs.py:298`, `broadcast_job.py:257`, `jobs.py:248`). Reorganise `runtime/` by feature
    in one move-only PR. (S + M)

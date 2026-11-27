@@ -1,4 +1,13 @@
-"""The ARQ seam: one job function, and the settings object that hosts it.
+"""The ARQ seam's shared vocabulary — and a TEST-ONLY job that skips settlement.
+
+**:func:`generate_kit` and :func:`build_worker_settings` are test-only**
+(WEB_AND_MINI_APP_BUILD_PLAN §4.3 item 1). No process registers them: production runs
+``bayram.runtime.render.core.run_order`` through ``generate_and_deliver`` (the bot) or
+``deliver_to_library`` (web and Mini App). :func:`generate_kit` never settles the order's
+credit, so a failed run never refunds; building on it would sell songs that cost nothing when
+they fail and nothing when they succeed. Both refuse to run with ``environment=prod``. What the
+rest of the system imports from here is the vocabulary: :data:`KIT_JOB_NAME`,
+:data:`LIBRARY_JOB_NAME` and :func:`job_id_for`.
 
 The job itself is thin on purpose. It looks the order up, hands it to ``KitPipeline`` and
 translates the ``Result`` into something ARQ understands. All the judgement lives in the
@@ -23,13 +32,14 @@ from arq.worker import Retry
 
 from bayram.config import Settings
 from bayram.contracts import Err, KitRepository
-from bayram.errors import PipelineError
+from bayram.errors import ConfigError, PipelineError
 from bayram.logging import get_logger
 from bayram.pipeline.orchestrator import KitPipeline
 
 __all__ = [
     "JOB_NAME",
     "KIT_JOB_NAME",
+    "LIBRARY_JOB_NAME",
     "job_id_for",
     "generate_kit",
     "build_worker_settings",
@@ -58,6 +68,12 @@ JOB_NAME: Final[str] = "generate_kit"
 #: produces a job that cannot find its own order. **The constant moves so that the SEQUENCE
 #: is not duplicated.**
 KIT_JOB_NAME: Final[str] = "generate_and_deliver"
+
+#: The name of the RUNTIME job that renders a web or Mini App order into the buyer's library
+#: — ``runtime.render.library.deliver_to_library``. Here, beside :data:`KIT_JOB_NAME`, for the
+#: same import-cycle reason. It is enqueued under the SAME :func:`job_id_for` id as the bot's
+#: job, so a bot job and a library job for one order collapse into one (§4.3 item 1).
+LIBRARY_JOB_NAME: Final[str] = "deliver_to_library"
 PIPELINE_CTX_KEY: Final[str] = "pipeline"
 REPOSITORY_CTX_KEY: Final[str] = "repository"
 SETTINGS_CTX_KEY: Final[str] = "settings"
@@ -84,14 +100,28 @@ def _defer_seconds(ctx: Mapping[str, Any], settings: Settings) -> float:
     return settings.provider_backoff_base_s * tries
 
 
+def _refuse_in_production(settings: Settings) -> None:
+    """The guard on the test-only seam: it settles nothing, so it must never run for real."""
+    if settings.is_production:
+        raise ConfigError(
+            "pipeline.worker.generate_kit is test-only: it never settles the credit, so a "
+            "failed run never refunds; production runs runtime.render.core.run_order",
+            context={"environment": settings.environment},
+        )
+
+
 async def generate_kit(ctx: Mapping[str, Any], order_id: str) -> dict[str, Any]:
-    """Build the celebration kit for one order. Returns a JSON-safe summary.
+    """TEST-ONLY. Build the celebration kit for one order. Returns a JSON-safe summary.
+
+    **Do not build on this** (WEB_AND_MINI_APP_BUILD_PLAN §4.3 item 1): it skips settlement,
+    so a failed run never refunds. Refuses to run with ``environment=prod``.
 
     Raises only ``arq.worker.Retry`` (deliberately, to defer a retryable failure) and
     ``PipelineError`` when the worker was wired up wrong — a startup bug, not a run-time one.
     """
-    pipeline = _require(ctx, PIPELINE_CTX_KEY, KitPipeline)
     settings = _require(ctx, SETTINGS_CTX_KEY, Settings)
+    _refuse_in_production(settings)
+    pipeline = _require(ctx, PIPELINE_CTX_KEY, KitPipeline)
     repository = ctx.get(REPOSITORY_CTX_KEY)
     if not isinstance(repository, KitRepository):
         raise PipelineError(
@@ -140,11 +170,16 @@ def build_worker_settings(
     settings: Settings,
     build_dependencies: Callable[[], Awaitable[Mapping[str, Any]]],
 ) -> type[Any]:
-    """Assemble an ARQ ``WorkerSettings`` class around this project's configuration.
+    """TEST-ONLY. An ARQ ``WorkerSettings`` hosting :func:`generate_kit` and nothing else.
+
+    The real worker is ``bayram.runtime.jobs.build_kit_worker_settings``. Refuses to build
+    with ``environment=prod``.
 
     ``build_dependencies`` returns the providers, repository and pipeline; it is awaited
     once at worker startup so no connection is opened at import time.
     """
+
+    _refuse_in_production(settings)
 
     async def startup(ctx: dict[str, Any]) -> None:
         ctx.update(await build_dependencies())
