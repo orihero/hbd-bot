@@ -80,12 +80,6 @@ class RhmtSettings(BaseSettings):
         default="webhooks",
         description="Signature scheme: 'webhooks' (sha1) or 'success' (md5).",
     )
-    rhmt_intent_ttl_s: int = Field(
-        default=43_200,
-        ge=60,
-        le=86_400,
-        description="How long an opened intent stays payable (seconds).",
-    )
     rhmt_environment: Literal["dev", "staging", "prod"] = Field(
         default="dev",
         description="Runtime environment tier.",

@@ -76,7 +76,7 @@ of them now, each in its own module and each registered here:
   entries here with NO backstop sweep behind them. That is deliberate and is argued in their
   module: an unposted card and an undelivered reply are both already visible to an operator —
   on the board and on the ticket's timeline — where a settled-but-unannounced payment was
-  visible to nobody, which is the whole reason ``run_payme_sweep`` has a third arm.
+  visible to nobody, which is the whole reason ``run_payment_sweep`` has a third arm.
 * the two checkout.uz jobs and the Rahmat reconcile poll (:mod:`bayram.checkoutuz.jobs`,
   :mod:`bayram.rhmt.jobs`) — the rails' backstops for a webhook or callback that never arrived,
   each settling through its rail's own settlement so a late callback can never grant twice.
@@ -155,8 +155,11 @@ from bayram.runtime.payme_jobs import (
     PAYME_NOTIFY_JOB_NAME,
     PAYME_NOTIFY_MAX_TRIES,
     PAYME_SWEEP_JOB_NAME,
+    PAYMENT_NOTIFY_JOB_NAME,
+    PAYMENT_SWEEP_JOB_NAME,
     notify_payment_settled,
     run_payme_sweep,
+    run_payment_sweep,
     sweep_minutes,
 )
 from bayram.runtime.retention_job import (
@@ -188,6 +191,7 @@ __all__ = [
     "poll_vendor_balances",
     "record_activity_snapshot",
     "notify_payment_settled",
+    "run_payment_sweep",
     "run_payme_sweep",
     "expand_broadcast_audience",
     "send_broadcast_chunk",
@@ -205,6 +209,8 @@ __all__ = [
     "RETENTION_JOB_NAME",
     "VENDOR_BALANCE_JOB_NAME",
     "ACTIVITY_SNAPSHOT_JOB_NAME",
+    "PAYMENT_NOTIFY_JOB_NAME",
+    "PAYMENT_SWEEP_JOB_NAME",
     "PAYME_NOTIFY_JOB_NAME",
     "PAYME_SWEEP_JOB_NAME",
     "EXPAND_JOB_NAME",
@@ -923,15 +929,17 @@ def build_kit_worker_settings(
             # database the kit job already shares that ceiling with.
             func(
                 notify_payment_settled,
-                name=PAYME_NOTIFY_JOB_NAME,
+                name=PAYMENT_NOTIFY_JOB_NAME,
                 max_tries=PAYME_NOTIFY_MAX_TRIES,
                 timeout=settings.queue_job_timeout_s,
             ),
             # The sweep, registered as well as scheduled below. ARQ dispatches by NAME, so a
             # cron entry whose function is absent from this list is a schedule with nothing
             # behind it — and this one is also enqueued by hand by ``python -m bayram.payme.cli
-            # reconcile``, which is a second caller that needs the name to resolve.
-            run_payme_sweep,
+            # reconcile``, which is a second caller that needs the name to resolve. Named
+            # explicitly since the function became ``run_payment_sweep``: the registered
+            # string is still ``run_payme_sweep`` (WEB_AND_MINI_APP_BUILD_PLAN §4.2 item 4).
+            func(run_payment_sweep, name=PAYMENT_SWEEP_JOB_NAME),
             # THE THREE BROADCAST JOBS. Their enqueue side is the ADMIN PANEL — the second
             # process after the Payme gateway whose jobs run here — so all three names are
             # stated explicitly rather than taken from ``__qualname__``: ``bayram.admin.queue``
@@ -1180,8 +1188,8 @@ def build_kit_worker_settings(
             # (harmless, because the notification job id is deterministic, but N times the
             # reads for nothing).
             cron(
-                run_payme_sweep,
-                name=PAYME_SWEEP_JOB_NAME,
+                run_payment_sweep,
+                name=PAYMENT_SWEEP_JOB_NAME,
                 # ``sweep_minutes`` hands back a sorted TUPLE and arq's ``OptionType`` says
                 # ``None | int | Set[int]`` — but ``arq.cron._get_next_dt`` dispatches on
                 # ``isinstance(v, (set, list, tuple))``, so the annotation is narrower than

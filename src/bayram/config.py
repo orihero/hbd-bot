@@ -1066,8 +1066,6 @@ class Settings(DomainSettings):
     rhmt_return_url: str = Field(default="", max_length=255)
     #: Whether to build links against Rahmat's sandbox (dev-mesh.multicard.uz).
     rhmt_is_sandbox: bool = Field(default=True)
-    #: How long an opened Rahmat checkout link stays payable, in seconds.
-    rhmt_intent_ttl_s: int = Field(default=43_200, ge=60, le=86_400)
     #: Whether the worker runs the Rahmat reconcile poll (``bayram.rhmt.jobs``,
     #: ``WEB_AND_MINI_APP_BUILD_PLAN §4.0 F5``): every few minutes it asks Rahmat about every
     #: open Rahmat invoice and settles a confirmed paid one through the callback's own

@@ -808,9 +808,9 @@ async def _invariant(console: OperatorConsole, request: Invariant) -> Report:
 async def _reconcile(console: OperatorConsole, request: Reconcile) -> Report:
     """Run the sweep's arms once, now, synchronously. For when the worker is not running.
 
-    The same three arms ``bayram.runtime.payme_jobs.run_payme_sweep`` runs on its cron, in the same
-    order, through the same ledger methods — this is not a second implementation, it is the same
-    calls made from a terminal. The fourth arm, the invariant, is its own subcommand here
+    The same three arms ``bayram.runtime.payme_jobs.run_payment_sweep`` runs on its cron, in the
+    same order, through the same ledger methods — this is not a second implementation, it is the
+    same calls made from a terminal. The fourth arm, the invariant, is its own subcommand here
     because an operator wants to read it far more often than they want to move state.
 
     **Each arm is independent and a failure in one does not stop the others.** Expiring lapsed

@@ -356,7 +356,7 @@ class SettlementVerdict(StrEnum):
     """The reconciliation identity, collapsed to one word the console renders from its locale.
 
     Computed server-side by :func:`settlement_verdict` so the panel and
-    ``runtime.payme_jobs.run_payme_sweep`` cannot reach different conclusions from the same four
+    ``runtime.payme_jobs.run_payment_sweep`` cannot reach different conclusions from the same four
     integers — the sweep logs the identity every five minutes on both the healthy and the
     mismatched path, and a screen that disagreed with the log would send an operator to
     reconcile the two tools instead of the two tables.

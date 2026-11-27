@@ -533,6 +533,12 @@ The render's identity is the UUID5 `order_id_for` already takes over the draft, 
 
 **Known weaknesses.** (1) No per-chat lock, as above. (2) A crash between claim and enqueue renders nothing, with no automated recovery — a `payme` CLI arm or a sweep over `settled_at IS NOT NULL AND resume_order_id IS NOT NULL AND resumed_at IS NULL` would close it and is deliberately not in this cut. (3) The in-flight order cap is 1, so an auto-render takes the account's only slot for the run and a Confirm press during it is refused; acceptable only because the render is for the draft the customer was looking at. (4) `WIZARD_STATE_TTL` (14 d) has no boot check of its own — `main.refuse_an_unsafe_checkout_rail` refuses `payme_intent_ttl_s >= WIZARD_STATE_TTL`, but shortening the module constant would silently stop auto-renders with nothing going red.
 
+**Amended 2026-11-27 — settle → render → notify, per surface** (WEB_AND_MINI_APP_BUILD_PLAN §4.2 item 3). The resume is now three steps. **Settle** is the rail's and is unchanged. **Render** runs for an order from any surface. **Notify** is the payment message, best effort, per surface. The surface decides the order of the last two:
+- **Bot orders: notify, then render — exactly as shipped.** The customer reads "your payment landed" and then sees the progress frame. A chat Telegram refuses (`Forbidden`) still gets no render, because the kit cannot arrive and `entitlements` would spend the credit on it anyway.
+- **Web and Mini App orders: render, then notify.** The song goes to the buyer's library, so a DM that cannot be delivered must not stop it. Before the split, a web buyer who had never started the bot got `Forbidden` on the DM, and that returned above the render: they paid and got no song. The message after the render has no keyboard, because the bot's buttons act on the bot's wizard. A retry of the job may reach the render again; it finds the draft parked on the paid order (`already_queued`), the order row already written (`order_exists`) or the `resumed_at` claim taken (`already_claimed`), and starts nothing. Any of those three still sends the "starting your song" message, so a retry after a failed send does not tell the buyer they have a song waiting when that credit is already rendering.
+
+The draft is read through a `DraftStore` port (`bayram.app.drafts.store`): `FsmDraftStore` is the bot's, with the same reads and the same park as before. `WebDraftStore` is a protocol slot whose implementation lands with `web_drafts` in M1, and the library's progress target lands with the render-job split (§4.3). `payment_intents` records no channel yet (R4), so `render_resume.sale_channel_of` answers "bot" for every intent, and production takes only the bot's order. The fallback and trigger above are unchanged: `BAYRAM_AUTO_RENDER_ON_PAYMENT=false` turns the render off on every surface.
+
 
 ### D18 — The ⚠️ button becomes a ticket queue, the support group is a first-class staff surface, and the body is kept indefinitely
 
@@ -694,6 +700,33 @@ The switch is per rail because the three rails fail independently: one cabinet c
 5. **Fiscal receipts (`get_fiscal`, OFD) are out of scope.** Whether they are legally required is an open question.
 6. **Migration 0030 collides by number** with `feat/media-products`' own 0030. Whichever branch merges second re-chains.
 7. **The one-tap paywall stays out of scope** (owner, 2026-10-03). `charge()` makes an HTTP call and cannot run at render time.
+
+
+### D30 — Rahmat is the only rail on the web and in the Mini App: soʻm only, no Stars, and the §6.2 risk is accepted
+
+*(Decided by the owner 2026-11-26, WEB_AND_MINI_APP_PLAN §0. Numbered D30 because D20–D26 are taken on `feat/media-products` and D29 on `feat/postcards`.)*
+
+**Decision.** The two new surfaces, the website (`app.bayrambot.uz`) and the Telegram Mini App, sell through **Rahmat (rhmt.uz / MultiCard) only**. Payme and checkout.uz stay on the chat bot and are not offered on the new surfaces. Prices are in **soʻm only**: 15 000 soʻm a song. **Telegram Stars (XTR) is not used anywhere**, not in the Mini App and not in the chat bot. The Mini App opens Rahmat's hosted page with `openLink` and polls `/api/payments/{ref}` when the buyer returns. The return URL is derived on the server from `(channel, public_ref)` (WEB_AND_MINI_APP_BUILD_PLAN §4.2 item 1). The web API refuses to boot on the stub rail or on placeholder Rahmat credentials (§4.0 F2).
+
+**Reasoning.** One rail on the new surfaces means one settlement path to secure for a buyer who may never have opened the bot. Rahmat is the rail with a per-purchase return URL, a reconcile poll for lost callbacks (§4.0 F5) and a confirmed live invoice-status shape (§9). Soʻm-only keeps one price list and one ledger currency across all three surfaces. Stars would add a second currency, a `/paysupport` duty, `refundStarPayment` wiring, a 21-day hold and Telegram's commission, for a market that pays by card.
+
+**The risk accepted, stated plainly.** Telegram Bot Developer Terms §6.2 say digital goods sold inside a bot or Mini App must be paid "exclusively" in Stars. A personalised AI song is a digital good. Opening an outside checkout with `openLink` is still an "alternative payment system". Telegram's stated remedy is to make the app "inaccessible from store versions of Telegram" or to remove it from the Bot Platform. Press reports dated 2026-11-17 say Telegram has told developers this covers "access to third-party AI models"; no primary Telegram document or effective date was found. The owner accepts this for the Mini App, as D11 accepted it for the chat bot's Payme paywall. **The website is outside §6.2**: it is not a Telegram app, and Telegram sign-in on it is an identity step, not a payment surface. That is why the web ships first (M1) and the Mini App second (M2).
+
+**Fallback.** Switch the **Mini App** checkout to Telegram Stars: `createInvoiceLink` (currency `XTR`, empty `provider_token`) → `Telegram.WebApp.openInvoice`, plus `pre_checkout_query` / `successful_payment` handling in the bot process, a `/paysupport` command and `refundStarPayment` on the refund path (WEB_AND_MINI_APP_PLAN §3.1). The website keeps Rahmat. If Telegram's action covers the bot as well, D11's paywall faces the same question and is decided separately. Until the Stars rail is built, the interim fallback is to turn off the Mini App's pay step (`BotFather` menu button and direct link removed, or the Mini App routes buyers to the website). The website keeps selling, and no settlement already in flight is touched, because settlement never reads the surface.
+
+**Switch trigger**, any one of:
+- Telegram warns this bot, the Mini App or the developer account about payments;
+- the bot or the Mini App is hidden from, or stops opening in, store builds of Telegram (iOS App Store, Google Play);
+- Telegram publishes a primary document or an effective date for the 2026-11 Stars-only rule that covers this product;
+- App Store or Play review rejects or flags a Telegram build over this Mini App.
+
+**Cost.** Nothing new for the rail: Rahmat is already contracted and settled live on 2026-09-30. The work is the per-purchase return URL and the boot refusals, both in the build plan.
+
+**Confidence.** HIGH that Rahmat can carry the volume and that the server-side return URL closes open-redirects. LOW on how and when Telegram enforces §6.2. That is the risk accepted, not a gap in the analysis.
+
+**Reversibility.** CHEAP for the website (nothing to reverse). MEDIUM for the Mini App: the Stars rail is roughly a milestone of work (an XTR price, an intent rail value, refunds), and the interim switch-off is one configuration change.
+
+**Known weaknesses.** (1) A buyer whose Mini App is hidden by Telegram loses the surface with no warning to us; the triggers above are only noticed if someone watches for them. (2) Rahmat is a single point of failure on the new surfaces: a Rahmat outage stops web and Mini App sales, while the bot still sells through Payme and checkout.uz. (3) The rail callbacks still live in the Payme gateway, which refuses to boot without a Payme merchant key, so Rahmat depends on Payme config staying alive (WEB_AND_MINI_APP_BUILD_PLAN §4.2 item 4, deferred).
 
 ---
 

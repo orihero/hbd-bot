@@ -243,12 +243,29 @@ must stay green **unchanged**.
 
    Today a web buyer who never started the bot gets Forbidden on the DM. That returns before the
    render (`payme_jobs.py:544`), so they pay and get no song. Update the D17 text. (M–L)
+   **Built on `feat/web-app` (2026-11-27):** `app/drafts/store.py` defines `DraftStore`,
+   `ParkedDraft` and the `WebDraftStore` slot. `runtime/render_resume.py` has `FsmDraftStore`
+   (the bot's FSM reads and park, unchanged), `ChatProgressTarget` (the bot's progress frame,
+   through the existing `ProgressTarget` port), and `sale_channel_of`, which returns `BOT` for
+   every intent until R4 records a channel. `notify_payment_settled` picks the order:
+   `_notify_then_render` for the bot (unchanged, Forbidden → no render), `_render_then_notify`
+   for web and Mini App (render first, then a DM with no keyboard, best effort). A non-bot
+   channel has no draft store or progress target yet, so it is announced with no render
+   (`no_storage`) until M1 / §4.3. D17 amended.
 4. **Should:** move rail callbacks out of the Payme gateway (`payme/app.py:241-258` refuses to boot
    without a Payme merchant key, so Rahmat depends on Payme config staying alive). Rename
    `PAYME_NOTIFY_JOB_NAME` / `run_payme_sweep` to rail-neutral names. Delete the unused
    `rhmt_intent_ttl_s` (defined twice, read nowhere). (M)
+   **Built on `feat/web-app` (2026-11-27), renames and deletion only:** `PAYMENT_NOTIFY_JOB_NAME`,
+   `PAYMENT_SWEEP_JOB_NAME`, `run_payment_sweep`, `payment_notify_job_id` (and
+   `payme.container.PAYMENT_NOTIFY_JOB_NAME`). The old names stay as aliases, and the arq strings
+   are unchanged (`notify_payment_settled`, `run_payme_sweep`). The worker registers the sweep
+   by explicit name. `rhmt_intent_ttl_s` is removed from `Settings` and `RhmtSettings`. Both are
+   `extra="ignore"`, so a leftover `BAYRAM_RHMT_INTENT_TTL_S` is harmless. **Moving the
+   callbacks out of the Payme gateway is still open.**
 5. **Decision record:** add a `DECISIONS.md` entry. Rahmat is the only rail on the new surfaces, the
    §6.2 risk is accepted, and it names the fallback and the trigger that switches to it. (S)
+   **Done 2026-11-27: `DECISIONS.md` D30.**
 
 ### 4.3 R3 — Render job, progress, media
 

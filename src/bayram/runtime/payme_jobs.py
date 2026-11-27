@@ -17,7 +17,7 @@ claims are true and they are about different things.
 
 *Expiry is a PREDICATE and it stays one.* An intent's window is evaluated against the injected
 clock at the instant a request forces the machine to move, so the state machine is correct at
-every instant with no scheduler in the picture. The two state arms of :func:`run_payme_sweep`
+every instant with no scheduler in the picture. The two state arms of :func:`run_payment_sweep`
 run that same predicate as a BACKSTOP, for rows the rail creates and then never mentions
 again; nothing's correctness depends on them, and if this cron never fired, no customer would
 be charged wrongly and no credit would be granted twice.
@@ -78,6 +78,7 @@ from aiogram.fsm.storage.base import BaseStorage, StorageKey
 from aiogram.types import InlineKeyboardMarkup, Message
 from arq.worker import Retry
 
+from bayram.app.checkout.return_urls import SaleChannel
 from bayram.bot.cleanup import (
     NOTICE_MESSAGE_IDS_KEY,
     SCREEN_MESSAGE_ID_KEY,
@@ -102,16 +103,24 @@ from bayram.runtime.render_resume import (
     STORAGE_CTX_KEY,
     ResumeAssessment,
     ResumeDecision,
+    draft_store_for,
     plan_resume,
+    progress_target_for,
     resume_render,
+    sale_channel_of,
 )
 
 __all__ = [
     "notify_payment_settled",
-    "run_payme_sweep",
-    "payme_notify_job_id",
+    "run_payment_sweep",
+    "payment_notify_job_id",
     "build_worker_payme_ledger",
     "sweep_minutes",
+    "PAYMENT_NOTIFY_JOB_NAME",
+    "PAYMENT_SWEEP_JOB_NAME",
+    # The Payme-era names, kept as aliases (WEB_AND_MINI_APP_BUILD_PLAN §4.2 item 4).
+    "run_payme_sweep",
+    "payme_notify_job_id",
     "PAYME_NOTIFY_JOB_NAME",
     "PAYME_SWEEP_JOB_NAME",
     "PAYME_NOTIFY_MAX_TRIES",
@@ -130,8 +139,18 @@ _LOG = get_logger(__name__)
 #: asserted against their functions at the bottom of this module, because the two sides are
 #: further apart than usual: a rename that compiled in both would simply stop notifying
 #: customers, silently, with the money already banked.
-PAYME_NOTIFY_JOB_NAME: Final[str] = "notify_payment_settled"
-PAYME_SWEEP_JOB_NAME: Final[str] = "run_payme_sweep"
+#:
+#: **The Python names are rail-neutral; the STRINGS are not, and stay that way.** All three
+#: redirect rails (Payme, Rahmat, checkout.uz) settle into the same notification and the same
+#: sweep, so the constants and the sweep function lost their ``payme`` prefix
+#: (WEB_AND_MINI_APP_BUILD_PLAN §4.2 item 4). The job-name strings did not change: the gateway,
+#: the admin panel and ``python -m bayram.payme.cli reconcile`` enqueue by them, and a job
+#: already sitting in Redis under the old name must still dispatch. The old Python names are
+#: kept as aliases below.
+PAYMENT_NOTIFY_JOB_NAME: Final[str] = "notify_payment_settled"
+PAYMENT_SWEEP_JOB_NAME: Final[str] = "run_payme_sweep"
+PAYME_NOTIFY_JOB_NAME: Final[str] = PAYMENT_NOTIFY_JOB_NAME
+PAYME_SWEEP_JOB_NAME: Final[str] = PAYMENT_SWEEP_JOB_NAME
 
 #: The kit job's context keys, RE-STATED rather than imported from :mod:`bayram.runtime.jobs`.
 #: Importing them would make this module depend on the one that registers it, which is a
@@ -199,7 +218,7 @@ PAID_LATE_PLAN_KEY: Final[str] = "checkout.paid_late_plan"
 PAID_LATE_RESUMING_KEY: Final[str] = "checkout.paid_late_resuming"
 
 
-def payme_notify_job_id(public_ref: str) -> str:
+def payment_notify_job_id(public_ref: str) -> str:
     """The deterministic ARQ job id for one intent's notification.
 
     Deterministic for the reason ``bayram.pipeline.worker.job_id_for`` is: ARQ refuses to queue a
@@ -213,11 +232,16 @@ def payme_notify_job_id(public_ref: str) -> str:
     Redis key name and into the worker's own log lines, which is exactly what ``public_ref``
     was minted to avoid.
     """
-    return f"{PAYME_NOTIFY_JOB_NAME}:{public_ref}"
+    return f"{PAYMENT_NOTIFY_JOB_NAME}:{public_ref}"
+
+
+#: The Payme-era name, kept so existing imports (the gateway's cross-check test, the admin
+#: panel's restated copy) keep resolving.
+payme_notify_job_id = payment_notify_job_id
 
 
 def sweep_minutes(settings: Settings) -> tuple[int, ...]:
-    """Which minutes past the hour :func:`run_payme_sweep` fires on.
+    """Which minutes past the hour :func:`run_payment_sweep` fires on.
 
     SEVERAL minutes rather than one, because this cron is a delivery backstop and its cadence
     is the ceiling on how long a customer who paid during a Redis outage waits to hear about
@@ -461,6 +485,14 @@ async def notify_payment_settled(ctx: Mapping[str, Any], public_ref: str) -> Non
     messages. The resume runs LAST, below the stamp, so every retry path in this function
     returns above it and the notification's own ladder behaves exactly as it did before.
 
+    **That order is the BOT's, and it is now one of two** (WEB_AND_MINI_APP_BUILD_PLAN §4.2
+    item 3). D17 is settle → render → notify: settle happened in the rail's process; the order
+    of the other two is chosen by the surface the purchase was made on. A bot order notifies
+    then renders (:func:`_notify_then_render`, unchanged); a web or Mini App order renders to
+    the library then notifies best effort (:func:`_render_then_notify`), so a buyer the bot
+    cannot message still gets the song. Until ``payment_intents`` records a channel (R4) every
+    intent is a bot intent.
+
     The gateway is untouched by all of this. Its payload is still one string, it still holds no
     Telegram token, and it still cannot settle anything the bot could not.
 
@@ -515,71 +547,204 @@ async def notify_payment_settled(ctx: Mapping[str, Any], public_ref: str) -> Non
     if telegram_user_id is None:
         return
 
-    language = parse_language(intent.language)
+    # SETTLE has already happened, in the rail's own process. What remains is RENDER and
+    # NOTIFY, and their order is the surface's (``DECISIONS.md D17``; the module docstring of
+    # :mod:`bayram.runtime.render_resume`).
+    channel = sale_channel_of(intent)
     # A PURE READ, and it runs before the sentence is chosen precisely so the sentence can be
     # chosen from it: a customer whose song is about to start must not be told they have one
     # song ready, and a customer whose render was declined must not be handed a button that
     # throws away the draft they just paid for. One read answers both.
-    assessment = await plan_resume(ctx, container, bot=bot, intent=intent)
-    if assessment.plan is not None:
+    assessment = await plan_resume(
+        container, intent=intent, drafts=draft_store_for(ctx, bot, intent, channel=channel)
+    )
+    settlement = _Settlement(
+        ctx=ctx,
+        bot=bot,
+        ledger=ledger,
+        container=container,
+        intent=intent,
+        telegram_user_id=telegram_user_id,
+        channel=channel,
+        assessment=assessment,
+    )
+    if channel is SaleChannel.BOT:
+        await _notify_then_render(settlement)
+    else:
+        await _render_then_notify(settlement)
+
+
+@dataclass(frozen=True, slots=True)
+class _Settlement:
+    """One settled intent on its way through RENDER and NOTIFY. Gathered once, read twice."""
+
+    ctx: Mapping[str, Any]
+    bot: Bot
+    ledger: PaymeLedger
+    container: AppContainer
+    intent: PaymentIntent
+    telegram_user_id: int
+    channel: SaleChannel
+    assessment: ResumeAssessment
+
+
+async def _notify_then_render(s: _Settlement) -> None:
+    """A BOT order: the payment message first, the song second — D17 exactly as it shipped.
+
+    The customer asked for the confirmation and THEN the song starting, and two ARQ jobs cannot
+    order two messages, which is why both happen here. A chat Telegram refuses (``Forbidden``)
+    resumes nothing: the kit could not arrive, and the credit would be spent on it anyway.
+    """
+    public_ref = s.intent.public_ref
+    language = parse_language(s.intent.language)
+    if s.assessment.plan is not None:
         text: str | None = translate(PAID_LATE_RESUMING_KEY, language)
     else:
         text = await _announcement(
-            container, intent, telegram_user_id=telegram_user_id, language=language
+            s.container, s.intent, telegram_user_id=s.telegram_user_id, language=language
         )
     if text is None:
-        _retry_or_give_up(ctx, public_ref=public_ref, reason="meter_unreadable")
+        _retry_or_give_up(s.ctx, public_ref=public_ref, reason="meter_unreadable")
         return
 
     is_sent = await _send(
-        bot,
-        ledger,
-        ctx,
-        chat_id=telegram_user_id,
+        s.bot,
+        s.ledger,
+        s.ctx,
+        chat_id=s.telegram_user_id,
         text=text,
         public_ref=public_ref,
-        markup=_announcement_keyboard(assessment, language),
+        markup=_announcement_keyboard(s.assessment, language),
     )
     if not is_sent:
         # **A blocked customer resumes NOTHING, and this ``return`` is where that is
         # decided.** ``_send`` has already stamped ``notified_at`` for a chat nobody can
         # reach. Rendering for them anyway would spend the credit they paid for on a kit that
         # provably cannot arrive — ``entitlements`` settles NOT_DELIVERED exactly as it
-        # settles DELIVERED — so "they paid, render it anyway" is rejected outright.
+        # settles DELIVERED — so "they paid, render it anyway" is rejected outright. That rule
+        # is the BOT's: a web or Mini App order renders to the library first and never
+        # reaches this line (:func:`_render_then_notify`).
         return
-    stamped = await ledger.mark_notified(public_ref=public_ref, now=utc_now())
+    if not await _stamp_announced(s):
+        return
+    # LAST, and after the stamp, so that nothing about the render can cost the customer their
+    # notification: every retry path above returns before this line, and the ladder behaves
+    # exactly as it did before the resume existed.
+    _log_render_decision(public_ref, await _render(s))
+
+
+async def _render_then_notify(s: _Settlement) -> None:
+    """A WEB or MINI APP order: the song first, the message second, best effort.
+
+    The song is delivered to the buyer's library, so it must not wait on — or be stopped by —
+    a Telegram DM: a web buyer who never started the bot gets ``Forbidden`` on it, and before
+    this split that ``Forbidden`` returned above the render, so they paid and got no song.
+
+    The render runs before every retry path, so it may run once per attempt. Every attempt
+    after the one that queued it is a no-op: the draft is parked on the paid order
+    (``already_queued``), or — when that park did not land — the paid order's row exists
+    (``order_exists``), and behind both the resume claim (``payment_intents.resumed_at``)
+    answers ``already_claimed``. **Either answer still gets
+    the "starting your song" sentence** (:func:`_is_paid_render_running`): a send that failed
+    transiently retries this job, and the retry must not tell a buyer whose credit is already
+    rendering that they have a song waiting. The message carries no keyboard: the bot's
+    buttons act on the bot's wizard, which is not where this buyer's draft lives.
+    """
+    public_ref = s.intent.public_ref
+    decision = await _render(s)
+    _log_render_decision(public_ref, decision)
+
+    language = parse_language(s.intent.language)
+    if _is_paid_render_running(s.assessment, decision):
+        text: str | None = translate(PAID_LATE_RESUMING_KEY, language)
+    else:
+        text = await _announcement(
+            s.container, s.intent, telegram_user_id=s.telegram_user_id, language=language
+        )
+    if text is None:
+        _retry_or_give_up(s.ctx, public_ref=public_ref, reason="meter_unreadable")
+        return
+    is_sent = await _send(
+        s.bot,
+        s.ledger,
+        s.ctx,
+        chat_id=s.telegram_user_id,
+        text=text,
+        public_ref=public_ref,
+        markup=None,
+    )
+    if is_sent:
+        await _stamp_announced(s)
+
+
+def _is_paid_render_running(assessment: ResumeAssessment, decision: ResumeDecision) -> bool:
+    """Whether the song this payment was for has started — on THIS attempt or an earlier one.
+
+    * ``queued`` — this attempt started it.
+    * :attr:`ResumeAssessment.is_paid_order_started` — the draft is parked on the paid order
+      (``already_queued``), or that order's row exists (``order_exists``, the retry whose
+      park did not land). A render the customer started on some OTHER draft does not count.
+    * ``already_claimed`` — another run of this same settlement holds the intent's claim (the
+      claim is per intent); in practice two attempts racing.
+
+    One known gap: a claim whose progress frame then failed (``no_progress_message``) queued
+    nothing, and a retry reads ``already_claimed`` as running. Accepted: it needs two faults
+    in a row (the frame, then the send), and the claim stays taken in that case by design.
+    """
+    return (
+        decision.is_queued
+        or assessment.is_paid_order_started
+        or decision.reason == "already_claimed"
+    )
+
+
+async def _stamp_announced(s: _Settlement) -> bool:
+    """Stamp ``notified_at`` after a send that landed. ``False`` when the stamp failed."""
+    stamped = await s.ledger.mark_notified(public_ref=s.intent.public_ref, now=utc_now())
     if is_err(stamped):
         # The customer HAS been told. Retrying would tell them again, so this failure is
         # recorded and dropped: the worst outcome is one duplicate on the next sweep, and the
         # alternative — raising — guarantees it.
         _LOG.error("the notification was sent but not stamped", extra=stamped.error.to_log_dict())
-        return
+        return False
     _LOG.info(
         "a settled payment was announced",
         extra={
-            "public_ref": public_ref,
-            "product": intent.product.value,
-            "language": intent.language,
+            "public_ref": s.intent.public_ref,
+            "product": s.intent.product.value,
+            "language": s.intent.language,
             "is_first_stamp": stamped.value,
         },
     )
-    # LAST, and after the stamp, so that nothing about the render can cost the customer their
-    # notification: every retry path above returns before this line, and the ladder behaves
-    # exactly as it did before the resume existed.
-    decision = (
-        await resume_render(ctx, bot, ledger, container, intent=intent, plan=assessment.plan)
-        if assessment.plan is not None
+    return True
+
+
+async def _render(s: _Settlement) -> ResumeDecision:
+    """RENDER: start the song the payment was for, or say why not. Never raises."""
+    if s.assessment.plan is None:
         # A decline that ``plan_resume`` already made. It is reported through the SAME line and
         # the same vocabulary as a decline made while acting, so an operator reading the log
         # cannot tell — and does not need to tell — which of the two passes noticed.
-        else ResumeDecision(False, assessment.reason)
+        return ResumeDecision(False, s.assessment.reason)
+    return await resume_render(
+        s.ctx,
+        s.ledger,
+        s.container,
+        intent=s.intent,
+        plan=s.assessment.plan,
+        progress=progress_target_for(s.bot, s.intent, channel=s.channel),
     )
-    # **Logged unconditionally, and that is the correction to how this first shipped.** The
-    # line used to sit inside the ``if`` above, so it fired only when a render was actually
-    # attempted — which is to say it was silent for every case an operator would ever be
-    # asked about. "The customer paid and no song started" was answered by a log line that
-    # only existed when a song HAD started. One line per settled payment is nothing: a
-    # settlement is money, and there are never many.
+
+
+def _log_render_decision(public_ref: str, decision: ResumeDecision) -> None:
+    """One line per settled payment that reached the render step, whatever was decided.
+
+    **Logged unconditionally, and that is the correction to how this first shipped.** The
+    line used to fire only when a render was actually attempted — which is to say it was
+    silent for every case an operator would ever be asked about. "The customer paid and no
+    song started" was answered by a log line that only existed when a song HAD started. One
+    line per settled payment is nothing: a settlement is money, and there are never many.
+    """
     _LOG.info(
         "the settled payment's render was considered",
         extra={
@@ -755,8 +920,13 @@ async def _stamp_unreachable(ledger: PaymeLedger, *, public_ref: str) -> None:
         )
 
 
-async def run_payme_sweep(ctx: Mapping[str, Any], *, now: datetime | None = None) -> dict[str, Any]:
+async def run_payment_sweep(
+    ctx: Mapping[str, Any], *, now: datetime | None = None
+) -> dict[str, Any]:
     """The four backstop arms, in order. ``max_tries=1``: the NEXT run is the retry.
+
+    Registered under :data:`PAYMENT_SWEEP_JOB_NAME` (``"run_payme_sweep"``, unchanged), which
+    is why the worker names it explicitly rather than taking ``__name__``.
 
     ``now`` is injectable for the reason every clock in this repository is: a test advances
     thirteen hours rather than waiting for them.
@@ -862,9 +1032,9 @@ async def _re_enqueue_notifications(
     for intent in intents:
         try:
             await enqueue(
-                PAYME_NOTIFY_JOB_NAME,
+                PAYMENT_NOTIFY_JOB_NAME,
                 intent.public_ref,
-                _job_id=payme_notify_job_id(intent.public_ref),
+                _job_id=payment_notify_job_id(intent.public_ref),
             )
         except (TimeoutError, OSError) as exc:
             # One unreachable enqueue must not strand the other hundred and ninety-nine, and
@@ -1035,10 +1205,16 @@ async def _report_balance_drift(container: AppContainer) -> int:
     return 1
 
 
-assert notify_payment_settled.__name__ == PAYME_NOTIFY_JOB_NAME, (
+#: The Payme-era name of :func:`run_payment_sweep`, kept as an alias. The REGISTERED name is
+#: :data:`PAYMENT_SWEEP_JOB_NAME` either way — ``bayram.runtime.jobs`` states it explicitly.
+run_payme_sweep = run_payment_sweep
+
+
+assert notify_payment_settled.__name__ == PAYMENT_NOTIFY_JOB_NAME, (
     "the gateway's enqueue name and the job function have drifted apart; ARQ would never "
     "dispatch, and a paying customer would never be told"
 )
-assert run_payme_sweep.__name__ == PAYME_SWEEP_JOB_NAME, (
-    "the registered name and the sweep function have drifted apart; ARQ would never dispatch"
+assert PAYMENT_SWEEP_JOB_NAME == "run_payme_sweep", (
+    "the sweep's registered name changed; the payme CLI's reconcile and any job already queued "
+    "under the old name would never dispatch"
 )

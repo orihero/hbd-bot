@@ -123,6 +123,28 @@ must be able to answer without reading two files:
 13  FSM parked                              reproduced (act step 6)
 --  moderation                              unchanged; runs in the pipeline at its own stage
 === ====================================== ==========================================
+
+SETTLE → RENDER → NOTIFY, AND WHERE THE DRAFT LIVES
+---------------------------------------------------
+WEB_AND_MINI_APP_BUILD_PLAN §4.2 (R2 item 3) splits D17 into three steps. **Settle** is the
+rail's and is untouched. **Render** is this module, and it runs for an order from any surface.
+**Notify** is ``payme_jobs.notify_payment_settled``'s message, best effort, per surface. What
+differs between surfaces is the ORDER of the last two, and it is decided by the intent's sale
+channel (:func:`sale_channel_of`), before any draft store is built:
+
+* **Bot orders: notify, then render — exactly as before.** The customer asked for the payment
+  confirmation first and the song second, and a render for a chat Telegram has refused
+  (``Forbidden``) is not started, because the kit cannot arrive and the credit would be spent
+  on it anyway.
+* **Web and Mini App orders: render, then notify.** The song goes to the buyer's library, so a
+  Telegram DM that cannot be delivered (a web buyer who never started the bot) must not stop
+  it. The message after it is a courtesy.
+
+The draft is read through the :class:`bayram.app.drafts.store.DraftStore` port rather than from
+the aiogram FSM directly. :class:`FsmDraftStore` is the bot's — the same reads and the same
+park this module always did. The web's ``WebDraftStore`` is a protocol slot whose
+implementation lands with ``web_drafts`` in M1; until ``payment_intents`` records the channel a
+purchase was made on (R4), every intent is a bot intent.
 """
 
 from __future__ import annotations
@@ -135,6 +157,9 @@ from aiogram import Bot
 from aiogram.exceptions import TelegramAPIError
 from aiogram.fsm.storage.base import BaseStorage, StorageKey
 
+from bayram.app.checkout.return_urls import SaleChannel
+from bayram.app.drafts.store import DraftStore, ParkedDraft, WebDraftStore
+from bayram.app.ordering.service import ProgressAddress, ProgressTarget
 from bayram.bot.cleanup import SCREEN_MESSAGE_ID_KEY, ids_of, retire_message_id
 from bayram.bot.draft import load_draft
 from bayram.bot.handlers.submitting import ORDER_ID_KEY, PROGRESS_MESSAGE_ID_KEY
@@ -149,7 +174,22 @@ from bayram.payme.ports import PaymeLedger
 from bayram.runtime.container import AppContainer
 from bayram.runtime.submitter import ArqOrderSubmitter
 
-__all__ = ["ResumeAssessment", "ResumeDecision", "ResumePlan", "plan_resume", "resume_render"]
+__all__ = [
+    "ChatProgressTarget",
+    "DraftStore",
+    "FsmDraftStore",
+    "ParkedDraft",
+    "ResumeAssessment",
+    "ResumeDecision",
+    "ResumePlan",
+    "WebDraftStore",
+    "draft_store_for",
+    "fsm_draft_store",
+    "plan_resume",
+    "progress_target_for",
+    "resume_render",
+    "sale_channel_of",
+]
 
 _LOG = get_logger(__name__)
 
@@ -181,8 +221,8 @@ class ResumeDecision:
         The intent carries no ``resume_order_id``: bought from ``/balance``, opened against a
         draft that could not render, or opened before revision 0026.
     ``no_storage``
-        The worker has no FSM storage handle, or reading it failed. Degrades the way
-        ``jobs._release_session`` degrades.
+        The worker has no draft store for this buyer (for the bot: no FSM storage handle), or
+        reading it failed. Degrades the way ``jobs._release_session`` degrades.
     ``no_draft``
         No draft is parked, or it is unreadable, incomplete, or has no approved lyric.
     ``draft_moved``
@@ -198,7 +238,8 @@ class ResumeDecision:
     ``already_claimed``
         Another run of this job took the claim. The ordinary answer to a redelivery.
     ``no_progress_message``
-        Telegram refused the progress frame, so nothing was enqueued.
+        The first progress frame could not be created (for the bot: Telegram refused it), so
+        nothing was enqueued.
     ``no_queue``
         The worker has no queue handle.
     ``enqueue_failed``
@@ -223,8 +264,7 @@ class ResumePlan:
     order: Order
     name: str | None
     language: Language
-    storage: BaseStorage
-    key: StorageKey
+    drafts: DraftStore
 
 
 @dataclass(frozen=True, slots=True)
@@ -246,10 +286,204 @@ class ResumeAssessment:
     #: A complete, lyric-approved draft is parked at ``Wizard.confirm`` with no render in
     #: flight — i.e. one press of 🎬 would start a song. True on the resume path too.
     has_live_draft: bool
+    #: The order THIS payment was for (``resume_order_id``) has already been started: the
+    #: draft is parked on it (``already_queued``) or its ``orders`` row exists
+    #: (``order_exists``) — typically because an earlier attempt of this settlement queued it.
+    #: Only the web and Mini App order reads it, to keep saying "starting your song" on a
+    #: retry (WEB_AND_MINI_APP_BUILD_PLAN §4.2 item 3); the bot's sentence ignores it.
+    is_paid_order_started: bool = False
+
+
+# ---------------------------------------------------------------------------
+# The bot's draft store and progress target
+# ---------------------------------------------------------------------------
+class FsmDraftStore:
+    """The bot's :class:`~bayram.app.drafts.store.DraftStore`: the chat's aiogram FSM entry.
+
+    Bound to one customer. In a private chat — the only kind this bot has — the customer's user
+    id IS the chat id, which is why ``payment_intents`` stores one number and not two.
+
+    The reads and the park are byte-for-byte what this module did before the port existed;
+    see the module docstring for the compare-and-write discipline and its one known weakness.
+    """
+
+    __slots__ = ("_bot", "_chat_id", "_key", "_storage")
+
+    def __init__(self, storage: BaseStorage, *, bot: Bot, telegram_user_id: int) -> None:
+        self._storage = storage
+        self._bot = bot
+        self._chat_id = telegram_user_id
+        self._key = StorageKey(bot_id=bot.id, chat_id=telegram_user_id, user_id=telegram_user_id)
+
+    @property
+    def channel(self) -> SaleChannel:
+        return SaleChannel.BOT
+
+    async def read(self) -> ParkedDraft:
+        """One read of the FSM data and state. Raises on a storage fault."""
+        data = await self._storage.get_data(self._key)
+        parked_state = await self._storage.get_state(self._key)
+        loaded = load_draft(data)
+        parked_on = data.get(ORDER_ID_KEY)
+        return ParkedDraft(
+            draft=None if isinstance(loaded, Err) else loaded.value,
+            is_render_in_flight=parked_on is not None,
+            is_awaiting_render=parked_state == Wizard.confirm.state,
+            in_flight_order_id=parked_on if isinstance(parked_on, str) else None,
+        )
+
+    async def park(self, *, order_id: str, progress_message_id: int) -> None:
+        """Leave the session waiting on the render, exactly as ``handlers.confirm`` leaves it.
+
+        **One ``update_data`` and not two writes**, because FSM storage gives no transaction
+        across writes and a half-written park is a session the customer can neither use nor
+        leave. ``update_data`` MERGES, so a second wizard run's draft is not wiped — the defect
+        class ``jobs._release_session`` documents from the other direction.
+
+        Compare-and-write once more before writing: without the dispatcher's per-chat lock
+        this is the only defence there is, and the race it accepts — the bot writing between
+        this read and this write — is named as a known weakness in the module docstring rather
+        than papered over. Never raises: the render is already queued by the time this runs,
+        and failing to park is a session the customer can leave with ``/start``, while raising
+        would re-enter the retry ladder and re-send the announcement.
+        """
+        try:
+            data = await self._storage.get_data(self._key)
+            parked_on = data.get(ORDER_ID_KEY)
+            if parked_on not in (None, order_id):
+                _LOG.info(
+                    "the session moved onto another order while the render was queued; not parking",
+                    extra={"order_id": order_id},
+                )
+                return
+            if await self._storage.get_state(self._key) != Wizard.confirm.state:
+                _LOG.info(
+                    "the session left the confirm screen while the render was queued; not parking",
+                    extra={"order_id": order_id},
+                )
+                return
+            await self._storage.set_state(self._key, Wizard.submitting)
+            await self._storage.update_data(
+                self._key,
+                {
+                    ORDER_ID_KEY: order_id,
+                    PROGRESS_MESSAGE_ID_KEY: progress_message_id,
+                    SCREEN_MESSAGE_ID_KEY: None,
+                },
+            )
+            # The session was on Confirm, so the screen it tracked is the payment-link screen
+            # the customer paid from — superseded now by the progress frame, and still carrying
+            # live pay buttons. Retired after the write, best effort (``bot.cleanup``).
+            for screen_id in ids_of(data.get(SCREEN_MESSAGE_ID_KEY)):
+                if screen_id != progress_message_id:
+                    await retire_message_id(self._bot, self._chat_id, screen_id)
+        except Exception as exc:
+            _LOG.warning(
+                "a resumed render was queued but its session could not be parked",
+                extra={"order_id": order_id, "failure": repr(exc)},
+            )
+
+
+class ChatProgressTarget:
+    """The bot's :class:`~bayram.app.ordering.service.ProgressTarget` for a resumed render.
+
+    Posts a fresh "queued" frame into the customer's chat — there is no Confirm message to
+    edit, because the customer is not looking at one. ``None`` when Telegram refuses it; the
+    render is then not enqueued, because its progress would report into nothing. Only a
+    ``TelegramAPIError`` is absorbed, as before.
+    """
+
+    __slots__ = ("_bot", "_chat_id", "_public_ref")
+
+    def __init__(self, bot: Bot, *, chat_id: int, public_ref: str) -> None:
+        self._bot = bot
+        self._chat_id = chat_id
+        self._public_ref = public_ref
+
+    async def start(
+        self, *, language: Language, recipient_name: str | None
+    ) -> ProgressAddress | None:
+        try:
+            sent = await self._bot.send_message(
+                chat_id=self._chat_id, text=queued_text(language, name=recipient_name)
+            )
+        except TelegramAPIError as exc:
+            # The claim STAYS taken. Releasing it would reopen the double-render window for
+            # the sake of a customer who can already start the song with one tap.
+            _LOG.error(
+                "a paid render could not be started: the progress message did not send",
+                extra={"public_ref": self._public_ref, "failure": repr(exc)},
+            )
+            return None
+        # ``chat_id`` is the id we SENT to, not ``sent.chat.id`` which is the id Telegram
+        # echoed back. In a private chat they are the same number; taking our own removes a
+        # round trip's worth of trust from the one argument the render job uses to find the
+        # customer again.
+        return ProgressAddress(chat_id=self._chat_id, message_id=sent.message_id)
+
+
+def sale_channel_of(intent: PaymentIntent) -> SaleChannel:
+    """The surface ``intent`` was bought on. :attr:`SaleChannel.BOT` for every intent today.
+
+    ``payment_intents`` does not record a channel yet; the column lands with the web's data
+    model (WEB_AND_MINI_APP_BUILD_PLAN §4.4). Until then every intent was opened by the bot,
+    and this is the one function that changes when that is no longer true.
+    """
+    del intent
+    return SaleChannel.BOT
+
+
+def fsm_draft_store(ctx: Mapping[str, Any], bot: Bot, intent: PaymentIntent) -> DraftStore | None:
+    """The bot's draft store for ``intent``'s buyer, or ``None`` when the worker has no FSM."""
+    telegram_user_id = intent.telegram_user_id
+    if telegram_user_id is None:
+        # Unreachable in practice — ``_announceable_buyer`` returns above this — but the type
+        # says it can be ``None`` after erasure, and a resume for nobody is not a thing.
+        return None
+    storage = ctx.get(STORAGE_CTX_KEY)
+    if not isinstance(storage, BaseStorage):
+        _LOG.warning(
+            "no FSM storage in the worker context; a paid render cannot be resumed",
+            extra={"public_ref": intent.public_ref},
+        )
+        return None
+    return FsmDraftStore(storage, bot=bot, telegram_user_id=telegram_user_id)
+
+
+def draft_store_for(
+    ctx: Mapping[str, Any], bot: Bot, intent: PaymentIntent, *, channel: SaleChannel
+) -> DraftStore | None:
+    """The draft store for ``intent`` on ``channel``. ``None`` means no render can be planned.
+
+    The web and Mini App store lands in M1 with ``web_drafts``; until then a non-bot channel
+    has none, and its settlement is announced without a render (``no_storage``).
+    """
+    if channel is SaleChannel.BOT:
+        return fsm_draft_store(ctx, bot, intent)
+    _LOG.warning(
+        "no draft store for this sale channel yet; a paid render cannot be resumed",
+        extra={"public_ref": intent.public_ref, "channel": channel.value},
+    )
+    return None
+
+
+def progress_target_for(
+    bot: Bot, intent: PaymentIntent, *, channel: SaleChannel
+) -> ProgressTarget | None:
+    """Where a resumed render's first progress frame goes. ``None``: no render can start.
+
+    The bot's is a fresh message in the customer's chat. The web's (a library entry and its
+    progress stream) lands with the render-job split (WEB_AND_MINI_APP_BUILD_PLAN §4.3).
+    """
+    if channel is SaleChannel.BOT and intent.telegram_user_id is not None:
+        return ChatProgressTarget(
+            bot, chat_id=intent.telegram_user_id, public_ref=intent.public_ref
+        )
+    return None
 
 
 async def plan_resume(
-    ctx: Mapping[str, Any], container: AppContainer, *, bot: Bot, intent: PaymentIntent
+    container: AppContainer, *, intent: PaymentIntent, drafts: DraftStore | None
 ) -> ResumeAssessment:
     """Decide whether this settlement may start a render. **Writes nothing, anywhere.**
 
@@ -257,6 +491,9 @@ async def plan_resume(
     composed, so that the announcement can say "I'm starting your song now" only when that is
     true, and so that a decline can put a live 🎬 under the receipt instead of a button that
     throws the draft away. A read that wrote would have to be undone when the send then failed.
+
+    ``drafts`` is the buyer's :class:`~bayram.app.drafts.store.DraftStore` —
+    :class:`FsmDraftStore` for the bot — or ``None`` when the worker has none for them.
 
     **The session is read even when no render can possibly start** — no marker, or the flag
     off — because ``has_live_draft`` is needed either way, and one extra Redis GET on a path
@@ -271,19 +508,10 @@ async def plan_resume(
         # says it can be ``None`` after erasure, and a resume for nobody is not a thing.
         return ResumeAssessment(None, "no_marker", has_live_draft=False)
 
-    storage = ctx.get(STORAGE_CTX_KEY)
-    if not isinstance(storage, BaseStorage):
-        _LOG.warning(
-            "no FSM storage in the worker context; a paid render cannot be resumed",
-            extra={"public_ref": intent.public_ref},
-        )
+    if drafts is None:
         return ResumeAssessment(None, "no_storage", has_live_draft=False)
-    # In a private chat — the only kind this bot has — the customer's user id IS the chat id,
-    # which is why ``payment_intents`` stores one number and not two.
-    key = StorageKey(bot_id=bot.id, chat_id=telegram_user_id, user_id=telegram_user_id)
     try:
-        data = await storage.get_data(key)
-        parked_state = await storage.get_state(key)
+        parked = await drafts.read()
     except Exception as exc:
         # Deliberately broad, and deliberately NOT re-raised. Raising here would put the job
         # back on ARQ's retry ladder, and every attempt on that ladder RE-SENDS the payment
@@ -298,23 +526,28 @@ async def plan_resume(
     # 1. A render is already in flight for this session — the customer pressed 🎬 themselves
     #    while the payment was settling, or an earlier attempt of this job resumed it. Touch
     #    nothing at all: the park belongs to that order.
-    if data.get(ORDER_ID_KEY) is not None:
-        return ResumeAssessment(None, "already_queued", has_live_draft=False)
+    if parked.is_render_in_flight:
+        return ResumeAssessment(
+            None,
+            "already_queued",
+            has_live_draft=False,
+            is_paid_order_started=intent.resume_order_id is not None
+            and parked.in_flight_order_id == str(intent.resume_order_id),
+        )
     # 2. **A POSITIVE check, and not merely the negative one above.** A customer sitting on
     #    the lyrics screen with an as-yet-unedited draft fingerprints EQUAL to what was paid
     #    for, so the comparison below would wave them through and this job would yank them
     #    into ``Wizard.submitting`` in the middle of an edit. This is the line between
     #    resuming the screen they LEFT and hijacking the screen they are ON.
-    if parked_state != Wizard.confirm.state:
+    if not parked.is_awaiting_render:
         return ResumeAssessment(None, "not_on_confirm", has_live_draft=False)
     # 3. The draft itself, re-checked even though ``checkout._resumable_order_id`` checked
     #    both halves at link time: that was a different read of a draft that has had hours to
     #    change. The lyric half is the one that matters — the pipeline writes its own words
     #    when the draft carries none, and delivers them.
-    loaded = load_draft(data)
-    if isinstance(loaded, Err):
+    draft = parked.draft
+    if draft is None:
         return ResumeAssessment(None, "no_draft", has_live_draft=False)
-    draft = loaded.value
     brief = draft.to_brief()
     if isinstance(brief, Err) or draft.lyrics is None:
         return ResumeAssessment(None, "no_draft", has_live_draft=False)
@@ -341,7 +574,9 @@ async def plan_resume(
     #    "this render already exists" never reaches an operator dressed as a storage fault.
     existing = await container.repository.get_order(intent.resume_order_id)
     if not is_err(existing):
-        return ResumeAssessment(None, "order_exists", has_live_draft=True)
+        return ResumeAssessment(
+            None, "order_exists", has_live_draft=True, is_paid_order_started=True
+        )
 
     now = utc_now()
     recipient = brief.value.recipient
@@ -361,8 +596,7 @@ async def plan_resume(
             # one the payment PAGE was rendered in; the wizard's is the one the progress
             # frames and the kit itself will speak.
             language=draft.ui_language,
-            storage=storage,
-            key=key,
+            drafts=drafts,
         ),
         "planned",
         has_live_draft=True,
@@ -371,30 +605,32 @@ async def plan_resume(
 
 async def resume_render(
     ctx: Mapping[str, Any],
-    bot: Bot,
     ledger: PaymeLedger,
     container: AppContainer,
     *,
     intent: PaymentIntent,
     plan: ResumePlan,
+    progress: ProgressTarget | None,
 ) -> ResumeDecision:
-    """Re-verify, claim, post the progress frame, submit, park. Never raises.
+    """Re-verify, claim, open the progress frame, submit, park. Never raises.
 
     The ordering is the design and every step is load-bearing; see the module docstring for
-    the claim-before-act argument and for what this deliberately does NOT do.
+    the claim-before-act argument and for what this deliberately does NOT do. ``progress`` is
+    where the first frame goes (:class:`ChatProgressTarget` for the bot); ``None`` declines
+    with ``no_progress_message`` before the claim is taken.
     """
     with correlation_scope(plan.order.correlation_id):
-        return await _resume(ctx, bot, ledger, container, intent=intent, plan=plan)
+        return await _resume(ctx, ledger, container, intent=intent, plan=plan, progress=progress)
 
 
 async def _resume(
     ctx: Mapping[str, Any],
-    bot: Bot,
     ledger: PaymeLedger,
     container: AppContainer,
     *,
     intent: PaymentIntent,
     plan: ResumePlan,
+    progress: ProgressTarget | None,
 ) -> ResumeDecision:
     order_id = str(plan.order.id)
 
@@ -421,6 +657,14 @@ async def _resume(
             extra={"public_ref": intent.public_ref, "order_id": order_id},
         )
         return ResumeDecision(False, "no_queue")
+    if progress is None:
+        # A surface whose progress target has not landed yet (WEB_AND_MINI_APP_BUILD_PLAN
+        # §4.3). Declined before the claim, for the reason the queue check is.
+        _LOG.error(
+            "a paid render is ready to start and there is nowhere to show its progress",
+            extra={"public_ref": intent.public_ref, "order_id": order_id},
+        )
+        return ResumeDecision(False, "no_progress_message")
 
     # 3. CLAIM, before any side effect that can reach the customer or a vendor. See the
     #    module docstring.
@@ -435,31 +679,19 @@ async def _resume(
         # The ordinary answer to a redelivered job, and not an error.
         return ResumeDecision(False, "already_claimed")
 
-    # 4. The progress frame, BEFORE the submit — the same ordering ``OrderingService.confirm`` uses,
-    #    so the worker's events land in a message that already exists. A job queued with a
-    #    message id we never got would report progress into nothing.
-    try:
-        sent = await bot.send_message(
-            chat_id=plan.order.telegram_user_id, text=queued_text(plan.language, name=plan.name)
-        )
-    except TelegramAPIError as exc:
-        # The claim STAYS taken. Releasing it would reopen the double-render window for the
-        # sake of a customer who can already start the song with one tap.
-        _LOG.error(
-            "a paid render could not be started: the progress message did not send",
-            extra={"public_ref": intent.public_ref, "failure": repr(exc)},
-        )
+    # 4. The progress frame, BEFORE the submit — the same ordering ``OrderingService.confirm``
+    #    uses, so the worker's events land in a message that already exists. A job queued with
+    #    a message id we never got would report progress into nothing.
+    address = await progress.start(language=plan.language, recipient_name=plan.name)
+    if address is None:
         return ResumeDecision(False, "no_progress_message")
 
     # 5. Persist, then enqueue — through the one class that owns that sequence, rather than
     #    restating it here. See ``runtime.submitter``'s docstring on why the order matters.
-    # ``chat_id`` is the id we SENT to, not ``sent.chat.id`` which is the id Telegram echoed
-    # back. In a private chat they are the same number; taking our own removes a round trip's
-    # worth of trust from the one argument the render job uses to find the customer again.
     submitted = await ArqOrderSubmitter(redis, container.repository).submit(
         plan.order.with_state(OrderState.AUTHORIZED, now=utc_now()),
-        chat_id=plan.order.telegram_user_id,
-        progress_message_id=sent.message_id,
+        chat_id=address.chat_id,
+        progress_message_id=address.message_id,
     )
     if is_err(submitted):
         _LOG.error(
@@ -468,8 +700,8 @@ async def _resume(
         )
         return ResumeDecision(False, "enqueue_failed")
 
-    # 6. Park the session, AFTER the submit and in ONE write.
-    await _park(plan, bot=bot, order_id=order_id, progress_message_id=sent.message_id)
+    # 6. Park the draft, AFTER the submit and in ONE write. Never raises.
+    await plan.drafts.park(order_id=order_id, progress_message_id=address.message_id)
     return ResumeDecision(True, "queued", order_id)
 
 
@@ -481,73 +713,19 @@ async def _still_the_same_draft(plan: ResumePlan, *, telegram_user_id: int) -> t
     to tell which of the two passes noticed.
     """
     try:
-        data = await plan.storage.get_data(plan.key)
-        parked_state = await plan.storage.get_state(plan.key)
+        parked = await plan.drafts.read()
     except Exception as exc:
         _LOG.warning(
             "the wizard session could not be re-read; no render was started",
             extra={"order_id": str(plan.order.id), "failure": repr(exc)},
         )
         return False, "no_storage"
-    if data.get(ORDER_ID_KEY) is not None:
+    if parked.is_render_in_flight:
         return False, "already_queued"
-    if parked_state != Wizard.confirm.state:
+    if not parked.is_awaiting_render:
         return False, "not_on_confirm"
-    loaded = load_draft(data)
-    if isinstance(loaded, Err):
+    if parked.draft is None:
         return False, "no_draft"
-    if order_id_for(telegram_user_id, loaded.value) != plan.order.id:
+    if order_id_for(telegram_user_id, parked.draft) != plan.order.id:
         return False, "draft_moved"
     return True, "planned"
-
-
-async def _park(plan: ResumePlan, *, bot: Bot, order_id: str, progress_message_id: int) -> None:
-    """Leave the session waiting on the render, exactly as ``handlers.confirm`` leaves it.
-
-    **One ``update_data`` and not two writes**, because FSM storage gives no transaction
-    across writes and a half-written park is a session the customer can neither use nor
-    leave. ``update_data`` MERGES, so a second wizard run's draft is not wiped — the defect
-    class ``jobs._release_session`` documents from the other direction.
-
-    Compare-and-write once more before writing: without the dispatcher's per-chat lock this
-    is the only defence there is, and the race it accepts — the bot writing between this read
-    and this write — is named as a known weakness in the module docstring rather than papered
-    over. Never raises: the render is already queued by the time this runs, and failing to
-    park is a session the customer can leave with ``/start``, while raising would re-enter the
-    retry ladder and re-send the announcement.
-    """
-    try:
-        data = await plan.storage.get_data(plan.key)
-        parked_on = data.get(ORDER_ID_KEY)
-        if parked_on not in (None, order_id):
-            _LOG.info(
-                "the session moved onto another order while the render was queued; not parking",
-                extra={"order_id": order_id},
-            )
-            return
-        if await plan.storage.get_state(plan.key) != Wizard.confirm.state:
-            _LOG.info(
-                "the session left the confirm screen while the render was queued; not parking",
-                extra={"order_id": order_id},
-            )
-            return
-        await plan.storage.set_state(plan.key, Wizard.submitting)
-        await plan.storage.update_data(
-            plan.key,
-            {
-                ORDER_ID_KEY: order_id,
-                PROGRESS_MESSAGE_ID_KEY: progress_message_id,
-                SCREEN_MESSAGE_ID_KEY: None,
-            },
-        )
-        # The session was on Confirm, so the screen it tracked is the payment-link screen the
-        # customer paid from — superseded now by the progress frame above, and still carrying
-        # live pay buttons. Retired after the write, best effort (``bot.cleanup``).
-        for screen_id in ids_of(data.get(SCREEN_MESSAGE_ID_KEY)):
-            if screen_id != progress_message_id:
-                await retire_message_id(bot, plan.order.telegram_user_id, screen_id)
-    except Exception as exc:
-        _LOG.warning(
-            "a resumed render was queued but its session could not be parked",
-            extra={"order_id": order_id, "failure": repr(exc)},
-        )
