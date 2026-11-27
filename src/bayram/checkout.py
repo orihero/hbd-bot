@@ -52,7 +52,7 @@ cycle that putting these types in ``bayram.contracts`` reproduced for the entitl
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
@@ -163,6 +163,14 @@ class PurchaseRequest:
     #: Which payment provider the customer preferred (e.g. "rhmt" or "payme").
     #: When unset, the checkout provider's default / primary rail is charged.
     preferred_provider: str | None = None
+    #: Where the payer lands after a REDIRECT rail's payment page, as a function of the
+    #: intent's ``public_ref`` — which only exists once the provider has opened the intent.
+    #: ``None`` (the bot, and every caller that predates it) means the provider's
+    #: process-wide return URL, unchanged. Built server-side by
+    #: ``bayram.app.checkout.return_urls.return_url_resolver`` over a fixed allow-list, never
+    #: from a client-supplied string (WEB_AND_MINI_APP_BUILD_PLAN §4.2). A resolver that
+    #: answers ``None`` also means the process value. Inline rails ignore it.
+    return_url: Callable[[str], str | None] | None = None
 
 
 class Purchase(BaseModel):

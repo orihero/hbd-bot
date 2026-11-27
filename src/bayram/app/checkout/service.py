@@ -34,6 +34,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from bayram.app.catalog.pricing import Pricing, effective_price
+from bayram.app.checkout.return_urls import SaleChannel, return_url_resolver
 from bayram.app.drafts.model import WizardDraft
 from bayram.app.identity import Account
 from bayram.app.ordering.ids import resumable_order_id
@@ -174,7 +175,7 @@ class CheckoutService:
         draft: WizardDraft | None,
         rail: str | None,
         idem_key: str,
-        return_url: str | None = None,
+        channel: SaleChannel = SaleChannel.BOT,
     ) -> CheckoutOutcome:
         """Charge ``product`` for ``account`` under ``idem_key`` on ``rail`` (``None`` = default).
 
@@ -184,13 +185,12 @@ class CheckoutService:
         ``/balance``, or one not attached to a draft — records no marker, and that omission is
         the decision (see the bot's ``_buy_from_balance``).
 
-        ``return_url`` is reserved for WEB_AND_MINI_APP_BUILD_PLAN §4.2 item 1 (a per-purchase
-        redirect target, derived server-side). ``PurchaseRequest`` has no field for it on
-        this branch yet, so a non-``None`` value is REFUSED with ``ValueError`` rather than
-        silently dropped — a web buyer sent back to the bot's return page would be lost.
+        ``channel`` decides where a redirect rail sends the payer afterwards
+        (WEB_AND_MINI_APP_BUILD_PLAN §4.2 item 1). The URL is derived server-side from the
+        channel and the intent's own ``public_ref`` (:mod:`bayram.app.checkout.return_urls`);
+        this method takes no URL, so no client string can ever become one. The bot's default
+        puts nothing on the request, which keeps its return URL exactly as it was.
         """
-        if return_url is not None:
-            raise ValueError("return_url needs PurchaseRequest.return_url (BUILD_PLAN §4.2)")
         refusal = self.unavailable(rail)
         if refusal is not None:
             return refusal
@@ -211,6 +211,7 @@ class CheckoutService:
                 # Meaningful only to a REDIRECT rail: which render this money buys, so the
                 # settlement in another process can start it. An inline rail ignores it.
                 resume_order_id=resume,
+                return_url=return_url_resolver(channel),
             )
         )
         if isinstance(charged, Err):

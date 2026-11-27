@@ -61,18 +61,25 @@ from __future__ import annotations
 import secrets
 from collections.abc import Callable
 from datetime import datetime, timedelta
+from functools import partial
 from typing import Final
 from uuid import UUID, uuid4
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from bayram.checkout import PaymentIntent, Product, Purchase
+from bayram.checkout import PaymentIntent, Product
 from bayram.checkout import PaymentIntentState as CheckoutIntentState
 from bayram.contracts import Result
 from bayram.db.base import utc_now
 from bayram.db.enums import IntentProduct, PaymentIntentState, PaymeState
-from bayram.db.fulfilment import write_plan_sale, write_single_sale
 from bayram.db.guard import not_found, run_guarded
+from bayram.db.intent_settlement import (
+    PaymentSettled,
+    SaleOutcome,
+    emit_payment_settled,
+    settle_intent,
+    write_intent_sale,
+)
 from bayram.db.models.payme_transaction import PaymeTransactionRow
 from bayram.db.models.payment_intent import SETTLE_NOTE_LENGTH, PaymentIntentRow
 from bayram.db.payme_sql import (
@@ -641,9 +648,19 @@ class SqlPaymeLedger:
                         "state": row.state.value,
                     },
                 )
+            performed: PaymeTransactionView | None = None
+            event: PaymentSettled | None = None
             if not is_expired(payme_time=row.payme_time, now=now, timeout_ms=self._timeout_ms):
-                return await self._settle(session, row, now=now)
-            await self._time_out(session, row, now=now)
+                performed, event = await self._settle(session, row, now=now)
+            else:
+                await self._time_out(session, row, now=now)
+        if performed is not None:
+            # Committed by the block we have just left; only now may ``payment.settled`` be
+            # emitted (WEB_AND_MINI_APP_BUILD_PLAN §4.2). Log-only here: the RPC service
+            # enqueues the announcement on every successful perform, replays included.
+            if event is not None:
+                await emit_payment_settled(event, notifier=None, source="perform")
+            return performed
         # See ``_create``: the cancellation above is committed by the block we have just left,
         # and only then is the refusal raised. Cancel first, error second, in that order.
         raise PaymeStateRefusal(
@@ -851,31 +868,43 @@ class SqlPaymeLedger:
                     "refusing to force-settle an intent whose buyer has been erased",
                     context={"public_ref": public_ref, "state": row.state.value},
                 )
-            claimed = await claim_intent_for_operator(
+            state_before = row.state.value
+            outcome = await settle_intent(
                 session,
                 intent_id=row.id,
+                claim=partial(
+                    claim_intent_for_operator,
+                    session,
+                    intent_id=row.id,
+                    now=now,
+                    note=f"{OPERATOR_SETTLE_PREFIX}{note}"[:SETTLE_NOTE_LENGTH],
+                ),
+                reference=public_ref,
+                provider=None,
+                rail=row.provider,
                 now=now,
-                note=f"{OPERATOR_SETTLE_PREFIX}{note}"[:SETTLE_NOTE_LENGTH],
             )
-            if not claimed:
+            if not outcome.claimed:
                 raise PaymentError(
                     "refusing to force-settle an intent that is not open",
-                    context={"public_ref": public_ref, "state": row.state.value},
+                    context={"public_ref": public_ref, "state": state_before},
                 )
-            await self._write_sale(
-                session,
-                intent=row,
-                telegram_user_id=row.telegram_user_id,
-                reference=public_ref,
-                now=now,
-            )
+            if outcome.sale is SaleOutcome.BUYER_ERASED:
+                _log.error(
+                    "a force-settled intent's buyer was erased while it was settled; "
+                    "no credit granted",
+                    extra={"public_ref": public_ref},
+                )
             settled = await intent_by_ref(session, public_ref)
             if settled is None:
                 raise StorageError(
                     "the intent disappeared between being settled and being read back",
                     context={"public_ref": public_ref},
                 )
-            return _intent_view(settled)
+            view = _intent_view(settled)
+        if outcome.event is not None:
+            await emit_payment_settled(outcome.event, notifier=None, source="operator")
+        return view
 
     async def _settlement_counts(self, *, frm: datetime, to: datetime) -> SettlementCounts:
         async with self._sessions.begin() as session:
@@ -889,8 +918,12 @@ class SqlPaymeLedger:
     # -- the pieces the methods above are assembled from --------------------
     async def _settle(
         self, session: AsyncSession, row: PaymeTransactionRow, *, now: datetime
-    ) -> PaymeTransactionView:
+    ) -> tuple[PaymeTransactionView, PaymentSettled | None]:
         """Steps 5 to 9 of :meth:`_perform`, in the caller's transaction. Commits nothing.
+
+        Steps 7 and 8 are the shared :func:`bayram.db.intent_settlement.settle_intent` over
+        this rail's holder-conditional claim (WEB_AND_MINI_APP_BUILD_PLAN §4.2). The event is
+        returned only when THIS call claimed the intent, for the caller to emit after commit.
 
         Separated from ``_perform`` so that method reads as its own ordered argument, and NOT
         made public: it takes a session it does not own, and a caller outside this class could
@@ -903,7 +936,7 @@ class SqlPaymeLedger:
             # about a charge it can see would turn a healthy retry into a support ticket.
             fresh = await transaction_by_payme_id(session, row.payme_transaction_id)
             if fresh is not None and fresh.state is PaymeState.PERFORMED:
-                return await self._view_of(session, fresh)
+                return await self._view_of(session, fresh), None
             raise PaymeStateRefusal(
                 "the transaction left the created state while it was being performed",
                 context={
@@ -930,17 +963,32 @@ class SqlPaymeLedger:
                     "public_ref": intent.public_ref,
                 },
             )
-        if not await claim_intent(
+        settled = await settle_intent(
             session,
             intent_id=intent.id,
-            transaction_id=row.id,
+            claim=partial(
+                claim_intent,
+                session,
+                intent_id=intent.id,
+                transaction_id=row.id,
+                now=now,
+                note=_RAIL_SETTLE_NOTE,
+            ),
+            reference=row.payme_transaction_id,
+            provider=None,
+            rail=PAYME_PROVIDER_NAME,
             now=now,
-            note=_RAIL_SETTLE_NOTE,
-        ):
+        )
+        if settled.claimed and settled.intent is not None:
+            intent, sale = settled.intent, settled.sale
+        else:
             intent = self._already_settled_by_this_transaction_or_refuse(
                 await intent_by_id(session, row.intent_id), row
             )
-        if intent.telegram_user_id is None:
+            sale = await write_intent_sale(
+                session, intent=intent, reference=row.payme_transaction_id, provider=None, now=now
+            )
+        if sale is SaleOutcome.BUYER_ERASED:
             # ``/forget`` ran between the payment being started and it being settled. The money
             # has moved — the rail is telling us so, not asking — and there is nobody left to
             # grant a credit to, so the intent is claimed and NO sale is written. Refusing
@@ -956,21 +1004,13 @@ class SqlPaymeLedger:
                     "amount_minor": intent.amount_minor,
                 },
             )
-        else:
-            await self._write_sale(
-                session,
-                intent=intent,
-                telegram_user_id=intent.telegram_user_id,
-                reference=row.payme_transaction_id,
-                now=now,
-            )
         fresh = await transaction_by_payme_id(session, row.payme_transaction_id)
         if fresh is None:
             raise StorageError(
                 "the transaction disappeared between being performed and being read back",
                 context={"payme_transaction_id": row.payme_transaction_id},
             )
-        return _transaction_view(fresh, intent_public_ref=intent.public_ref)
+        return _transaction_view(fresh, intent_public_ref=intent.public_ref), settled.event
 
     def _already_settled_by_this_transaction_or_refuse(
         self, intent: PaymentIntentRow | None, row: PaymeTransactionRow
@@ -1024,76 +1064,6 @@ class SqlPaymeLedger:
                 "intent_id": str(row.intent_id),
                 "intent_state": None if intent is None else intent.state.value,
             },
-        )
-
-    async def _write_sale(
-        self,
-        session: AsyncSession,
-        *,
-        intent: PaymentIntentRow,
-        telegram_user_id: int,
-        reference: str,
-        now: datetime,
-    ) -> None:
-        """Route the settled intent to the right receipt, through the SHARED write primitive.
-
-        The product on the INTENT decides, not a branch in a handler — which is precisely why
-        :func:`bayram.db.fulfilment.write_plan_sale` gained a product guard during the extraction
-        that made these functions callable from here. Both write primitives refuse first and
-        write second, inside this transaction, so a malformed intent unwinds the rail's state
-        flip along with everything else.
-
-        ``reference`` is the RAIL's own id on a genuine settlement and our ``public_ref`` on an
-        operator's forced one, because in the second case the rail has minted nothing we can
-        quote. Both are what an operator would search for in the cabinet, which is the only
-        thing that column is for.
-
-        The ``Purchase`` is built here rather than by the caller so that ``is_paid=True`` is
-        asserted in exactly one place on this path, next to the money that justifies it.
-        """
-        purchase = Purchase(
-            product=Product(intent.product.value),
-            # The INTENT's rail, not this module's: an operator's forced settlement goes through
-            # here for an intent of any provider, and a receipt stamped ``payme`` for money that
-            # moved on another rail is a mislabelled line in every reconciliation that follows.
-            # For a Payme intent the column holds ``PAYME_PROVIDER_NAME`` and nothing changes.
-            provider=intent.provider,
-            reference=reference,
-            amount_minor=intent.amount_minor,
-            currency=intent.currency,
-            is_paid=True,
-        )
-        if intent.product is IntentProduct.SINGLE:
-            await write_single_sale(
-                session,
-                telegram_user_id=telegram_user_id,
-                purchase=purchase,
-                idempotency_key=intent.idempotency_key,
-                now=now,
-            )
-            return
-        if intent.plan_songs is None or intent.plan_days is None:
-            # ``ck_payment_intents_plan_fields_present`` makes this unreachable through any
-            # write this package performs. It is checked anyway because the alternative is a
-            # ``None`` reaching ``plan_purchases.songs_included`` — NOT NULL — as an
-            # ``IntegrityError`` raised from inside the money transaction, whose message names
-            # a constraint rather than the intent that is malformed.
-            raise StorageError(
-                "a plan intent reached settlement without its plan snapshot",
-                context={
-                    "public_ref": intent.public_ref,
-                    "plan_songs": intent.plan_songs,
-                    "plan_days": intent.plan_days,
-                },
-            )
-        await write_plan_sale(
-            session,
-            telegram_user_id=telegram_user_id,
-            purchase=purchase,
-            songs=intent.plan_songs,
-            days=intent.plan_days,
-            idempotency_key=intent.idempotency_key,
-            now=now,
         )
 
     async def _open_transaction(

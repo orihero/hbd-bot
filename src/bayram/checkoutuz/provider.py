@@ -231,6 +231,21 @@ class CheckoutUzCheckoutProvider:
             "product": request.product.value,
             "idempotency_key": request.idempotency_key,
         }
+        if request.return_url is not None:
+            # This rail returns the payer to its process-wide page only; a web or Mini App
+            # purchase sent here would bring that buyer back to the bot and lose them
+            # (WEB_AND_MINI_APP_BUILD_PLAN §4.2 item 1). Refused, never silently dropped.
+            _LOG.error(
+                "a purchase needing a per-purchase return url reached a rail that cannot honour it",
+                extra={"event": "checkoutuz.return_url_unsupported", **log_context},
+            )
+            return err(
+                CheckoutError(
+                    "the checkout.uz rail cannot return a payer to a per-purchase url; "
+                    "no intent was opened",
+                    context=log_context,
+                )
+            )
         if not await self._switch_reads_true(self._enabled, which="rail_switch", default=True):
             _LOG.info(
                 "a checkout.uz purchase was refused because the rail is switched off",

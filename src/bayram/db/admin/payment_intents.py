@@ -378,7 +378,7 @@ async def settlement_snapshot(
     intent settled by hand whose rail transaction then arrives is counted in BOTH left-hand
     terms against ONE receipt: ``_already_settled_by_this_transaction_or_refuse`` answers that
     late ``PerformTransaction`` with state 2, which marks the transaction ``performed`` while
-    ``settle_note`` and ``settled_at`` keep the operator's values and ``_write_sale`` writes
+    ``settle_note`` and ``settled_at`` keep the operator's values and ``write_intent_sale`` writes
     nothing new (insert-or-ignore on the same key). So a correct recovery reads as
     ``receipts_short`` for that window, which is why the console names it as the SECOND
     legitimate cause beside the erased buyer rather than leading with suspicion.

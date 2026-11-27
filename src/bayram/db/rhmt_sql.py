@@ -8,7 +8,9 @@ pay button), select the open invoices worth asking about, stamp what an answer t
 close an invoice once its intent has left the polled window. The policy that sequences them
 lives in :mod:`bayram.rhmt.jobs`; the settlement itself is NOT here and never will be: it is
 :func:`bayram.rhmt.service.settle_rhmt_payment`, the one path the callback also takes, so a
-poll and a late callback can only ever claim the intent once.
+poll and a late callback can only ever claim the intent once. Only the rail's claim statement
+(:func:`claim_intent_for_rhmt`) lives here, beside Payme's and checkout.uz's in their own
+``*_sql`` modules, for the shared :func:`bayram.db.intent_settlement.settle_intent`.
 
 Every write is conditional on the invoice still being open (``closed_at IS NULL``), for
 ``payme_sql``'s reason: three processes share these rows, and a write that lost a race must
@@ -21,6 +23,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Final
+from uuid import UUID
 
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -33,6 +36,7 @@ from bayram.db.models.rhmt_invoice import RhmtInvoiceRow
 __all__ = [
     "RHMT_INTENT_PROVIDER",
     "PollableRhmtInvoice",
+    "claim_intent_for_rhmt",
     "close_rhmt_invoice",
     "pollable_rhmt_invoices",
     "record_rhmt_invoice",
@@ -214,5 +218,33 @@ async def close_rhmt_invoice(session: AsyncSession, *, rhmt_uuid: str, now: date
         sa.update(RhmtInvoiceRow)
         .where(RhmtInvoiceRow.rhmt_uuid == rhmt_uuid, RhmtInvoiceRow.closed_at.is_(None))
         .values(checked_at=now, closed_at=now, updated_at=now)
+    )
+    return rowcount_of(result) == 1
+
+
+async def claim_intent_for_rhmt(
+    session: AsyncSession, *, intent_id: UUID, now: datetime, note: str
+) -> bool:
+    """A Rahmat payment landed: claim the intent ``pending | awaiting -> paid``.
+
+    The rail's claim for :func:`bayram.db.intent_settlement.settle_intent`
+    (WEB_AND_MINI_APP_BUILD_PLAN §4.2), moved here verbatim from the inline statement in
+    :func:`bayram.rhmt.service.settle_rhmt_payment`. The rowcount is the lock: ``False`` means
+    another caller claimed it first, or the intent is no longer payable, and the caller reads
+    the state back to tell which. It names no holder and no provider — exactly the terms the
+    inline statement had. ``note`` arrives already shaped as ``rhmt:<uuid>``.
+    """
+    result = await session.execute(
+        sa.update(PaymentIntentRow)
+        .where(
+            PaymentIntentRow.id == intent_id,
+            PaymentIntentRow.state.in_((PaymentIntentState.PENDING, PaymentIntentState.AWAITING)),
+        )
+        .values(
+            state=PaymentIntentState.PAID,
+            settled_at=now,
+            settle_note=note,
+            updated_at=now,
+        )
     )
     return rowcount_of(result) == 1

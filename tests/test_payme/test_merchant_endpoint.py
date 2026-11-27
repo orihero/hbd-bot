@@ -524,7 +524,7 @@ async def test_a_failure_in_the_sale_write_leaves_no_receipt_and_no_flipped_tran
         "CreateTransaction",
         {"id": identifier, "time": now_ms(), "amount": _PRICE, "account": account(intent)},
     )
-    monkeypatch.setattr("bayram.db.payme.write_single_sale", _boom)
+    monkeypatch.setattr("bayram.db.intent_settlement.write_single_sale", _boom)
 
     # Act
     body = await call(client, "PerformTransaction", {"id": identifier})
@@ -553,7 +553,7 @@ async def test_a_recovered_perform_after_a_failure_still_settles_exactly_once(
         "CreateTransaction",
         {"id": identifier, "time": now_ms(), "amount": _PRICE, "account": account(intent)},
     )
-    monkeypatch.setattr("bayram.db.payme.write_single_sale", _boom)
+    monkeypatch.setattr("bayram.db.intent_settlement.write_single_sale", _boom)
     await call(client, "PerformTransaction", {"id": identifier})
     monkeypatch.undo()
 

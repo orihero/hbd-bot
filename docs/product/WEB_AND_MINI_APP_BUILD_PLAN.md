@@ -219,8 +219,20 @@ must stay green **unchanged**.
    **Derive it server-side** from `(channel, public_ref)` against an allow-list
    (`https://app.bayrambot.uz/o/<ref>` or `https://t.me/bayram_uzbot/app?startapp=o_<ref>`), not
    from the client. (S)
+   **Built on `feat/web-app` (2026-11-27):** `PurchaseRequest.return_url` carries a derivation
+   over the intent's `public_ref` (the ref exists only once the provider opens the intent), built
+   by `app/checkout/return_urls.py` (`SaleChannel`, `return_url_for`); `CheckoutService.start`
+   takes a `channel`, never a URL. Only the Rahmat provider honours it; Payme and checkout.uz
+   refuse a purchase that carries one (no intent opened) rather than send a web or Mini App
+   buyer back to the bot's return page.
 2. **One `settle_intent`** for all three rails (today: inline SQL in `rhmt/service.py:133-200`,
    `db/payme.py:1029`, `checkoutuz/settle.py`), emitting `payment.settled` after commit. (M)
+   **Built on `feat/web-app` (2026-11-27):** `db/intent_settlement.py` — the rail's own claim
+   statement is passed in (terms unchanged: Rahmat `pending|awaiting`, Payme holder-only,
+   operator `pending|awaiting`, checkout.uz incl. `expired`), then a `populate_existing` re-read
+   and one sale writer; `emit_payment_settled` logs `payment.settled` and enqueues the
+   notifier after commit. Payme's ledger emits log-only; its RPC service still enqueues on
+   every successful perform. Rail answers are unchanged.
 3. **Split D17 into settle → render → notify.**
    - **Settle.** Unchanged.
    - **Render.** Runs for any channel. For bot orders keep today's behaviour: no render when the chat

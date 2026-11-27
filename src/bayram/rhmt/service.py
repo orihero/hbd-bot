@@ -18,17 +18,22 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
+from functools import partial
 from typing import Any, Final
 
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from bayram.checkout import Product, Purchase
-from bayram.db.credit_sql import rowcount_of
 from bayram.db.enums import PaymentIntentState
-from bayram.db.fulfilment import write_plan_sale, write_single_sale
+from bayram.db.intent_settlement import (
+    PaymentSettled,
+    SaleOutcome,
+    emit_payment_settled,
+    settle_intent,
+)
 from bayram.db.models.payment_intent import PaymentIntentRow
 from bayram.db.payme_sql import intent_by_ref
+from bayram.db.rhmt_sql import claim_intent_for_rhmt
 from bayram.logging import get_logger
 from bayram.rhmt.ports import (
     DEFAULT_CALLBACK_SCHEME,
@@ -222,11 +227,17 @@ async def settle_rhmt_payment(
        unique index a double settlement would land on — the last line, should 1 and 2 ever be
        bypassed.
 
-    ``source`` (``"callback"``/``"poll"``) is for the log only; it changes nothing. The
-    notification is enqueued after the commit and only on ``SETTLED``: a replay that wrote
+    Steps 2 and 3 are the shared :func:`bayram.db.intent_settlement.settle_intent`
+    (``WEB_AND_MINI_APP_BUILD_PLAN §4.2``) over this rail's claim statement; every decision
+    and every answer to Multicard around them is this function's own and unchanged.
+
+    ``source`` (``"callback"``/``"poll"``) is for the log only; it changes nothing.
+    ``payment.settled`` is emitted and the notification enqueued after the commit and only on
+    ``SETTLED``: a replay that wrote
     nothing has nothing new to announce, and the Payme sweep re-enqueues any settled intent
     that was never announced, whatever its rail.
     """
+    event: PaymentSettled | None = None
     async with sessions.begin() as session:
         row = await intent_by_ref(session, invoice_id)
         if row is None:
@@ -276,23 +287,25 @@ async def settle_rhmt_payment(
                 )
                 return RhmtSettleOutcome(RhmtSettleStatus.AMOUNT_MISMATCH, invoice_id)
 
-            # Atomic settlement: update intent state
-            res = await session.execute(
-                sa.update(PaymentIntentRow)
-                .where(
-                    PaymentIntentRow.id == row.id,
-                    PaymentIntentRow.state.in_(
-                        (PaymentIntentState.PENDING, PaymentIntentState.AWAITING)
-                    ),
-                )
-                .values(
-                    state=PaymentIntentState.PAID,
-                    settled_at=now,
-                    settle_note=f"rhmt:{uuid}",
-                    updated_at=now,
-                )
+            # The shared settlement (WEB_AND_MINI_APP_BUILD_PLAN §4.2): Rahmat's claim
+            # ``pending|awaiting -> paid`` (its rowcount is the lock), then the receipt and the
+            # grant under the intent's own idempotency key.
+            settled = await settle_intent(
+                session,
+                intent_id=row.id,
+                claim=partial(
+                    claim_intent_for_rhmt,
+                    session,
+                    intent_id=row.id,
+                    now=now,
+                    note=f"rhmt:{uuid}",
+                ),
+                reference=uuid or invoice_id,
+                provider=RHMT_PROVIDER_NAME,
+                rail=RHMT_PROVIDER_NAME,
+                now=now,
             )
-            if rowcount_of(res) != 1:
+            if not settled.claimed:
                 state = await session.scalar(
                     sa.select(PaymentIntentRow.state).where(PaymentIntentRow.id == row.id)
                 )
@@ -316,36 +329,13 @@ async def settle_rhmt_payment(
                     },
                 )
                 return RhmtSettleOutcome(RhmtSettleStatus.NOT_PAYABLE, invoice_id)
-
-            # Write receipt & entitlement grant under the intent's idempotency key
-            purchase = Purchase(
-                product=Product(row.product.value),
-                provider=RHMT_PROVIDER_NAME,
-                reference=uuid or invoice_id,
-                amount_minor=amount_minor,
-                currency=row.currency,
-                is_paid=True,
-            )
-
-            if row.telegram_user_id is not None:
-                if row.product.value == Product.STARTER.value and row.plan_songs and row.plan_days:
-                    await write_plan_sale(
-                        session,
-                        telegram_user_id=row.telegram_user_id,
-                        purchase=purchase,
-                        songs=row.plan_songs,
-                        days=row.plan_days,
-                        idempotency_key=row.idempotency_key,
-                        now=now,
-                    )
-                else:
-                    await write_single_sale(
-                        session,
-                        telegram_user_id=row.telegram_user_id,
-                        purchase=purchase,
-                        idempotency_key=row.idempotency_key,
-                        now=now,
-                    )
+            event = settled.event
+            if settled.sale is SaleOutcome.BUYER_ERASED:
+                _LOG.warning(
+                    "a rhmt payment settled for a buyer who has since been forgotten; "
+                    "no credit granted",
+                    extra={"invoice_id": invoice_id, "uuid": uuid, "source": source},
+                )
 
             _LOG.info(
                 "rhmt payment settled successfully",
@@ -380,14 +370,9 @@ async def settle_rhmt_payment(
             # Draft / progress / billing
             return RhmtSettleOutcome(RhmtSettleStatus.IGNORED, invoice_id)
 
-    # After commit: enqueue notification and render resume
-    if notifier is not None:
-        try:
-            await notifier(invoice_id)
-        except Exception as exc:
-            _LOG.error(
-                "failed to enqueue rhmt notification job",
-                extra={"invoice_id": invoice_id, "error": str(exc), "source": source},
-            )
+    # After commit: ``payment.settled``, then the notification (and so the render resume).
+    # ``event.public_ref`` is this intent's ``public_ref``, which IS the ``invoice_id``.
+    if event is not None:
+        await emit_payment_settled(event, notifier=notifier, source=source)
 
     return RhmtSettleOutcome(RhmtSettleStatus.SETTLED, invoice_id)

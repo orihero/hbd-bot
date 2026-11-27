@@ -174,6 +174,22 @@ class RhmtCheckoutProvider:
 
         intent = intent_res.value
 
+        try:
+            return_url = self._return_url_for(request, intent.public_ref)
+        except ValueError as exc:
+            # Unreachable for a reference the database minted; refused rather than sent to
+            # the bot's return page, where a web buyer would be lost.
+            _LOG.error(
+                "a per-purchase return url could not be derived; no invoice was created",
+                extra={"event": "rhmt.return_url_refused", "public_ref": intent.public_ref},
+            )
+            return err(
+                CheckoutError(
+                    "the purchase's return url could not be derived",
+                    context={"public_ref": intent.public_ref, "detail": str(exc)},
+                )
+            )
+
         # The amount from the INTENT, never from the request — Payme and checkout.uz make the same
         # choice. ``open_intent`` is insert-or-ignore on the idempotency key, and a redirect rail
         # deliberately reuses the key for a second press on the same Confirm screen, so on a
@@ -189,7 +205,7 @@ class RhmtCheckoutProvider:
             amount_minor=intent.amount_minor,
             invoice_id=intent.public_ref,
             callback_url=self._callback_url,
-            return_url=self._return_url,
+            return_url=return_url,
             language=lang_code,
             ttl_s=_seconds_left(intent.valid_until),
         )
@@ -250,6 +266,18 @@ class RhmtCheckoutProvider:
                 checkout_url=invoice.checkout_url,
             )
         )
+
+    def _return_url_for(self, request: PurchaseRequest, public_ref: str) -> str:
+        """The request's own return URL when it carries one, else the process-wide value.
+
+        WEB_AND_MINI_APP_BUILD_PLAN §4.2 item 1. The request carries a server-side derivation
+        over the intent's ``public_ref`` (``bayram.app.checkout.return_urls``), never a client
+        string; a bot request carries none and gets exactly the URL it always did.
+        """
+        if request.return_url is None:
+            return self._return_url
+        derived = request.return_url(public_ref)
+        return derived if derived else self._return_url
 
     async def _is_rail_paused(self) -> bool:
         """Read the pause switch, failing open if the check fails."""

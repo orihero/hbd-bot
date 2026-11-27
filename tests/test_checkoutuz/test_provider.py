@@ -361,6 +361,24 @@ async def test_switched_off_refuses_before_opening_anything(
     assert vendor.created == []
 
 
+async def test_a_per_purchase_return_url_is_refused_before_opening_anything(
+    provider: CheckoutUzCheckoutProvider, opener: FakeOpener, vendor: FakeCheckoutUz
+) -> None:
+    """A web or Mini App purchase must not be silently sent back to the bot's return page.
+
+    WEB_AND_MINI_APP_BUILD_PLAN §4.2 item 1: only the Rahmat rail honours a per-purchase
+    return URL; this rail refuses one instead of dropping it.
+    """
+    request = replace(_request(), return_url=lambda ref: f"https://app.bayrambot.uz/o/{ref}")
+
+    result = await provider.charge(request)
+
+    assert isinstance(result, Err)
+    assert type(result.error) is CheckoutError
+    assert opener.calls == []
+    assert vendor.created == []
+
+
 async def test_paused_refuses_with_the_paused_error(
     provider: CheckoutUzCheckoutProvider, opener: FakeOpener, paused: Switch
 ) -> None:

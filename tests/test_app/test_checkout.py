@@ -27,6 +27,7 @@ from bayram.app.checkout import (
     NowhereToPay,
     PaymentStarted,
     PlanStarted,
+    SaleChannel,
     SingleFulfilled,
     balance_scope,
     idempotency_key,
@@ -385,14 +386,33 @@ async def test_a_named_rail_this_deployment_does_not_wire_charges_nothing() -> N
     assert log == []
 
 
-async def test_a_return_url_is_refused_until_the_request_can_carry_it() -> None:
+async def test_a_bot_purchase_carries_no_return_url_of_its_own() -> None:
     log: list[str] = []
+    rail = _Rail(log)
 
-    with pytest.raises(ValueError, match="return_url"):
-        await _service(log).start(
-            _ACCOUNT, Product.SINGLE, None, None, "k", return_url="https://app.example/o/x"
-        )
-    assert log == []
+    await _service(log, rail=rail).start(_ACCOUNT, Product.SINGLE, None, None, "k")
+
+    assert rail.requests[0].return_url is None
+
+
+@pytest.mark.parametrize(
+    ("channel", "expected"),
+    [
+        (SaleChannel.WEB, "https://app.bayrambot.uz/o/ab12"),
+        (SaleChannel.MINIAPP, "https://t.me/bayram_uzbot/app?startapp=o_ab12"),
+    ],
+)
+async def test_a_web_purchase_carries_a_derivation_from_the_intent_ref(
+    channel: SaleChannel, expected: str
+) -> None:
+    log: list[str] = []
+    rail = _Rail(log, paid=False, url="https://pay.example/x")
+
+    await _service(log, rail=rail).start(_ACCOUNT, Product.SINGLE, None, None, "k", channel=channel)
+
+    derive = rail.requests[0].return_url
+    assert derive is not None
+    assert derive("ab12") == expected
 
 
 class _SuspendingRail(_Rail):

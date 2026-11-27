@@ -40,11 +40,11 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
+from functools import partial
 from typing import Final
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from bayram.checkout import Product, Purchase
 from bayram.checkoutuz.client import CheckoutUzApi
 from bayram.checkoutuz.ports import (
     CHECKOUTUZ_PROVIDER_NAME,
@@ -58,10 +58,8 @@ from bayram.db.checkoutuz_sql import (
     payment_with_intent,
     stamp_polled,
 )
-from bayram.db.enums import CheckoutUzPaymentState, IntentProduct
-from bayram.db.fulfilment import write_plan_sale, write_single_sale
-from bayram.db.models.payment_intent import PaymentIntentRow
-from bayram.errors import StorageError
+from bayram.db.enums import CheckoutUzPaymentState
+from bayram.db.intent_settlement import SaleOutcome, emit_payment_settled, settle_intent
 from bayram.logging import get_logger
 
 __all__ = [
@@ -266,10 +264,25 @@ async def _settle(
                     "public_ref": public_ref,
                 },
             )
-        claimed = await claim_intent_for_checkoutuz(
-            session, intent_id=intent_id, now=now, note=settle_note(order_id)
+        # The shared settlement (WEB_AND_MINI_APP_BUILD_PLAN §4.2): this rail's claim, a re-read
+        # (``telegram_user_id`` may have been erased since step 1, and the claim is a Core
+        # UPDATE the step-1 objects know nothing about), then the sale under the intent's key.
+        settled = await settle_intent(
+            session,
+            intent_id=intent_id,
+            claim=partial(
+                claim_intent_for_checkoutuz,
+                session,
+                intent_id=intent_id,
+                now=now,
+                note=settle_note(order_id),
+            ),
+            reference=str(order_id),
+            provider=CHECKOUTUZ_PROVIDER_NAME,
+            rail=CHECKOUTUZ_PROVIDER_NAME,
+            now=now,
         )
-        if not claimed:
+        if not settled.claimed:
             await mark_payment(
                 session,
                 order_id,
@@ -287,16 +300,8 @@ async def _settle(
                 },
             )
             return SettleOutcome(SettleStatus.ORPHAN, order_id, public_ref)
-        # Re-read inside the transaction: ``telegram_user_id`` may have been erased since step 1,
-        # and the claim above is a Core UPDATE the step-1 objects know nothing about.
-        reread = await payment_with_intent(session, order_id)
-        if reread is None:  # pragma: no cover - the row was just updated in this transaction
-            raise StorageError(
-                "a checkout.uz order vanished inside its own settlement",
-                context={"order_id": order_id},
-            )
-        fresh = reread[1]
-        if fresh.telegram_user_id is None:
+        event = settled.event
+        if settled.sale is SaleOutcome.BUYER_ERASED:
             _LOG.warning(
                 "a checkout.uz payment settled for a buyer who has since been forgotten",
                 extra={
@@ -304,14 +309,6 @@ async def _settle(
                     "order_id": order_id,
                     "public_ref": public_ref,
                 },
-            )
-        else:
-            await _write_sale(
-                session,
-                intent=fresh,
-                telegram_user_id=fresh.telegram_user_id,
-                order_id=order_id,
-                now=now,
             )
 
     _LOG.info(
@@ -324,21 +321,9 @@ async def _settle(
         },
     )
 
-    # 5. Tell the buyer — after the commit, best-effort.
-    if notifier is not None:
-        try:
-            await notifier(public_ref)
-        except Exception as exc:
-            _LOG.error(
-                "a settled checkout.uz payment could not be queued for announcement; "
-                "the sweep will re-enqueue it",
-                extra={
-                    "event": "checkoutuz.notify_enqueue_failed",
-                    "order_id": order_id,
-                    "public_ref": public_ref,
-                    "failure": repr(exc),
-                },
-            )
+    # 5. ``payment.settled`` and tell the buyer — after the commit, best-effort.
+    if event is not None:
+        await emit_payment_settled(event, notifier=notifier, source="checkoutuz")
     return SettleOutcome(SettleStatus.SETTLED, order_id, public_ref)
 
 
@@ -356,52 +341,3 @@ async def _stamp_attempt(
             extra={"event": "checkoutuz.stamp_failed", "order_id": order_id},
             exc_info=exc,
         )
-
-
-async def _write_sale(
-    session: AsyncSession,
-    *,
-    intent: PaymentIntentRow,
-    telegram_user_id: int,
-    order_id: int,
-    now: datetime,
-) -> None:
-    """The receipt and the grant, through the shared primitives, under the intent's key.
-
-    The same routing ``bayram.db.payme.SqlPaymeLedger._write_sale`` performs: the product on the
-    INTENT decides. ``reference`` is checkout.uz's order id, which is what an operator searches
-    for in the checkout.uz dashboard.
-    """
-    purchase = Purchase(
-        product=Product(intent.product.value),
-        provider=CHECKOUTUZ_PROVIDER_NAME,
-        reference=str(order_id),
-        amount_minor=intent.amount_minor,
-        currency=intent.currency,
-        is_paid=True,
-    )
-    if intent.product is IntentProduct.SINGLE:
-        await write_single_sale(
-            session,
-            telegram_user_id=telegram_user_id,
-            purchase=purchase,
-            idempotency_key=intent.idempotency_key,
-            now=now,
-        )
-        return
-    if intent.plan_songs is None or intent.plan_days is None:
-        # Unreachable through any write this system performs (a CHECK constraint holds it), and
-        # raised rather than defaulted so the transaction unwinds the claim with it.
-        raise StorageError(
-            "a plan intent reached checkout.uz settlement without its plan snapshot",
-            context={"public_ref": intent.public_ref, "order_id": order_id},
-        )
-    await write_plan_sale(
-        session,
-        telegram_user_id=telegram_user_id,
-        purchase=purchase,
-        songs=intent.plan_songs,
-        days=intent.plan_days,
-        idempotency_key=intent.idempotency_key,
-        now=now,
-    )
