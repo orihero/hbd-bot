@@ -19,6 +19,8 @@ from typing import Final
 
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
+from bayram.app.catalog.pricing import Pricing
+from bayram.app.services import AppServices
 from bayram.audio.processor import FfmpegAudioPostProcessor
 from bayram.bot_chats import BotChatDirectory
 from bayram.checkout import (
@@ -246,6 +248,82 @@ class AppContainer:
     #: developer smoke-testing the language question wants the wired container this module
     #: builds, not a hand-assembled one.
     profiles: UserProfileStore | None = None
+
+    def services(
+        self, *, rail_enabled: Callable[[str], Awaitable[bool]] | None = None
+    ) -> AppServices:
+        """The application-layer ports of this container (WEB_AND_MINI_APP_BUILD_PLAN §4.5).
+
+        Derived on every call rather than stored, so a test that swaps a port on the
+        container with ``dataclasses.replace`` gets a bundle that agrees with it. Construction
+        is field assignment, and the price list and rail list are resolved from ``settings``
+        exactly as ``bayram.main`` resolved them for ``BotDeps`` before this bundle existed.
+
+        ``rail_enabled`` must be the SAME reader :func:`build_container` was handed: the
+        buttons a surface draws and the rails ``checkout`` sells on read one switch
+        (DECISIONS.md D28). It is an argument and not a container field because the container's
+        field list is pinned (``tests/test_runtime/test_purge_cron.py``) and the switch is a
+        reader over the caller's Redis pool, which the container does not own.
+        """
+        return AppServices(
+            settings=self.settings,
+            # The PLAIN no-op provider. The credit-gated decorator is built per job inside
+            # ``AppContainer._render_gate`` and deliberately never reaches here: the bot must not be
+            # able to write a debit, because its three early returns after the gate cannot
+            # compensate one. What the bot gets instead is the line below.
+            payment=self.payment,
+            # Read on every gate, spent by none of them. ``app.ordering.gates.entitlement_refusal``
+            # and ``handlers.balance`` call exactly one method — ``balance_for`` — so a customer
+            # learns what they have on the Confirm screen and from ``/balance`` rather than after
+            # the progress bar has been running, and nothing on this side spends anything. The only
+            # write the bot makes through this seam is ``/forget``, which removes rows and therefore
+            # cannot be turned into a free song.
+            credits=self.credits,
+            # The one meter the bot writes. A lyric write is an LLM call made on the customer's
+            # screen before any gate the worker enforces, and the per-draft cap is reset by
+            # ``/start`` — so without this the free tier had no per-person ceiling at all. It cannot
+            # spend a credit or refuse an order; it only bounds how many times a day one account may
+            # bill the writer.
+            lyric_budget=self.lyric_budget,
+            # The onboarding record. Written by the bot and by nothing else — the worker has no
+            # customer in front of it — and the one handle ``handle_forget`` needs to erase a phone
+            # number and a face along with the credit record.
+            profiles=self.profiles,
+            # ``amount_minor`` is what the RENDER gate is quoted at — ``OrderingService.confirm``
+            # (``app.ordering.service``) authorises this amount against the plain
+            # ``NoopPaymentProvider`` above — while ``pricing`` below is what the CHECKOUT screen
+            # quotes on its buttons. They are the same number today and are allowed to diverge: one
+            # is per order, the other is a catalogue, and a deployment that discounted the catalogue
+            # must not thereby change what the worker's gate authorises.
+            amount_minor=self.settings.single_song_price_minor,
+            currency=self.settings.kit_currency,
+            # The purchase rail. A different question from ``payment`` above: that authorises a
+            # render, this takes money for one. The shipped provider contacts nothing — and so does
+            # the Payme one, which is the surprising part: a redirect rail's ``charge`` writes a row
+            # and builds a base64 URL, because Payme has no create-payment-link API for the standard
+            # checkout. See ``bayram.payme.provider``.
+            checkout=self.checkout,
+            # The redirect rail's intent port, ``None`` on an inline rail. THE SAME OBJECT the
+            # provider above already holds, handed over separately and typed as the narrow
+            # ``PaymentIntentOpener`` so that this process can open a payment and structurally
+            # cannot settle, cancel or force-settle one — the identical asymmetry ``purchases``
+            # below states against the meter, applied one level out against the rail.
+            intents=self.intents,
+            # THE ONE PLACE THE BOT MAY CAUSE A CREDIT TO BE MINTED, and it only ever happens after
+            # ``deps.checkout`` has reported the purchase paid. The port carries no ``charge`` and
+            # no ``settle``, so the asymmetry stated on ``payment`` above survives intact: the bot
+            # grants what was paid for, and only the worker spends it.
+            purchases=self.purchases,
+            # What the buttons say. Resolved at the composition root, so no handler reads ambient
+            # settings.
+            pricing=Pricing.from_settings(self.settings),
+            # Which price buttons the paywall and ``/balance`` may draw, in routing order, and the
+            # owner's switch over each. The SAME list ``build_checkout`` built the composite from
+            # and the SAME reader it gated the rails with: a button drawn for a rail the provider
+            # does not route, or hidden for one it does, is the drift this pair exists to prevent.
+            checkout_rails=wired_rails(self.settings),
+            rail_enabled=rail_enabled,
+        )
 
     def require_providers(self) -> ProviderSet:
         """The vendors, or a named failure. Raises rather than returning a ``Result``.

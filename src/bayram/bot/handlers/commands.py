@@ -314,11 +314,7 @@ def _erasure_ports(deps: BotDeps) -> ErasurePorts:
     :attr:`bayram.bot.deps.BotDeps.support_erasure`, and ``bayram.main``, which says so at boot
     on a deployment that stores tickets without wiring this.
     """
-    return ErasurePorts(
-        profiles=deps.profiles,
-        credits=deps.entitlements,
-        tickets=deps.support_erasure,
-    )
+    return deps.app_services.erasure_ports(tickets=deps.support_erasure)
 
 
 def build_router() -> Router:

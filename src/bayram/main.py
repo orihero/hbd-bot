@@ -29,7 +29,6 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import os
-from collections.abc import Awaitable, Callable
 from pathlib import Path
 
 from aiogram import Bot
@@ -50,9 +49,8 @@ from bayram.bot.app import (
 from bayram.bot.chatlog import ChatLogOutboundMiddleware, ChatRecorder
 from bayram.bot.deps import BotDeps
 from bayram.bot.ports import OrderSubmitter, SupportTicketEraser
-from bayram.bot.pricing import Pricing
 from bayram.checkout import STUB_PROVIDER_NAME
-from bayram.checkout_rails import publish_wired_rails, read_rail_enabled, wired_rails
+from bayram.checkout_rails import publish_wired_rails, wired_rails
 from bayram.config import FOREIGN_SECRET_ENV_VARS, Settings, env_file, load_settings
 from bayram.db.channel_attributions import SqlChannelAttributions
 from bayram.db.support_tickets import SqlSupportTickets
@@ -63,11 +61,10 @@ from bayram.free_song_guard import (
     refuse_placeholder_rhmt_credentials,
 )
 from bayram.logging import configure_logging, get_logger
-from bayram.payme.pause import is_paused
 from bayram.pipeline.content import LlmContentWriter
-from bayram.providers.music.switch import read_music_provider
 from bayram.rhmt.settings import build_rhmt_settings
 from bayram.runtime.container import AppContainer, build_container
+from bayram.runtime.flags import music_provider_reader, pause_reader, rail_switch_reader
 from bayram.runtime.jobs import (
     BOT_CTX_KEY,
     CONTAINER_CTX_KEY,
@@ -88,6 +85,12 @@ __all__ = [
 ]
 
 _LOG = get_logger(__name__)
+
+#: Old names of the Redis flag readers, which moved to ``bayram.runtime.flags``
+#: (WEB_AND_MINI_APP_BUILD_PLAN §4.5). Kept so existing imports keep working.
+_pause_reader = pause_reader
+_rail_switch_reader = rail_switch_reader
+_music_provider_reader = music_provider_reader
 
 
 def _reachable_foreign_secrets() -> tuple[str, ...]:
@@ -286,53 +289,6 @@ async def build_queue_pool(settings: Settings) -> ArqRedis | None:
     return await create_pool(RedisSettings.from_dsn(settings.redis_url))
 
 
-def _pause_reader(pool: ArqRedis | None) -> Callable[[], Awaitable[bool]] | None:
-    """The pause switch as ``build_checkout`` wants it: one argument-free awaitable.
-
-    ``None`` when there is no pool, which is the demo path — a rail nobody operates is a rail
-    that is always open, and inventing a switch there would be a control that reports itself
-    deployed when it is not. :func:`bayram.payme.pause.is_paused` never raises and answers "open"
-    when Redis cannot be read, so nothing on the checkout path can fail because of this.
-    """
-    if pool is None:
-        return None
-
-    async def read() -> bool:
-        return await is_paused(pool)
-
-    return read
-
-
-def _rail_switch_reader(pool: ArqRedis | None) -> Callable[[str], Awaitable[bool]] | None:
-    """The owner's per-rail switch as ``build_checkout`` and ``BotDeps`` want it.
-
-    ``None`` without a pool, for :func:`_pause_reader`'s reason. Otherwise one argument — the
-    rail's name — over the SAME pool the pause switch reads, so arming it costs no second
-    connection. :func:`bayram.checkout_rails.read_rail_enabled` never raises and answers
-    "enabled" on a missing key or a Redis error (DECISIONS.md D28): an unreadable switch keeps
-    selling, exactly like an unreadable pause.
-    """
-    if pool is None:
-        return None
-
-    async def read(rail: str) -> bool:
-        return await read_rail_enabled(pool, rail)
-
-    return read
-
-
-def _music_provider_reader(
-    pool: ArqRedis | None, default: str
-) -> Callable[[], Awaitable[str]] | None:
-    if pool is None:
-        return None
-
-    async def read() -> str:
-        return await read_music_provider(pool, default=default)
-
-    return read
-
-
 async def build_submitter(
     settings: Settings,
     container: AppContainer,
@@ -455,18 +411,17 @@ async def run(settings: Settings, *, data_root: Path | None = None) -> None:
     # The queue pool first, so the container can be handed a pause reader over it. See
     # :func:`build_queue_pool` for why one connection serves both and why earlier is better.
     pool = await build_queue_pool(settings)
-    # ONE reader, handed to the rail AND to the buttons below, and one rail list computed from
-    # the same settings both times — so a button is drawn exactly when the provider behind it
-    # will sell (DECISIONS.md D28).
-    rail_switch = _rail_switch_reader(pool)
-    checkout_rails = wired_rails(settings)
+    # ONE reader, handed to the rail AND — through the container's ``AppServices`` — to the
+    # buttons below, and one rail list computed from the same settings both times, so a button
+    # is drawn exactly when the provider behind it will sell (DECISIONS.md D28).
+    rail_switch = rail_switch_reader(pool)
     bot = build_bot(settings)
     settings = await resolve_return_urls(settings, bot)
     container = await build_container(
         settings,
         data_root=data_root,
-        paused=_pause_reader(pool),
-        music_provider_resolver=_music_provider_reader(pool, default=settings.music_provider),
+        paused=pause_reader(pool),
+        music_provider_resolver=music_provider_reader(pool, default=settings.music_provider),
         rail_enabled=rail_switch,
     )
     # The render gate as built, not as configured: refused in production when it would be the
@@ -480,7 +435,8 @@ async def run(settings: Settings, *, data_root: Path | None = None) -> None:
     # Published for the admin panel, which cannot read ``bot.env`` and so cannot otherwise
     # tell a rail switched off by the owner from one this deployment never wired. Best-effort
     # and never raises: a missing value only greys the panel's switches as "unknown".
-    await publish_wired_rails(pool, checkout_rails)
+    services = container.services(rail_enabled=rail_switch)
+    await publish_wired_rails(pool, services.checkout_rails)
     storage = _fsm_storage(settings)
     submitter, closeable = await build_submitter(settings, container, bot, storage, pool=pool)
     chat_recorder = ChatRecorder(container.session_factory) if container.session_factory else None
@@ -496,7 +452,13 @@ async def run(settings: Settings, *, data_root: Path | None = None) -> None:
         if container.session_factory is not None
         else None
     )
-    deps = BotDeps(
+    # The domain half — render gate and its quote, meter, lyric budget, profiles, rail,
+    # intents, purchases, price list, wired rails and their switch — is the container's
+    # ``AppServices`` bundle (WEB_AND_MINI_APP_BUILD_PLAN §4.5); why each port is what it
+    # is, is written where the bundle is built (``AppContainer.services``). Below is the
+    # Telegram half only.
+    deps = BotDeps.from_services(
+        services,
         settings=settings,
         submitter=submitter,
         # The wizard writes the lyric before the order is queued, so it needs the same
@@ -504,57 +466,7 @@ async def run(settings: Settings, *, data_root: Path | None = None) -> None:
         # worker's unattended retries, and a customer waiting on a screen is better served
         # by a quick "please try again" than by a second slow vendor call.
         content=LlmContentWriter(container.require_providers().llm, settings),
-        # ``container.payment`` is the PLAIN no-op provider. The credit-gated decorator is
-        # built per job inside ``AppContainer._render_gate`` and deliberately never reaches
-        # here: the bot must not be able to write a debit, because its three early returns
-        # after the gate cannot compensate one. What the bot gets instead is the line below.
-        payment=container.payment,
-        # Read on every gate, spent by none of them. ``app.ordering.gates.entitlement_refusal``
-        # and ``handlers.balance`` call exactly one method — ``balance_for`` — so a customer
-        # learns what they have on the Confirm screen and from ``/balance`` rather than after
-        # the progress bar has been running, and nothing on this side spends anything. The
-        # only write the bot makes through this seam is ``/forget``, which removes rows and
-        # therefore cannot be turned into a free song.
-        entitlements=container.credits,
-        # The one meter the bot writes. A lyric write is an LLM call made on the
-        # customer's screen before any gate the worker enforces, and the per-draft cap
-        # is reset by ``/start`` — so without this the free tier had no per-person
-        # ceiling at all. It cannot spend a credit or refuse an order; it only bounds
-        # how many times a day one account may bill the writer.
-        lyric_budget=container.lyric_budget,
-        # The onboarding record. Written by the bot and by nothing else — the worker has no
-        # customer in front of it — and the one handle ``handle_forget`` needs to erase a
-        # phone number and a face along with the credit record.
-        profiles=container.profiles,
-        # ``amount_minor`` is what the RENDER gate is quoted at — ``OrderingService.confirm``
-        # (``app.ordering.service``) authorises this amount against the plain
-        # ``NoopPaymentProvider`` above — while
-        # ``pricing`` below is what the CHECKOUT screen quotes on its buttons. They are the
-        # same number today and are allowed to diverge: one is per order, the other is a
-        # catalogue, and a deployment that discounted the catalogue must not thereby change
-        # what the worker's gate authorises.
-        amount_minor=settings.single_song_price_minor,
-        currency=settings.kit_currency,
-        # The purchase rail. A different question from ``payment`` above: that authorises a
-        # render, this takes money for one. The shipped provider contacts nothing — and so
-        # does the Payme one, which is the surprising part: a redirect rail's ``charge``
-        # writes a row and builds a base64 URL, because Payme has no create-payment-link API
-        # for the standard checkout. See ``bayram.payme.provider``.
-        checkout=container.checkout,
-        # The redirect rail's intent port, ``None`` on an inline rail. THE SAME OBJECT the
-        # provider above already holds, handed over separately and typed as the narrow
-        # ``PaymentIntentOpener`` so that this process can open a payment and structurally
-        # cannot settle, cancel or force-settle one — the identical asymmetry ``purchases``
-        # below states against the meter, applied one level out against the rail.
-        intents=container.intents,
-        # THE ONE PLACE THE BOT MAY CAUSE A CREDIT TO BE MINTED, and it only ever happens
-        # after ``deps.checkout`` has reported the purchase paid. The port carries no
-        # ``charge`` and no ``settle``, so the asymmetry stated on ``payment`` above survives
-        # intact: the bot grants what was paid for, and only the worker spends it.
-        purchases=container.purchases,
-        # What the buttons say. Resolved ONCE, here, so no handler reads ambient settings.
-        pricing=Pricing.from_settings(settings),
-        # Churn. Note the asymmetry against the two fields above it: ``profiles`` is the
+        # Churn. Note the asymmetry against two ports in the bundle: ``profiles`` is the
         # bot's alone because the worker never learns anything new about a customer, and the
         # render gate is the worker's alone because the bot may not spend — but BOTH
         # processes hold this one, because a block is learned in two places. The bot gets the
@@ -592,12 +504,6 @@ async def run(settings: Settings, *, data_root: Path | None = None) -> None:
             if container.session_factory is not None
             else None
         ),
-        # Which price buttons the paywall and ``/balance`` may draw, in routing order, and the
-        # owner's switch over each. The SAME list ``build_checkout`` built the composite from
-        # and the SAME reader it gated the rails with: a button drawn for a rail the provider
-        # does not route, or hidden for one it does, is the drift this pair exists to prevent.
-        checkout_rails=checkout_rails,
-        rail_enabled_reader=rail_switch,
         order_reader=container.repository,
     )
     # The lock that makes a state filter a real gate. Built from the same Redis as the

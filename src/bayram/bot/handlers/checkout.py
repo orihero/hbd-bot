@@ -188,7 +188,6 @@ from aiogram.types import CallbackQuery, Update
 
 from bayram.app.checkout import (
     ChargeRefused,
-    CheckoutService,
     CheckoutUnavailable,
     FulfilmentFailed,
     NowhereToPay,
@@ -647,12 +646,7 @@ async def _settle(
     # The purchase sequence itself is ``app.checkout.CheckoutService`` (WEB_AND_MINI_APP_BUILD_PLAN
     # §4.1); what stays here is the Telegram adapter around it — the refusal BEFORE the replay
     # guards, the three guards, the key minted from the FSM counter, and the screens.
-    service = CheckoutService(
-        checkout=deps.checkout,
-        purchases=deps.purchases,
-        pricing=deps.pricing,
-        wired_rails=deps.checkout_rails,
-    )
+    service = deps.app_services.checkout_service()
     unavailable = service.unavailable(preferred_provider)
     if unavailable is not None and unavailable.reason == "cannot_sell":
         # A button drawn by a deployment that could sell, pressed against one that

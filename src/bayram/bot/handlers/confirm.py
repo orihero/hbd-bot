@@ -73,7 +73,6 @@ from bayram.app.ordering.gates import (
     DraftIncomplete,
     DraftNeedsLyric,
     SecondLine,
-    deployment_sells,
     insufficient_credits,
     meter_unreadable,
     refusal_for,
@@ -211,27 +210,19 @@ def ordering_service(deps: BotDeps) -> OrderingService:
     ``deps.payment`` is the plain no-op provider and ``deps.entitlements`` the read-only
     meter (see ``bayram.main``): the bot reads and refuses, the worker DEBITS. ``pricing`` is
     passed only when the deployment sells, mirroring ``handlers.balance.build_offer``.
+    Assembled by :meth:`bayram.app.services.AppServices.ordering`, the one builder the web
+    surface uses too (WEB_AND_MINI_APP_BUILD_PLAN §4.5).
     """
-    return OrderingService(
-        settings=deps.settings,
-        queue=deps.submitter,
-        payment=deps.payment,
-        clock=deps.clock,
-        amount_minor=deps.amount_minor,
-        currency=deps.currency,
-        meter=deps.entitlements,
-        sells=_sells(deps),
-        pricing=deps.pricing if deps.purchases is not None else None,
-        wired_rails=deps.checkout_rails,
-    )
+    return deps.app_services.ordering(queue=deps.submitter, clock=deps.clock)
 
 
 def _sells(deps: BotDeps) -> bool:
     """Does this deployment take money for a render? ``app.ordering.gates.deployment_sells``.
 
     Both ports, not either — the same first condition as ``handlers.balance.build_offer``.
+    Kept for its direct tests; the ordering service reads :attr:`AppServices.sells`.
     """
-    return deployment_sells(purchases=deps.purchases, pricing=deps.pricing)
+    return deps.app_services.sells
 
 
 @dataclass(frozen=True, slots=True)

@@ -12,6 +12,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Final
 
+from bayram.app.services import AppServices
 from bayram.bot.chatlog import ChatRecorder
 from bayram.bot.payment import DEFAULT_CURRENCY, FREE_AMOUNT_MINOR, NoopPaymentProvider
 from bayram.bot.ports import Clock, OrderReader, OrderSubmitter, SupportTicketEraser, utc_now
@@ -42,6 +43,16 @@ DEPS_KEY: Final[str] = "deps"
 @dataclass(frozen=True, slots=True)
 class BotDeps:
     """Immutable handler dependencies.
+
+    **Two halves.** The DOMAIN half — the render gate and its quote, the meter, the lyric
+    budget, the profile store, the rail, the intent port, the purchase ledger, the price list
+    and the wired rails with their switch — is the application layer's
+    :class:`~bayram.app.services.AppServices` (WEB_AND_MINI_APP_BUILD_PLAN §4.5).
+    ``bayram.main`` builds it from the container and spreads it here with
+    :meth:`from_services`, and the handlers build their app-layer services back out of it
+    through :attr:`app_services`. The rest is the Telegram half: the queue, the writer, the
+    clock, and the stores only the bot process holds. The fields stay flat, by keyword and
+    defaulted, because the whole bot suite constructs ``BotDeps`` that way.
 
     ``content`` is required and has no default: the wizard writes the lyric itself now,
     because the customer approves it before anything is queued. The worker is handed a
@@ -298,6 +309,78 @@ class BotDeps:
     rail_enabled_reader: Callable[[str], Awaitable[bool]] | None = None
     #: Reads past orders to enable editing finished songs. TRAILING and DEFAULTED.
     order_reader: OrderReader | None = None
+
+    @classmethod
+    def from_services(
+        cls,
+        services: AppServices,
+        *,
+        settings: Settings,
+        submitter: OrderSubmitter,
+        content: ContentWriter,
+        clock: Clock = utc_now,
+        bot_blocks: BotBlockRecorder | None = None,
+        chat_recorder: ChatRecorder | None = None,
+        support: SupportTicketStore | None = None,
+        support_erasure: SupportTicketEraser | None = None,
+        bot_chats: BotChatDirectory | None = None,
+        channel_attributions: ChannelAttributionStore | None = None,
+        order_reader: OrderReader | None = None,
+    ) -> BotDeps:
+        """The bot's dependencies: the domain half from ``services``, the Telegram half given.
+
+        ``settings`` is passed separately because the bot holds the whole :class:`Settings`
+        while the bundle carries only its :class:`~bayram.config.DomainSettings` half; they
+        are the same object at the composition root.
+        """
+        return cls(
+            settings=settings,
+            submitter=submitter,
+            content=content,
+            payment=services.payment,
+            clock=clock,
+            amount_minor=services.amount_minor,
+            currency=services.currency,
+            entitlements=services.credits,
+            lyric_budget=services.lyric_budget,
+            profiles=services.profiles,
+            checkout=services.checkout,
+            purchases=services.purchases,
+            pricing=services.pricing,
+            bot_blocks=bot_blocks,
+            chat_recorder=chat_recorder,
+            intents=services.intents,
+            support=support,
+            support_erasure=support_erasure,
+            bot_chats=bot_chats,
+            channel_attributions=channel_attributions,
+            checkout_rails=services.checkout_rails,
+            rail_enabled_reader=services.rail_enabled,
+            order_reader=order_reader,
+        )
+
+    @property
+    def app_services(self) -> AppServices:
+        """The domain half of these deps, as the application layer's bundle.
+
+        Built on every read from the fields above — not stored — so a test that swaps a port
+        on ``deps`` with ``dataclasses.replace`` is honoured by every service a handler builds.
+        """
+        return AppServices(
+            settings=self.settings,
+            payment=self.payment,
+            checkout=self.checkout,
+            amount_minor=self.amount_minor,
+            currency=self.currency,
+            pricing=self.pricing,
+            credits=self.entitlements,
+            lyric_budget=self.lyric_budget,
+            profiles=self.profiles,
+            purchases=self.purchases,
+            intents=self.intents,
+            checkout_rails=self.checkout_rails,
+            rail_enabled=self.rail_enabled_reader,
+        )
 
     async def enabled_rails(self) -> tuple[str, ...]:
         """The wired rails the owner's switch currently allows, in wired order.

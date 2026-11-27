@@ -32,8 +32,8 @@ from bayram.config import Settings, load_settings
 from bayram.errors import ConfigError
 from bayram.free_song_guard import refuse_a_free_rail, refuse_a_free_render_gate
 from bayram.logging import configure_logging, get_logger
-from bayram.providers.music.switch import read_music_provider
 from bayram.runtime.container import build_container
+from bayram.runtime.flags import music_provider_reader
 from bayram.runtime.jobs import (
     BOT_CTX_KEY,
     CONTAINER_CTX_KEY,
@@ -74,11 +74,7 @@ async def build_dependencies() -> Mapping[str, Any]:
         if _SETTINGS.use_fake_providers
         else await create_pool(RedisSettings.from_dsn(_SETTINGS.redis_url))
     )
-    music_resolver = (
-        None
-        if redis is None
-        else (lambda: read_music_provider(redis, default=_SETTINGS.music_provider))
-    )
+    music_resolver = music_provider_reader(redis, default=_SETTINGS.music_provider)
     container = await build_container(_SETTINGS, music_provider_resolver=music_resolver)
     try:
         refuse_a_free_render_gate(container)

@@ -216,9 +216,8 @@ def _lyric_service(deps: BotDeps) -> LyricService:
 
     Built per call, so a test that swaps a port on ``deps`` is honoured.
     """
-    return LyricService(
+    return deps.app_services.lyrics(
         writer=deps.content,
-        budget=deps.lyric_budget,
         clock=deps.clock,
         on_budget_gap=FAIL_OPEN,
         max_writes=MAX_LYRIC_WRITES,
