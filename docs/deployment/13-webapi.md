@@ -1,0 +1,235 @@
+# The web + Mini App API — `bayram-webapi`
+
+This page covers provisioning, configuring, starting and probing the fifth process: the web API
+behind `app.bayrambot.uz` (the SPA, `/api`, the signed `/m/` media links) and the apex
+`bayrambot.uz` (`/g/` share pages only). The reasons for the design are in
+`WEB_AND_MINI_APP_BUILD_PLAN §2, §4.5, §4.6`; the product decisions it rests on are
+`WEB_AND_MINI_APP_PLAN §0` (Rahmat only, soʻm only, no Stars, Telegram login at the pay step,
+Mini App identity = initData) and `DECISIONS.md D30`.
+
+> **STATUS: WRITTEN FROM THE TREE ON 2026-11-27 (branch `feat/web-app`, milestone M0). NOTHING ON
+> THIS PAGE HAS BEEN DONE ON THE HOST.** No unit is installed, no `webapi.env` exists, no Caddy
+> site is appended and no Cloudflare Tunnel route exists for `app.` or the apex. Every step below
+> is a step to perform. Statements carry `[TREE 2026-11-27]` when read off the code; `[HOST <date>]`
+> only once somebody has checked them on `aizu`.
+
+> **M0 ships probes and media only.** `/healthz`, `/readyz` and `/m/` are real. There are no
+> `/api/*` routes yet (M1: auth, drafts, checkout, orders, SSE), no `/g/` share pages, and no built
+> SPA — in production the shell answers 404 until a release ships one.
+
+---
+
+## 1. What the process is
+
+```
+Cloudflare Tunnel (aizu-vds)  ─►  Caddy http://127.0.0.1:80  (Host split)
+    app.bayrambot.uz   ──►  everything except /healthz /readyz /g/*  ─┐
+    bayrambot.uz       ──►  /g/* only (+ robots.txt from Caddy)      ─┤
+                                                                      ▼
+                                          bayram-webapi  127.0.0.1:8092
+                                            │  Postgres (app role, pool 3+2)
+                                            │  Redis (lazy; arq queue, flags, progress)
+                                            └  var/archive (read-only, for /m/)
+```
+
+- Unit: `deploy/systemd/bayram-webapi.service` — `uvicorn bayram.webapi.app:app --host 127.0.0.1
+  --port 8092`, `WorkingDirectory=/var/lib/bayram` (the same as the bot and the gateway, so
+  `.env.rhmt` and `var/archive` resolve to the same files). `[TREE 2026-11-27]`
+- Local run: `make webapi` (reads `.env.webapi`; `ENV=prod` reads `.env.webapi.prod`).
+- It renders nothing and messages nobody: renders and notifications are worker jobs reached
+  through Redis. It holds no HTTP client in M0.
+
+## 2. What it holds, and what it must never hold
+
+| Held — in `/etc/bayram/webapi.env` | Why |
+| --- | --- |
+| `BAYRAM_WEBAPI_SESSION_KEY` | signs the web session cookie and the Mini App bearer (M1) |
+| `BAYRAM_WEBAPI_MEDIA_URL_KEY` | signs `/m/` links; its own key, so rotating it expires media links and nothing else |
+| `BAYRAM_WEBAPI_TELEGRAM_LOGIN_KEY` | `SHA256(bot_token)` — verifies the Telegram Login Widget |
+| `BAYRAM_WEBAPI_TELEGRAM_WEBAPP_KEY` | `HMAC_SHA256("WebAppData", bot_token)` — verifies Mini App `initData` |
+| `BAYRAM_WEBAPI_TURNSTILE_SECRET` | the web wizard's bot check |
+| `BAYRAM_DATABASE_URL`, `BAYRAM_REDIS_URL` | the application role, never the owner role |
+
+| Held — in `.env.rhmt` (the file every process reads) | Why |
+| --- | --- |
+| `BAYRAM_RHMT_APPLICATION_ID`, `BAYRAM_RHMT_SECRET`, `BAYRAM_RHMT_STORE_ID` | creating the Rahmat invoice the web checkout opens — `WEB_AND_MINI_APP_BUILD_PLAN §7 Q2` |
+
+**The Telegram keys are derived, never the token.** Run, as the operator, where the token
+already is:
+
+```bash
+/opt/bayram/venv/bin/python -m bayram.webapi.derive_keys   # token on stdin, not echoed
+```
+
+It prints the two `BAYRAM_WEBAPI_TELEGRAM_*_KEY=` lines. Both are one-way: holding them lets the
+web API check a Telegram signature, not act as the bot. (Telegram also documents an Ed25519
+"third-party" `initData` check keyed on the public bot id — `BAYRAM_WEBAPI_TELEGRAM_BOT_ID` — which
+M2 may adopt to drop the webapp key altogether.)
+
+**Never held** (a prod boot refuses, naming the variable, if any is in the environment or in
+`webapi.env`): `BAYRAM_TELEGRAM_BOT_TOKEN`, every vendor key (`ELEVENLABS`, `LLM`,
+`LLM_FALLBACK`, `OPENROUTER_MANAGEMENT`, `GEMINI`), `BAYRAM_CHECKOUTUZ_API_KEY`,
+`BAYRAM_PAYME_MERCHANT_KEY` and `BAYRAM_ADMIN_AUDIT_HMAC_KEY`. The list is derived in
+`bayram.webapi.boot.FORBIDDEN_ENV_VARS` from `bayram.config`, so a new vendor key is forbidden
+here without editing this process. `InaccessiblePaths` in the unit additionally hides `bot.env`,
+`bayram-bot.env`, `bayram.env`, `bayram-admin.env`, `admin.env` and `payme.env`. `[TREE 2026-11-27]`
+
+### 2.1 Variables mirrored from the bot's dotenv
+
+The domain half of the configuration (`DomainSettings`) is read from `webapi.env` too, because
+the bot's file holds the Telegram token and is inaccessible to this unit. **These must equal the
+bot's values** — a drift here is a web price that differs from the bot's, the hazard
+the admin panel's hand-mirrored price variables have already hit:
+
+**The rule is every `DomainSettings` field, not a hand-picked subset.** The web API's own objects
+read more of them than the checkout does: the credit ledger is built with
+`resolve_entitlement_policy(settings)`, which derives the settlement grace from the queue ladder,
+and the plan grant (M1) reads the plan's song count and length. Leaving one out does not fail the
+boot — it runs the web ledger or plan on different terms from the bot's. The full list, which
+`tests/test_webapi/test_env_example.py` keeps equal to the model:
+
+`BAYRAM_ENVIRONMENT`, `BAYRAM_KIT_PRICE_AMOUNT_MINOR`, `BAYRAM_KIT_CURRENCY`,
+`BAYRAM_SINGLE_SONG_PRICE_MINOR`, `BAYRAM_STARTER_PLAN_PRICE_MINOR`,
+`BAYRAM_IS_STARTER_PLAN_OFFERED`, `BAYRAM_STARTER_PLAN_SONGS`, `BAYRAM_STARTER_PLAN_DAYS`,
+`BAYRAM_CREDITS_ENFORCED`, `BAYRAM_FREE_ALLOWANCE_CREDITS`, `BAYRAM_SETTLEMENT_GRACE_S`,
+`BAYRAM_QUEUE_JOB_TIMEOUT_S`, `BAYRAM_QUEUE_MAX_TRIES`, `BAYRAM_PROVIDER_BACKOFF_BASE_S`,
+`BAYRAM_LYRIC_WRITES_PER_DAY`, `BAYRAM_CHECKOUT_PROVIDER`, `BAYRAM_CHECKOUTUZ_ENABLED`,
+`BAYRAM_AUTO_RENDER_ON_PAYMENT` — each one only if the bot's file sets it (an unset variable is the
+same default in both processes). Plus the Rahmat public mirrors: `BAYRAM_RHMT_IS_SANDBOX`, and —
+only if the bot keeps them in its own file rather than in `.env.rhmt` — `BAYRAM_RHMT_APPLICATION_ID`,
+`BAYRAM_RHMT_STORE_ID`, `BAYRAM_RHMT_CHECKOUT_BASE_URL`.
+
+A quick drift check on the host (names only, no values):
+
+```bash
+diff <(sudo grep -oE '^BAYRAM_[A-Z_]+=' <bot env> | sort) \
+     <(sudo grep -oE '^BAYRAM_[A-Z_]+=' /etc/bayram/webapi.env | sort)
+```
+
+### 2.2 Its own non-secret variables
+
+| Variable | Default | Production |
+| --- | --- | --- |
+| `BAYRAM_WEBAPI_ENABLED` | `false` | `true`. The kill switch: `false` refuses to start in every environment. |
+| `BAYRAM_WEBAPI_PUBLIC_ORIGIN` | `http://127.0.0.1:8092` | `https://app.bayrambot.uz` |
+| `BAYRAM_WEBAPI_SHARE_ORIGIN` | blank = public origin | `https://bayrambot.uz` |
+| `BAYRAM_WEBAPI_TRUSTED_PROXY_HOPS` | `0` | `2` (Cloudflare, then Caddy). **Inert in M0**: nothing reads it until M1's rate limiters and session IP land. |
+| `BAYRAM_WEBAPI_DATA_ROOT` | `var` | `var` (resolves under `/var/lib/bayram`) |
+| `BAYRAM_WEBAPI_PROBE_TOKEN` | blank | a random word, for `bayram-release` |
+| `BAYRAM_WEBAPI_TELEGRAM_BOT_ID`, `_BOT_USERNAME`, `BAYRAM_WEBAPI_TURNSTILE_SITE_KEY` | blank | public values. **Inert in M0**: read by M1's login and wizard routes. |
+
+There is no host or port variable: the bind address is `127.0.0.1:8092`, written in the unit's
+`ExecStart` and the `make webapi` target, and changed there.
+
+## 3. Boot refusals
+
+All in `bayram.webapi.boot` and the settings model, run by the lifespan **before** a pool is
+opened (the render-gate check runs on the built container). Prod only, except the first; the
+foreign-secret check is a WARNING outside prod. Every message names variables, never values.
+`[TREE 2026-11-27]`
+
+| Refused | Message names |
+| --- | --- |
+| `BAYRAM_WEBAPI_ENABLED=false` (any environment) | `BAYRAM_WEBAPI_ENABLED` |
+| another process's secret within reach (§2) | each variable found |
+| `BAYRAM_CHECKOUT_PROVIDER=stub` | free-song machine |
+| `BAYRAM_CHECKOUT_PROVIDER=payme` (no Rahmat: the web sells on Rahmat only, D30) | the value |
+| `BAYRAM_CREDITS_ENFORCED=false` | `BAYRAM_CREDITS_ENFORCED` |
+| blank/placeholder Rahmat application id, secret or store id | each variable |
+| `BAYRAM_RHMT_IS_SANDBOX=true` in `webapi.env`, or a Rahmat host that resolves to `dev-mesh.multicard.uz` | the sandbox variables |
+| a no-op render gate (no credit ledger wired) | wiring defect |
+| a blank/placeholder web secret (§2) | each variable |
+| a Cloudflare TEST Turnstile secret (`1x…AA`, `2x…AA`, `3x…AA`) | `BAYRAM_WEBAPI_TURNSTILE_SECRET` |
+| the same value for the session and media keys | both |
+| an `http://` public or share origin | the origin variables |
+| `BAYRAM_LOG_LEVEL=DEBUG` or `BAYRAM_IS_DEBUG=true` | DEBUG |
+| an environment other than `dev`/`staging`/`prod`, a short key, a non-hex Telegram key, an origin with a path | the variable (settings validation) |
+
+**Check before the first prod start**: `.env.rhmt` in `/var/lib/bayram` must either say
+`BAYRAM_RHMT_IS_SANDBOX=false` or `webapi.env` must set `BAYRAM_RHMT_CHECKOUT_BASE_URL` to the
+production host — the same precedence the bot uses. `[UNPROVEN]` which of the two the host uses.
+
+## 4. Ingress — Caddy and the Cloudflare Tunnel
+
+**Caddy.** Append `deploy/caddy/app.bayrambot.uz.caddy` and `deploy/caddy/bayrambot.uz.caddy` to
+`/etc/caddy/Caddyfile` (single file, no `import`), then `sudo caddy validate --config
+/etc/caddy/Caddyfile` — and watch for the root-owned log file trap in
+`pay.bayrambot.uz.caddy`'s last comment — then `sudo systemctl reload caddy`. Both sites are
+`http://` on purpose (the tunnel speaks plain HTTP; a bare hostname answers 308 to itself, §4.3 of
+08-payme). `app.` proxies everything except `/healthz`, `/readyz` and `/g/*` (404), with
+`flush_interval -1` for SSE. The apex proxies `/g/*`, answers `robots.txt` (`Disallow: /`) itself,
+and 404s everything else.
+
+**Cloudflare Tunnel — dashboard only, nothing in this repository changes it.** In Zero Trust →
+Networks → Tunnels → `aizu-vds` → Public hostnames, add two routes, each to `http://127.0.0.1:80`
+(Caddy, never the app port directly — Caddy is what keeps the probes private):
+
+| Hostname | Service |
+| --- | --- |
+| `app.bayrambot.uz` | `http://127.0.0.1:80` |
+| `bayrambot.uz` | `http://127.0.0.1:80` |
+
+The apex may already carry a DNS record (a landing page, MX-adjacent records): a tunnel route
+needs the name's record to be of type `Tunnel`, and an existing `A`/`CNAME` on it blocks saving
+the route. Check before adding. `[UNPROVEN]` — not looked at.
+
+Verify after both: `curl -sI https://app.bayrambot.uz/healthz` → **404** from Caddy (the probe is
+private); `curl -sI https://app.bayrambot.uz/` → the app's CSP header with
+`frame-ancestors https://web.telegram.org …`; `curl -s https://bayrambot.uz/robots.txt` →
+`Disallow: /`.
+
+## 5. Installing the unit (manual until §4.8 lands)
+
+`bayram-release`, `sudoers.d/bayram-deploy` and `cutover-to-bayram.sh` do **not** know this unit
+yet (`WEB_AND_MINI_APP_BUILD_PLAN §4.8`). Until they do:
+
+```bash
+sudo install -m 0640 -o root -g bayram /dev/null /etc/bayram/webapi.env   # then fill it (§2)
+sudo cp deploy/systemd/bayram-webapi.service /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl enable --now bayram-webapi
+journalctl -u bayram-webapi -n 50        # expect event webapi.boot.ok, environment prod
+curl -s -H "X-Probe-Token: $TOKEN" http://127.0.0.1:8092/readyz
+#   {"status":"ok","database":true,"redis":true}
+```
+
+**Connections**: bot 30 + worker 30 + admin 10 + payme 5 + webapi 5 = **80** of a stock
+`max_connections` of 100. A sixth process must re-argue this, not inherit it.
+
+## 6. Probes
+
+- `GET /healthz` — bare 200, touches nothing.
+- `GET /readyz` — `{"status":"ok"}` to anyone (pings nothing); with `X-Probe-Token` matching
+  `BAYRAM_WEBAPI_PROBE_TOKEN`, pings Postgres and Redis and answers
+  `{"status":"ok"|"degraded","database":…,"redis":…}`. A Redis outage is `degraded`, never a 500.
+
+Neither is reachable from the internet (§4).
+
+## 7. The media route `/m/{exp}/{sig}/{key}`
+
+`[TREE 2026-11-27]` `bayram.webapi.routers.media`:
+
+- `sig` = base64url HMAC-SHA256 over `key|exp|purpose` with `BAYRAM_WEBAPI_MEDIA_URL_KEY`;
+  verified in constant time. Forged or malformed → **404**; genuine but expired → **410**
+  `link_expired`. Links live at most 24 h.
+- `?dl=1` verifies the link as a **download** link and answers `Content-Disposition: attachment`
+  (`bayram-song.mp3`, `bayram-lyrics.png` — never a name). A play link with `?dl=1` appended is a
+  404: the purpose is signed.
+- Only archive keys `orders/{uuid}/{file}`; only the song and the lyric card; only `audio/mpeg`,
+  `audio/ogg`, `audio/mp4`, `image/png` (exact match); only within the asset's retention.
+- `Range` → 206 / 416; `ETag` = the asset's sha256; `If-None-Match` → 304. HEAD is supported.
+- `Cache-Control: no-store` and `Referrer-Policy: no-referrer` on every response: a signed link
+  is a bearer credential.
+
+**Rotating the media key** expires every outstanding link (pages re-mint on 410). Rotating the
+session key logs every web user out. They are separate keys so that each is a separate decision.
+
+## 8. Troubleshooting
+
+| Symptom | Look at |
+| --- | --- |
+| unit restarts in a loop | `journalctl -u bayram-webapi` — a `ConfigError` names the variable (§3) |
+| `webapi.boot.foreign_env_present` WARNING (dev) / refusal (prod) | the variable is in the environment or `webapi.env`; remove it |
+| `/m/` links 404 right after a restart on a dev box | no media key configured → an ephemeral key per boot (`webapi.boot.ephemeral_media_key`) |
+| `/m/` 404 with `webapi.media.object_missing` | the row exists, the archive file does not (swept or never archived) |
+| Mini App blank inside Telegram Web | check the response's `frame-ancestors`; a proxy that rewrites or strips CSP, or adds `X-Frame-Options`, breaks it |
+| `webapi.boot.bundle_missing` | no SPA built into the wheel yet — expected in M0 |

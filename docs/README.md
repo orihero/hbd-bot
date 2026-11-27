@@ -47,6 +47,12 @@ all-or-nothing operation with its own rollback.
 > because nobody ran it; it left `/etc/bayram` and `/opt/bayram` behind as debris** (00 row 49).
 > (3) `deploy/` is a proposal whose `/srv/bayram` shape does not exist on the host.
 
+Two newer pages sit beside the eleven: [`deployment/12-checkoutuz.md`](deployment/12-checkoutuz.md)
+(the checkout.uz rail) and [`deployment/13-webapi.md`](deployment/13-webapi.md) — the web + Mini
+App API (`bayram-webapi`, the fifth process): its env file, the secrets it may and may not hold,
+its boot refusals, Caddy and Cloudflare Tunnel ingress, probes and the signed `/m/` media route.
+Written from the tree; nothing on it is on the host yet.
+
 ### `decisions/`
 
 - [`DECISIONS.md`](decisions/DECISIONS.md) — the vendor and architecture picks, numbered

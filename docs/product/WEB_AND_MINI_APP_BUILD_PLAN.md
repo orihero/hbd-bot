@@ -326,8 +326,12 @@ must stay green **unchanged**.
    `play` / `download` / `share`, signed but not in the URL; archive keys only; TTL ≤ 24 h;
    `verify` → `valid` / `invalid` / `expired`, constant-time, shape → signature → expiry).
    `src/bayram/http/range.py` holds `parse_range` / `ByteRange` / `RangeOutcome` (moved, the
-   admin module re-exports them) and `etag_for(sha256)` / `etag_matches(If-None-Match)`. **Open:**
-   the `/m/` route itself, `?dl=1`, and the `BAYRAM_WEBAPI_MEDIA_URL_KEY` setting (webapi, §4.5).
+   admin module re-exports them) and `etag_for(sha256)` / `etag_matches(If-None-Match)`.
+   **Route built (M0, 2026-11-27):** `src/bayram/webapi/routers/media.py` over
+   `db/web_media.find_archived_media` — GET/HEAD, 404 for a forged link, 410 for an expired one,
+   `?dl=1` verified as a `download` link (a play link plus `?dl=1` is a 404) and answered as an
+   attachment with a constant name, song and lyric card only, exact-match types, retention
+   honoured, Range/206/416, ETag/304; the key is `BAYRAM_WEBAPI_MEDIA_URL_KEY`.
 5. Generalise `ArqOrderSubmitter.submit(order, *, target: TelegramTarget | LibraryTarget)`. Job name
    strings stay the same, because admin and payme enqueue by name. (S)
    **Built on `feat/web-app` (2026-11-27):** `runtime/render/targets.py`. The old
@@ -426,6 +430,15 @@ real bot chat. Still open:
 - An `AppServices` bundle built from `runtime.container.build_container` replaces the domain half of
   `BotDeps`. (S)
 
+**Status (2026-11-27, `feat/web-app`, M0): `WebApiSettings` built** (`src/bayram/webapi/settings.py`):
+extends `DomainSettings`, its own dotenv through `BAYRAM_WEBAPI_ENV_FILE` (process environment
+only), `SecretStr` session and media keys, derived Telegram login/initData keys (never the bot
+token; `python -m bayram.webapi.derive_keys`), the Turnstile secret, origins, and the Rahmat
+public mirrors (`rhmt_is_sandbox`, application id, store id, checkout base URL). The boot
+refusals are in `src/bayram/webapi/boot.py`; `free_song_guard.resolve_rhmt_credentials` and
+`refuse_a_free_render_gate` now take narrow protocols so the web API reuses them unchanged. The
+domain fields must be mirrored from the bot's dotenv (docs/deployment/13-webapi.md §2.1).
+
 ### 4.6 Shared web foundation `src/bayram/http/` (S–M)
 
 Extract from `admin/`, which are already leaf modules:
@@ -484,6 +497,13 @@ is written with the webapi process, not here.
   - Tunnel routes for `app.` and the apex; these live in the Zero Trust dashboard, not the repo.
   - Caddy files for both; `TRUSTED_PROXY_HOPS=2`.
 
+**Status (2026-11-27, M0):** committed to the tree, not the host — `deploy/systemd/bayram-webapi.service`
+(`127.0.0.1:8092`, `InaccessiblePaths` on every other unit's env file), `deploy/caddy/app.bayrambot.uz.caddy`,
+`deploy/caddy/bayrambot.uz.caddy` (apex: `/g/*` and `robots.txt` only), `make webapi`, the `.env.example`
+section and docs/deployment/13-webapi.md (which documents the two tunnel routes). **Still open:**
+`bayram-release` / sudoers / `cutover-to-bayram.sh` wiring, the CI coverage include and node matrix,
+the `webapp` hatch artifact and the static-asset assertion, and resyncing the other four unit files.
+
 ---
 
 ## 5. Milestones (revised)
@@ -519,6 +539,22 @@ unchanged.
    answers 404. Paste `/etc/caddy/Caddyfile` or the tunnel ingress rule.
 2. Should the Rahmat create-invoice credential live in the web API process, or should it stay with
    the worker, with the web API enqueuing purchase creation?
+   **Decided 2026-11-27 (M0, `feat/web-app`): the web API holds it.** It reads the credential
+   from the same `.env.rhmt` the bot, worker and gateway read (`RhmtSettings`, with the bot's
+   precedence: `.env.rhmt` first, then the process's own dotenv for the application id and store
+   id), so there is one copy, not a mirrored one. Why: `POST /api/checkout` must answer with a
+   `checkout_url` while the buyer waits, and an enqueue-and-wait through the worker adds a queue
+   round trip, a timeout path and a second failure mode to the one press that takes money; the
+   worker already holds the same secret for the reconcile poll, so keeping it there would not
+   shrink the set of processes holding it. The accepted cost: the internet-facing web process
+   holds a secret that also verifies Rahmat callbacks, so a compromise here could forge one. It
+   is contained by the web API holding no bot token, no vendor key and no other rail's key
+   (boot-refused, §2), and by the callback being verified only on the gateway, whose md5 check
+   also pins `store_id`. **Fallback:** move invoice creation behind an arq job in the worker and
+   drop the secret from this unit. **Trigger:** the web API gains any second internet-reachable
+   responsibility that widens its attack surface (file uploads, server-side rendering of
+   user-supplied HTML), or Rahmat issues separate create-invoice and callback secrets — then the
+   create half alone may stay here.
 3. Does Multicard accept a repeated `invoice_id`? `create_invoice` runs on every "pay" press for a
    reopened intent. Settles whether we reuse an invoice or mint a new one.
 4. Do the bot's Payme and checkout.uz buttons stay? §0 limits only the new surfaces. If they go too,

@@ -30,9 +30,10 @@ rail, real Rahmat credentials (or Rahmat would refuse every invoice it creates) 
 money-taking rail since the paywall shipped).
 
 This module is deliberately light — settings, the rail list and the Rahmat settings model, and
-nothing that opens a socket — because three processes import it: the bot (``bayram.main``), the
-worker (``bayram.worker``) and the Payme gateway (``bayram.payme.app``), and the gateway must not
-pull the vendor adapters into an internet-facing address space just to read one predicate.
+nothing that opens a socket — because four processes import it: the bot (``bayram.main``), the
+worker (``bayram.worker``), the Payme gateway (``bayram.payme.app``) and the web API
+(``bayram.webapi.boot``), and the two internet-facing ones must not pull the vendor adapters into
+their address space just to read one predicate.
 """
 
 from __future__ import annotations
@@ -106,7 +107,24 @@ class RhmtCredentials:
         return tuple(names)
 
 
-def resolve_rhmt_credentials(settings: Settings, rhmt_settings: RhmtSettings) -> RhmtCredentials:
+class _RhmtFallback(Protocol):
+    """The two public Rahmat values a process's own dotenv may supply as a fallback.
+
+    ``Settings`` (bot + worker) and ``bayram.webapi.settings.WebApiSettings`` both carry them
+    under the same names, so the web API resolves its credentials with exactly the bot's
+    precedence rather than a copy of it.
+    """
+
+    @property
+    def rhmt_application_id(self) -> str: ...
+
+    @property
+    def rhmt_store_id(self) -> int | None: ...
+
+
+def resolve_rhmt_credentials(
+    settings: _RhmtFallback, rhmt_settings: RhmtSettings
+) -> RhmtCredentials:
     """The precedence ``_build_rhmt_provider`` has always used, in ONE place.
 
     ``.env.rhmt`` first, then the bot's own dotenv, for the application id and the store id; the
@@ -204,15 +222,28 @@ def refuse_placeholder_rhmt_credentials(
     )
 
 
+class _Environment(Protocol):
+    """What :func:`refuse_a_free_render_gate` reads off a container's settings."""
+
+    @property
+    def environment(self) -> str: ...
+
+    @property
+    def is_production(self) -> bool: ...
+
+
 class _RenderGateHolder(Protocol):
     """The one thing :func:`refuse_a_free_render_gate` reads off ``AppContainer``.
+
+    Also satisfied by ``bayram.webapi.container.WebApiContainer``, whose settings are not
+    ``Settings`` — hence the narrow :class:`_Environment` rather than the whole model.
 
     A protocol rather than an import of ``bayram.runtime.container``, which would pull every
     vendor adapter into this module and therefore into the Payme gateway's address space.
     """
 
     @property
-    def settings(self) -> Settings: ...
+    def settings(self) -> _Environment: ...
 
     @property
     def render_gate_is_free(self) -> bool: ...

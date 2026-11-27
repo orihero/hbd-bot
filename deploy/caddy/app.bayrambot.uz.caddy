@@ -1,0 +1,56 @@
+# The web + Mini App origin (WEB_AND_MINI_APP_BUILD_PLAN §2). Appended to /etc/caddy/Caddyfile on
+# the host, like pay.bayrambot.uz.caddy — that file is a single file with no `import`.
+#
+# CADDY IS NOT REACHED FROM THE INTERNET DIRECTLY. Every public request arrives through the
+# remotely-managed Cloudflare Tunnel `aizu-vds`, whose ingress lives in the Zero Trust dashboard
+# and NOT in any file on the host. This site needs a published application route
+# `app.bayrambot.uz -> http://127.0.0.1:80` added THERE (docs/deployment/13-webapi.md section 4);
+# nothing in this repository creates it.
+#
+# `http://` ON THE SITE ADDRESS IS LOAD-BEARING: the tunnel speaks plain HTTP to 127.0.0.1:80,
+# and a bare `app.bayrambot.uz { ... }` would turn on automatic HTTPS and answer every tunnelled
+# request with a 308 to itself (observed on pay.bayrambot.uz). Cloudflare terminates TLS.
+#
+# WHAT IS PUBLIC. Everything the web API serves EXCEPT its probes: the SPA shell and its hashed
+# assets, /api/*, and the signed /m/* media links. /healthz and /readyz stay on the loopback,
+# where bayram-release reaches them, exactly as on the pay host.
+#
+# HEADERS. The application sets CSP (frame-ancestors for Telegram's web clients), nosniff,
+# Referrer-Policy and Cache-Control on every response; Caddy adds none and strips none. Range
+# requests and 206 answers for /m/ pass through reverse_proxy unaltered.
+#
+# CLIENT IP. Two hops sit in front of the app — Cloudflare, then this Caddy — so the web API runs
+# with BAYRAM_WEBAPI_TRUSTED_PROXY_HOPS=2. Caddy appends the tunnel's peer to X-Forwarded-For.
+
+http://app.bayrambot.uz {
+	@probes path /healthz /readyz
+	handle @probes {
+		respond 404
+	}
+
+	# The share page lives on the apex (bayrambot.uz.caddy), never here.
+	handle /g/* {
+		respond 404
+	}
+
+	handle {
+		reverse_proxy 127.0.0.1:8092 {
+			# SSE progress streams (M1) must not be buffered.
+			flush_interval -1
+		}
+	}
+
+	# The URI is DELETED from every access-log line. A /m/{exp}/{sig}/{key} path is a bearer
+	# link (valid up to 24 h, carrying the order uuid) and a /g/<code> path is a share
+	# credential; the app's own request log records the route TEMPLATE for the same reason.
+	# The status, method, size and timing stay. `format filter` with bare field lines is the
+	# Caddy 2.8+ syntax (the host runs 2.11.4); Cookie/Authorization are redacted by default.
+	log {
+		output stderr
+		format filter {
+			wrap json
+			request>uri delete
+			request>headers>Referer delete
+		}
+	}
+}

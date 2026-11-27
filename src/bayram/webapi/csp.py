@@ -1,0 +1,95 @@
+"""The web API's Content-Security-Policy: admin's shape, with three deliberate differences.
+
+WEB_AND_MINI_APP_BUILD_PLAN §2 ("CSP differs from admin") and §4.6. The policy is data for the
+shared :mod:`bayram.http.security_headers` factory; what differs from the admin panel, and why:
+
+* **``frame-ancestors``** names Telegram's web clients instead of ``'none'``. Telegram Web runs
+  a Mini App inside an ``<iframe>`` on ``web.telegram.org`` (both the K and A clients live
+  there; ``webk.`` and ``webz.`` are their older hostnames, which Telegram still serves). The
+  desktop and mobile apps open Mini Apps in a native webview, not a frame, so they need no
+  entry. Admin's ``'none'`` would render a blank Mini App in a browser.
+* **``media-src``** is scoped to the two media paths: ``/m/`` on the app origin (the signed
+  archive links) and ``/g/`` on the share origin (the public share page's audio). An
+  ``<audio>`` element can load nothing else.
+* **Cloudflare Turnstile** — its script and its frame — on ``challenges.cloudflare.com``,
+  and Telegram's login frame on ``oauth.telegram.org``. ``telegram-web-app.js`` is vendored
+  under ``'self'`` (§2), so ``script-src`` gains no Telegram host.
+
+Everything else is admin's: ``script-src`` has no ``'unsafe-inline'`` and no nonce, styles take
+the per-response nonce the shell receives, and ``object-src``/``base-uri``/``worker-src`` are
+``'none'``.
+"""
+
+from __future__ import annotations
+
+from typing import Final
+
+from bayram.http.security_headers import IMMUTABLE_PATH_PREFIX, SecurityPolicy
+
+__all__ = [
+    "MEDIA_PATHS",
+    "TELEGRAM_FRAME_ANCESTORS",
+    "TURNSTILE_ORIGIN",
+    "TELEGRAM_OAUTH_ORIGIN",
+    "build_csp_template",
+    "build_security_policy",
+]
+
+#: The Telegram web clients that frame a Mini App (core.telegram.org/bots/webapps).
+TELEGRAM_FRAME_ANCESTORS: Final[tuple[str, ...]] = (
+    "https://web.telegram.org",
+    "https://webk.telegram.org",
+    "https://webz.telegram.org",
+)
+
+#: Cloudflare Turnstile's script and challenge frame.
+TURNSTILE_ORIGIN: Final[str] = "https://challenges.cloudflare.com"
+
+#: The Telegram Login Widget's frame.
+TELEGRAM_OAUTH_ORIGIN: Final[str] = "https://oauth.telegram.org"
+
+#: ``(signed archive media, share-page audio)``. A trailing slash makes each a path prefix.
+MEDIA_PATHS: Final[tuple[str, str]] = ("/m/", "/g/")
+
+
+def build_csp_template(*, public_origin: str, share_origin: str) -> str:
+    """The CSP, with the ``{nonce}`` field the shared middleware fills per response.
+
+    Origins are validated by :class:`bayram.webapi.settings.WebApiSettings` (``scheme://host
+    [:port]``, lower case, no path), so splicing them here cannot inject a directive.
+    """
+    media_paths, share_paths = MEDIA_PATHS
+    media_sources = [f"{public_origin}{media_paths}", f"{share_origin}{share_paths}"]
+    if share_origin != public_origin:
+        # The SPA on the app origin also plays a share link's audio (the library's "shared"
+        # preview), so /g/ is allowed on both.
+        media_sources.append(f"{public_origin}{share_paths}")
+    return "; ".join(
+        (
+            "default-src 'self'",
+            f"script-src 'self' {TURNSTILE_ORIGIN}",
+            "style-src 'self' 'nonce-{nonce}'",
+            "img-src 'self' data:",
+            f"media-src {' '.join(media_sources)}",
+            "connect-src 'self'",
+            f"frame-src {TURNSTILE_ORIGIN} {TELEGRAM_OAUTH_ORIGIN}",
+            "object-src 'none'",
+            "base-uri 'none'",
+            "form-action 'self'",
+            f"frame-ancestors {' '.join(TELEGRAM_FRAME_ANCESTORS)}",
+            "worker-src 'none'",
+        )
+    )
+
+
+def build_security_policy(*, public_origin: str, share_origin: str) -> SecurityPolicy:
+    """The web API's :class:`SecurityPolicy`: the CSP above, ``no-referrer``, immutable assets.
+
+    ``no-referrer`` matters more here than on admin: a signed ``/m/`` URL is a bearer link, and
+    a Referer header would hand it to whatever the page links to.
+    """
+    return SecurityPolicy(
+        csp_template=build_csp_template(public_origin=public_origin, share_origin=share_origin),
+        referrer_policy="no-referrer",
+        immutable_path_prefix=IMMUTABLE_PATH_PREFIX,
+    )

@@ -1,0 +1,153 @@
+"""The web API's composition root: engine, Redis, the archive, the media signer, the meter.
+
+**Emphatically not** ``bayram.runtime.container.build_container``: that builds the vendor
+adapters, an ffmpeg post-processor and a Telegram ``Bot`` from the model that holds every
+outbound credential. The web API renders nothing and messages nobody — it enqueues work for the
+worker — so none of that may be in its address space. No HTTP client is built here either: the
+Rahmat client for the checkout (M1) is built from :func:`bayram.webapi.boot.rhmt_credentials_for`
+when that route lands.
+
+**Connections.** ``3 + 2``, like the gateway. With bot 30, worker 30, admin 10 and gateway 5
+that is 80 of a stock ``max_connections`` of 100; docs/deployment/13-webapi.md re-argues it.
+Every route here is one short read with no vendor call inside it.
+
+**Redis is lazy**, as for the gateway and the admin panel: ``Redis.from_url`` does not connect,
+so a Redis outage degrades ``/readyz`` instead of stopping the boot.
+
+**The render gate** mirrors ``AppContainer``: the credit ledger over the plain no-op provider.
+``render_gate_is_free`` is true only when no ledger is wired, and the lifespan hands it to
+``bayram.free_song_guard.refuse_a_free_render_gate``, which refuses that in production.
+"""
+
+from __future__ import annotations
+
+import secrets
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Final
+
+from redis.asyncio import Redis
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
+
+from bayram.contracts import PaymentProvider, Storage
+from bayram.db.base import utc_now
+from bayram.db.credits import SqlCreditLedger
+from bayram.db.engine import create_engine, create_session_factory
+from bayram.db.models import Base
+from bayram.entitlements import EntitlementStore, resolve_entitlement_policy
+from bayram.logging import get_logger
+from bayram.media_urls import MIN_SECRET_BYTES, HmacMediaSigner
+from bayram.payments import CreditGatedPaymentProvider, NoopPaymentProvider
+from bayram.storage import LocalFileStorage
+from bayram.webapi.settings import WebApiSettings
+
+__all__ = [
+    "WEBAPI_MAX_OVERFLOW",
+    "WEBAPI_POOL_SIZE",
+    "WebApiContainer",
+    "build_webapi_container",
+]
+
+_LOGGER: Final = get_logger(__name__)
+
+WEBAPI_POOL_SIZE: Final[int] = 3
+WEBAPI_MAX_OVERFLOW: Final[int] = 2
+
+_SQLITE_PREFIX: Final[str] = "sqlite"
+
+
+@dataclass(frozen=True, slots=True)
+class WebApiContainer:
+    """Every long-lived resource the web API holds, already built. Immutable."""
+
+    settings: WebApiSettings
+    engine: AsyncEngine
+    session_factory: async_sessionmaker[AsyncSession]
+    redis: Redis[str]
+    #: The archive, read-only in practice: the media route calls ``size`` and ``open_range``.
+    storage: Storage
+    media_signer: HmacMediaSigner
+    payment: PaymentProvider
+    credits: EntitlementStore | None
+    clock: Callable[[], datetime]
+
+    @property
+    def render_gate(self) -> PaymentProvider:
+        """The credit-gated provider, or the bare no-op one when no ledger is wired."""
+        if self.credits is None:
+            return self.payment
+        return CreditGatedPaymentProvider(self.payment, self.credits)
+
+    @property
+    def render_gate_is_free(self) -> bool:
+        """Read by ``refuse_a_free_render_gate``; see the module docstring."""
+        return isinstance(self.render_gate, NoopPaymentProvider)
+
+    async def aclose(self) -> None:
+        """Release Redis and the pool, reporting each failure separately."""
+        try:
+            # ``aclose`` since redis-py 5.0.1; the pinned types-redis stubs predate it (the
+            # suppression ``bayram.admin.container`` carries, for the same stub).
+            await self.redis.aclose()  # type: ignore[attr-defined]
+        except Exception as exc:
+            _LOGGER.warning(
+                "web API redis client did not close cleanly",
+                extra={"event": "webapi.container.redis_close_failed", "detail": repr(exc)},
+            )
+        await self.engine.dispose()
+
+
+def _media_signer(settings: WebApiSettings) -> HmacMediaSigner:
+    """The signer over ``BAYRAM_WEBAPI_MEDIA_URL_KEY``, or an ephemeral one outside prod.
+
+    Production never reaches the ephemeral branch: ``refuse_missing_web_secrets`` has already
+    refused a blank key. On a dev box a blank key means "links last until the next restart",
+    which is said once at WARNING.
+    """
+    configured = settings.secret("webapi_media_url_key")
+    if configured:
+        return HmacMediaSigner(configured.encode("ascii"))
+    _LOGGER.warning(
+        "no media URL key is configured; minting an ephemeral one, so /m/ links stop working "
+        "at the next restart",
+        extra={"event": "webapi.boot.ephemeral_media_key", "environment": settings.environment},
+    )
+    return HmacMediaSigner(secrets.token_bytes(MIN_SECRET_BYTES))
+
+
+async def build_webapi_container(
+    settings: WebApiSettings,
+    *,
+    clock: Callable[[], datetime] = utc_now,
+    with_credits: bool = True,
+) -> WebApiContainer:
+    """Build everything from configuration. No I/O beyond the SQLite schema shortcut.
+
+    ``with_credits=False`` exists for the one test that proves the free-gate refusal fires; no
+    caller in ``src/`` passes it.
+    """
+    engine = create_engine(
+        settings.database_url, pool_size=WEBAPI_POOL_SIZE, max_overflow=WEBAPI_MAX_OVERFLOW
+    )
+    if settings.database_url.startswith(_SQLITE_PREFIX):
+        async with engine.begin() as connection:
+            await connection.run_sync(Base.metadata.create_all)
+    session_factory = create_session_factory(engine)
+    redis: Redis[str] = Redis.from_url(settings.redis_url, decode_responses=True)
+    credits: EntitlementStore | None = (
+        SqlCreditLedger(session_factory, policy=resolve_entitlement_policy(settings))
+        if with_credits
+        else None
+    )
+    return WebApiContainer(
+        settings=settings,
+        engine=engine,
+        session_factory=session_factory,
+        redis=redis,
+        storage=LocalFileStorage(settings.archive_root),
+        media_signer=_media_signer(settings),
+        payment=NoopPaymentProvider(),
+        credits=credits,
+        clock=clock,
+    )

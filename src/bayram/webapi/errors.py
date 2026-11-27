@@ -1,0 +1,132 @@
+"""The web API's error taxonomy and handlers, on the shared envelope.
+
+``{"error": {"code", "message", "correlationId"[, "details"]}}`` is :mod:`bayram.http.errors`'s
+shape; the CODES are this process's own (each process keeps its own taxonomy, §4.6), and the
+SPA branches on ``code``, never on ``message``.
+
+Only what M0 can produce is here. The routes still to come (auth, drafts, checkout) add their
+codes to :class:`WebApiErrorCode` and their statuses to :data:`STATUS_BY_CODE`.
+"""
+
+from __future__ import annotations
+
+from enum import StrEnum
+from typing import Final
+
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from starlette.exceptions import HTTPException
+from starlette.responses import JSONResponse, Response
+
+from bayram.http.errors import error_envelope, validation_fields
+from bayram.logging import get_logger
+
+__all__ = [
+    "STATUS_BY_CODE",
+    "WebApiErrorCode",
+    "WebApiProblemError",
+    "handle_unexpected",
+    "install_error_handlers",
+    "problem_response",
+]
+
+_LOGGER: Final = get_logger(__name__)
+
+
+class WebApiErrorCode(StrEnum):
+    NOT_FOUND = "not_found"
+    #: A genuine signed link past its expiry: the page should ask for a fresh one.
+    LINK_EXPIRED = "link_expired"
+    RANGE_NOT_SATISFIABLE = "range_not_satisfiable"
+    METHOD_NOT_ALLOWED = "method_not_allowed"
+    VALIDATION_FAILED = "validation_failed"
+    SERVICE_UNAVAILABLE = "service_unavailable"
+    INTERNAL_ERROR = "internal_error"
+
+
+STATUS_BY_CODE: Final[dict[WebApiErrorCode, int]] = {
+    WebApiErrorCode.NOT_FOUND: 404,
+    WebApiErrorCode.LINK_EXPIRED: 410,
+    WebApiErrorCode.RANGE_NOT_SATISFIABLE: 416,
+    WebApiErrorCode.METHOD_NOT_ALLOWED: 405,
+    WebApiErrorCode.VALIDATION_FAILED: 422,
+    WebApiErrorCode.SERVICE_UNAVAILABLE: 503,
+    WebApiErrorCode.INTERNAL_ERROR: 500,
+}
+
+#: Starlette's own statuses, mapped onto the taxonomy so a router 404 or 405 is an envelope.
+_CODE_BY_STATUS: Final[dict[int, WebApiErrorCode]] = {
+    404: WebApiErrorCode.NOT_FOUND,
+    405: WebApiErrorCode.METHOD_NOT_ALLOWED,
+    410: WebApiErrorCode.LINK_EXPIRED,
+    416: WebApiErrorCode.RANGE_NOT_SATISFIABLE,
+    503: WebApiErrorCode.SERVICE_UNAVAILABLE,
+}
+
+
+class WebApiProblemError(Exception):
+    """Raise from a route to answer with the envelope. ``headers`` travel with it."""
+
+    def __init__(
+        self,
+        code: WebApiErrorCode,
+        message: str,
+        *,
+        headers: dict[str, str] | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+        self.headers = headers or {}
+
+
+def problem_response(
+    code: WebApiErrorCode, message: str, *, headers: dict[str, str] | None = None
+) -> JSONResponse:
+    return error_envelope(
+        code=code.value, message=message, status=STATUS_BY_CODE[code], headers=headers
+    )
+
+
+async def _handle_problem(request: Request, exc: Exception) -> Response:
+    assert isinstance(exc, WebApiProblemError)
+    return problem_response(exc.code, exc.message, headers=exc.headers)
+
+
+async def _handle_http_exception(request: Request, exc: Exception) -> Response:
+    assert isinstance(exc, HTTPException)
+    code = _CODE_BY_STATUS.get(exc.status_code, WebApiErrorCode.INTERNAL_ERROR)
+    headers = dict(exc.headers) if exc.headers else None
+    message = {
+        WebApiErrorCode.NOT_FOUND: "not found",
+        WebApiErrorCode.METHOD_NOT_ALLOWED: "method not allowed",
+    }.get(code, "request failed")
+    return error_envelope(code=code.value, message=message, status=exc.status_code, headers=headers)
+
+
+async def _handle_validation(request: Request, exc: Exception) -> Response:
+    # Locations only, never the submitted values: a draft carries a recipient's name.
+    return error_envelope(
+        code=WebApiErrorCode.VALIDATION_FAILED.value,
+        message="the request did not validate",
+        status=STATUS_BY_CODE[WebApiErrorCode.VALIDATION_FAILED],
+        details={"fields": validation_fields(exc)},
+    )
+
+
+async def handle_unexpected(request: Request, exc: Exception) -> Response:
+    """The last resort, mounted as :class:`bayram.http.unhandled.UnhandledErrorMiddleware`'s
+    renderer so the 500 still carries the security headers and the correlation id."""
+    _LOGGER.exception(
+        "unhandled error in a web API request",
+        extra={"event": "webapi.request.unhandled", "method": request.method},
+        exc_info=exc,
+    )
+    return problem_response(WebApiErrorCode.INTERNAL_ERROR, "internal error")
+
+
+def install_error_handlers(application: FastAPI) -> None:
+    """The in-stack handlers. The catch-all is a middleware, as on admin (see ``app.py``)."""
+    application.add_exception_handler(WebApiProblemError, _handle_problem)
+    application.add_exception_handler(RequestValidationError, _handle_validation)
+    application.add_exception_handler(HTTPException, _handle_http_exception)

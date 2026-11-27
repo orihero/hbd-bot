@@ -1,0 +1,86 @@
+# The web + Mini App API (WEB_AND_MINI_APP_BUILD_PLAN §2). The FIFTH process, and the only one
+# serving a public BROWSER surface: app.bayrambot.uz (the SPA, /api, /m/) and the apex
+# bayrambot.uz (/g/ share pages only), both through Caddy and the Cloudflare Tunnel.
+#
+#   sudo cp deploy/systemd/bayram-webapi.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now bayram-webapi
+#
+# WHAT THIS PROCESS HOLDS, AND WHAT IT DELIBERATELY DOES NOT. Full list in
+# docs/deployment/13-webapi.md section 2.
+#
+# It holds its own signing keys (web sessions, /m/ media links), the Telegram VERIFICATION keys
+# — SHA256(bot_token) and HMAC("WebAppData", bot_token), one-way derivations, NOT the bot token
+# — the Turnstile secret, and the Rahmat create-invoice credential (read from .env.rhmt in the
+# working directory, exactly as the bot reads it; WEB_AND_MINI_APP_BUILD_PLAN §7 Q2). It holds
+# NO Telegram token, NO vendor key, NO checkout.uz key, NO Payme cashbox key and NO admin audit
+# key, and it renders nothing and messages nobody: that is the worker's job, reached through
+# the arq queue in Redis.
+#
+# THREE INDEPENDENT THINGS ENFORCE THAT, as for bayram-payme.service:
+#
+#   1. BAYRAM_WEBAPI_ENV_FILE points at /etc/bayram/webapi.env, a DIFFERENT file from every other
+#      unit's. WebApiSettings has no field that could hold another process's credential.
+#   2. The lifespan refuses to boot in prod when one is within reach (environment or that
+#      file), and names the variable (bayram.webapi.boot.refuse_foreign_credentials). It also
+#      refuses the stub rail, placeholder or sandbox Rahmat, BAYRAM_CREDITS_ENFORCED=false, a
+#      no-op render gate, DEBUG logging and blank/placeholder web secrets.
+#   3. InaccessiblePaths below — the kernel's control, which survives a future edit that
+#      points BAYRAM_WEBAPI_ENV_FILE at the wrong file.
+#
+# SECRETS COME FROM BAYRAM_WEBAPI_ENV_FILE, NOT FROM EnvironmentFile=, so they never enter the
+# process environment (`systemctl show`, /proc/<pid>/environ). /etc/bayram/webapi.env is 0640
+# root:bayram.
+#
+# CONNECTIONS. pool_size=3, max_overflow=2: bot 30 + worker 30 + admin 10 + payme 5 + this 5 =
+# 80 of a stock max_connections of 100. A SIXTH process re-argues that arithmetic.
+#
+# NOT YET WIRED INTO bayram-release, sudoers.d or cutover-to-bayram.sh (WEB_AND_MINI_APP_BUILD_PLAN
+# §4.8): installing this unit is a manual step until that lands. See 13-webapi.md section 5.
+
+[Unit]
+Description=Bayram — web + Mini App API
+Documentation=file:///srv/bayram/docs/deployment/13-webapi.md
+After=network-online.target postgresql.service redis-server.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=bayram
+Group=bayram
+# The same working directory as the bot and the gateway, so `.env.rhmt` and `var/archive`
+# resolve to the same files they read.
+WorkingDirectory=/var/lib/bayram
+Environment=BAYRAM_WEBAPI_ENV_FILE=/etc/bayram/webapi.env
+ExecStart=/opt/bayram/venv/bin/python -m uvicorn bayram.webapi.app:app --host 127.0.0.1 --port 8092
+Restart=always
+RestartSec=5s
+
+StandardOutput=journal
+StandardError=journal
+
+# --- hardening ---------------------------------------------------------------
+# No ReadWritePaths: this process writes rows and nothing else. It READS the archive
+# (var/archive under the working directory) for /m/, which ProtectSystem=strict leaves readable.
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+# Every other unit's env file, under every spelling the repo and the host have used (bot.env,
+# bayram-bot.env, bayram.env; bayram-admin.env, admin.env). The `-` prefix makes an absent path
+# harmless instead of a failed start. .env.rhmt is NOT listed: this process reads it.
+# Client IPs come from X-Forwarded-For through BAYRAM_WEBAPI_TRUSTED_PROXY_HOPS in the app, not
+# from uvicorn's --proxy-headers, as for the gateway.
+InaccessiblePaths=-/etc/bayram/bot.env -/etc/bayram/bayram-bot.env -/etc/bayram/bayram.env -/etc/bayram/bayram-admin.env -/etc/bayram/admin.env -/etc/bayram/payme.env
+
+[Install]
+WantedBy=multi-user.target

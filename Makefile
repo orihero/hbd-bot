@@ -54,11 +54,11 @@ ENV ?= dev
 ifeq ($(ENV),dev)
 ENV_FILES :=
 else
-ENV_FILES := BAYRAM_ENV_FILE=.env.$(ENV) BAYRAM_ADMIN_ENV_FILE=.env.admin.$(ENV) BAYRAM_PAYME_ENV_FILE=.env.payme.$(ENV)
+ENV_FILES := BAYRAM_ENV_FILE=.env.$(ENV) BAYRAM_ADMIN_ENV_FILE=.env.admin.$(ENV) BAYRAM_PAYME_ENV_FILE=.env.payme.$(ENV) BAYRAM_WEBAPI_ENV_FILE=.env.webapi.$(ENV)
 endif
 
 .DEFAULT_GOAL := help
-.PHONY: help install up down dev worker admin admin-bootstrap payme demo test test-all cov cov-admin lint format typecheck check migrate revision clean ui-install ui ui-build ui-check
+.PHONY: help install up down dev worker admin admin-bootstrap payme webapi demo test test-all cov cov-admin lint format typecheck check migrate revision clean ui-install ui ui-build ui-check
 
 # `0-9` stays in the target-name class even though no current target has a digit: it cost
 # nothing and the omission has already bitten once, when `ui-e2e` and `ui-e2e-install` were
@@ -99,6 +99,11 @@ admin-bootstrap: ## First OWNER, prompting for the password:  make admin-bootstr
 # terminator that enforces the caller allowlist, never directly. See docs/deployment/08-payme.md.
 payme: ## Run the Payme Merchant API endpoint (loopback only; TLS terminator in front of it)
 	$(ENV_FILES) $(PYTHON) -m uvicorn bayram.payme.app:app --host 127.0.0.1 --port 8091
+
+# The fifth process: the web + Mini App API. It reads .env.webapi and nothing else, and it is
+# off unless BAYRAM_WEBAPI_ENABLED=true there. See docs/deployment/13-webapi.md.
+webapi: ## Run the web + Mini App API on :8092 (loopback only)
+	$(ENV_FILES) $(PYTHON) -m uvicorn bayram.webapi.app:app --host 127.0.0.1 --port 8092
 
 ui-install: ## Install the modern admin dashboard's Node dependencies (admin-dashboard/)
 	cd $(UI) && npm install
