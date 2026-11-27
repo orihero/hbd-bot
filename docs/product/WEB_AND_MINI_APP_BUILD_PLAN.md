@@ -192,8 +192,12 @@ must stay green **unchanged**.
 2. **ordering** (M, medium): `gates.py` + `OrderingService.confirm`; progress-message creation
    becomes a `ProgressTarget` port (today `confirm.py:202` posts it before `submit`).
 3. **checkout** (M, medium): `CheckoutService.start` lifted out of `_settle`; key minting separated
-   from the FSM `seq`; web keys in their own namespace `web:{tg}:{draft_id}:{Idempotency-Key}`.
-   `update_id` / double-tap guards stay a bot adapter.
+   from the FSM `seq`; web keys in their own namespace `web:{tg}:{draft_id}:{Idempotency-Key}`,
+   followed by the same product tag and rail suffix the bot key carries —
+   `web:{tg}:{draft_id}:{Idempotency-Key}:{topup|plan:starter}[:{rail}]` — so a client reusing
+   one header for another product or rail cannot land on the first intent (the D28 defect).
+   The client key is 8–40 of `[A-Za-z0-9_-]`; a malformed part or a key over 128 characters is
+   refused (400), never truncated. `update_id` / double-tap guards stay a bot adapter.
 4. **lyrics** (M): `LyricService.write` holding both caps (5/draft, 20/day); policy injected — bot
    fails open as today, web fails **closed** on a Redis limiter.
 5. **erasure** (M): one `forget_account` transaction (profile, credits, tickets, + new drafts,
