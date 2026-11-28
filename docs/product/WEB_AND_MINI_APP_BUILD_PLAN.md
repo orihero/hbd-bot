@@ -479,6 +479,17 @@ is written with the webapi process, not here.
 - **Share page.** Vite multi-page build with `share.html`. The web API fills in the escaped OG values
   and the nonce, so no Jinja dependency until SEO pages arrive.
 
+**Status (2026-11-28, M0 step 3):** root `package.json` with npm workspaces
+`["admin-dashboard","webapp","packages/*"]` and one root `package-lock.json` (admin-dashboard's own
+lockfile removed; it resolves the identical versions); `packages/tsconfig`, `packages/eslint-config`
+(a factory over admin's strict config) and `packages/api-core` (the never-throw `request<T>()` core;
+admin keeps its own copy for now). `webapp/` is a Vite + React + TS skeleton with `index.html` and
+`share.html` entries, `outDir ../src/bayram/webapi/static`, dev server `:5175` proxying `/api`, `/g`,
+`/m` and the probes to `:8092`, the `src/platform/{telegram,web}.ts` adapters, the robot-brand tokens
+(Nunito) and a landing placeholder. `python -m bayram.i18n.export` exports `web.`, `common.`,
+`language.`, `occasion.`, `genre.` and `voice.` keys. **Not yet:** the share page's server-side fill
+(M1), moving admin onto the shared packages, the Telegram SDK script (M2).
+
 ### 4.8 Deploy and CI wiring (M)
 
 - **Deploy scripts.**
@@ -503,6 +514,20 @@ is written with the webapi process, not here.
 section and docs/deployment/13-webapi.md (which documents the two tunnel routes). **Still open:**
 `bayram-release` / sudoers / `cutover-to-bayram.sh` wiring, the CI coverage include and node matrix,
 the `webapp` hatch artifact and the static-asset assertion, and resyncing the other four unit files.
+
+**Status (2026-11-28, M0 step 4):** in the tree, not on the host — `bayram-release` knows the fifth
+unit (`UNITS`, `READY_PROBES` on `:8092`, `bayram.webapi.app` in the import check, the wheel must
+carry `bayram/webapi/static/{index,share}.html` plus `assets/*.js`, and the manifest must carry a
+`webapp` block whose digest matches; the admin probe token is now sent to the admin only);
+`sudoers.d/bayram-deploy` names it in all three lists (plus `stop`); `cutover-to-bayram.sh` writes it
+as a fifth unit when the wheel has `bayram.webapi` and starts it only when `webapi.env` exists. CI's
+node job runs every gate from the workspaces root and builds both SPAs; the Python job re-reports
+`src/bayram/webapi/*` at 85% and runs `python -m bayram.i18n.export --check`; `release.yml` builds
+both SPAs before `uv build` and writes the `webapp` manifest block. The `webapp` hatch artifact is in
+`pyproject.toml`. **Still open:** resyncing the other four unit files with the host; `bayram-release`
+does not send `BAYRAM_WEBAPI_PROBE_TOKEN`, so the web API's `/readyz` is probed for reachability only;
+the unit must be installed on the host before the first deploy of a wheel that carries it
+(docs/deployment/13-webapi.md §5).
 
 ---
 

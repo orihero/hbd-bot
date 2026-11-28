@@ -112,5 +112,10 @@
   "error.too_many_orders_today": {
     "one": "Kuniga {count} ta toʻplam tayyorlash mumkin. Ertaga urinib koʻring.",
     "other": "Kuniga {count} ta toʻplam tayyorlash mumkin. Ertaga urinib koʻring."
-  }
+  },
+
+  "web.landing.title": "Yaqinlaringiz uchun shaxsiy qoʻshiq",
+  "web.landing.subtitle": "Kim uchun va qanday munosabat bilan ekanini ayting — bir necha daqiqada yozib, kuylab beramiz.",
+  "web.landing.cta": "Qoʻshiq yaratish",
+  "web.landing.price_from": "{price} soʻmdan"
 }

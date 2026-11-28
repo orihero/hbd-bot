@@ -112,5 +112,10 @@
   "error.too_many_orders_today": {
     "one": "You can make {count} kit a day. Try again tomorrow.",
     "other": "You can make {count} kits a day. Try again tomorrow."
-  }
+  },
+
+  "web.landing.title": "A personal song for the people you love",
+  "web.landing.subtitle": "Tell us who it is for and what you are celebrating — we write and sing it in a few minutes.",
+  "web.landing.cta": "Make a song",
+  "web.landing.price_from": "From {price} soʻm"
 }

@@ -136,19 +136,20 @@ jobs:
           echo "release=$release  tag=$tag  prerelease=$prerelease"
 
       # ---------------------------------------------------------------------------------
-      # THE CONSOLE FIRST. This ordering is the whole reason the node half is in this file.
+      # BOTH SPAs FIRST. This ordering is the whole reason the node half is in this file.
+      # They are npm workspaces of the repository root (WEB_AND_MINI_APP_BUILD_PLAN §4.7) with
+      # ONE lockfile, so the install runs once, at the root.
       # ---------------------------------------------------------------------------------
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
           cache: npm
-          cache-dependency-path: admin-dashboard/package-lock.json
+          cache-dependency-path: package-lock.json
 
       # Plain `npm ci`, never `--ignore-scripts`: @swc/core and esbuild both need their
       # postinstall to fetch the right native binary, and without it vite fails in a way that
       # reads like a code error. ci.yml says the same thing at its own node job.
-      - name: Install the console's dependencies
-        working-directory: admin-dashboard
+      - name: Install both SPAs' dependencies (workspaces root)
         run: npm ci
 
       # `vite build` writes into `../src/bayram/admin/static` (admin-dashboard/vite.config.ts,
@@ -160,8 +161,13 @@ jobs:
       # here it simply cannot happen, because the build runs first and the assertions below
       # check that the bytes vite wrote are the bytes hatchling packed.
       - name: Build the console into src/bayram/admin/static
-        working-directory: admin-dashboard
-        run: npm run build
+        run: npm run build -w admin-dashboard
+
+      # The web + Mini App SPA, the same way and for the same reason: `webapp/vite.config.ts`
+      # writes `../src/bayram/webapi/static` (gitignored, a hatchling artifact). Two Vite
+      # entries — index.html and share.html — and the web API serves both.
+      - name: Build the web SPA into src/bayram/webapi/static
+        run: npm run build -w webapp
 
       - name: Assert vite produced a shell with the nonce placeholder
         run: |
@@ -178,6 +184,15 @@ jobs:
             exit 1
           }
           echo "console index.html: $(wc -c <"$index") bytes, placeholder present"
+          # The web SPA's two pages, each with the placeholder bayram.http.shell substitutes.
+          for page in src/bayram/webapi/static/index.html src/bayram/webapi/static/share.html; do
+            test -s "$page" || { echo "::error::$page is missing or empty after the webapp build"; exit 1; }
+            grep -q '__BAYRAM_CSP_NONCE__' "$page" || {
+              echo "::error::$page carries no __BAYRAM_CSP_NONCE__ placeholder"
+              exit 1
+            }
+            echo "webapp $(basename "$page"): $(wc -c <"$page") bytes, placeholder present"
+          done
 
       # ---------------------------------------------------------------------------------
       # The wheel.
@@ -202,7 +217,7 @@ jobs:
       # WHEEL PREFLIGHT. Everything that can be known about the wheel before it is 3 000 km away
       # on a host with no compiler, no Node and 831 MiB of free memory.
       # ---------------------------------------------------------------------------------
-      - name: Wheel preflight — console, nonce, Requires-Dist
+      - name: Wheel preflight — console, webapp, nonce, Requires-Dist
         id: wheel
         env:
           RELEASE: ${{ steps.version.outputs.release }}
@@ -251,6 +266,28 @@ jobs:
 
           console_sha256 = hashlib.sha256(blob).hexdigest()
 
+          # 3b. The same three checks for the web SPA (WEB_AND_MINI_APP_BUILD_PLAN §4.8), plus
+          #     the share page and at least one hashed script: a shell without its assets/
+          #     paints a blank page, and bayram-release repeats this on the host.
+          web_index = "bayram/webapi/static/index.html"
+          web_pages = (web_index, "bayram/webapi/static/share.html")
+          for page in web_pages:
+              if page not in names:
+                  sys.exit(f"FATAL: {wheel.name} carries no {page} — the webapi/static "
+                           f"hatchling artifact is broken, or the webapp build did not run")
+              packed = zf.read(page)
+              if b"__BAYRAM_CSP_NONCE__" not in packed:
+                  sys.exit(f"FATAL: {page} inside the wheel carries no __BAYRAM_CSP_NONCE__ "
+                           f"placeholder")
+              if pathlib.Path("src", page).read_bytes() != packed:
+                  sys.exit(f"FATAL: the {page} in the wheel is not the one the webapp build "
+                           f"just wrote — a stale src/bayram/webapi/static/ was packaged")
+          if not any(n.startswith("bayram/webapi/static/assets/") and n.endswith(".js")
+                     for n in names):
+              sys.exit("FATAL: the wheel carries no bayram/webapi/static/assets/*.js")
+          webapp_blob = zf.read(web_index)
+          webapp_sha256 = hashlib.sha256(webapp_blob).hexdigest()
+
           # 4. Requires-Dist, PRINTED. The host installs with
           #    `pip install --force-reinstall --no-deps WHEEL`, which encodes an assumption — that
           #    this release adds no new runtime dependency — and `pip check` on the next line
@@ -265,6 +302,7 @@ jobs:
 
           print(f"wheel: {wheel.name}")
           print(f"console index.html: {len(blob)} bytes, sha256 {console_sha256}")
+          print(f"webapp  index.html: {len(webapp_blob)} bytes, sha256 {webapp_sha256}")
           print(f"Requires-Dist ({len(requires)}):")
           for line in requires:
               print(f"  {line}")
@@ -285,6 +323,7 @@ jobs:
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
               fh.write(f"wheel_name={wheel.name}\n")
               fh.write(f"console_sha256={console_sha256}\n")
+              fh.write(f"webapp_sha256={webapp_sha256}\n")
 
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as fh:
               fh.write(f"### `{wheel.name}`\n\n")
@@ -465,6 +504,7 @@ jobs:
           RELEASE: ${{ steps.version.outputs.release }}
           WHEEL_NAME: ${{ steps.wheel.outputs.wheel_name }}
           CONSOLE_SHA256: ${{ steps.wheel.outputs.console_sha256 }}
+          WEBAPP_SHA256: ${{ steps.wheel.outputs.webapp_sha256 }}
         run: |
           set -euo pipefail
 
@@ -548,6 +588,15 @@ jobs:
                   # console rather than last release's — the one failure that shows up only in a
                   # browser, where no test looks.
                   "sha256": os.environ["CONSOLE_SHA256"],
+              },
+              # The web + Mini App SPA (WEB_AND_MINI_APP_BUILD_PLAN §4.8), the console's twin:
+              # present is true by construction (the preflight exits otherwise) and sha256 is
+              # bayram/webapi/static/index.html's, which bayram-release re-reads from the wheel.
+              # A consumer older than this block ignores it; bayram-release from the same commit
+              # REQUIRES it.
+              "webapp": {
+                  "present": True,
+                  "sha256": os.environ["WEBAPP_SHA256"],
               },
               "files": [{"path": rel, "sha256": sha256(p)} for rel, p in files],
           }

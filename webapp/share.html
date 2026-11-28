@@ -1,0 +1,24 @@
+<!doctype html>
+<!--
+  The /g/<code> share page (WEB_AND_MINI_APP_BUILD_PLAN §4.7). The web API fills the
+  __BAYRAM_*__ placeholders with ESCAPED values and the nonce before serving; it never carries
+  the recipient's name. Until the M1 share route exists, nothing serves this file.
+-->
+<html lang="uz">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="theme-color" content="#00163A" />
+    <meta name="csp-nonce" content="__BAYRAM_CSP_NONCE__" />
+    <meta property="og:type" content="music.song" />
+    <meta property="og:title" content="__BAYRAM_OG_TITLE__" />
+    <meta property="og:description" content="__BAYRAM_OG_DESCRIPTION__" />
+    <meta property="og:url" content="__BAYRAM_OG_URL__" />
+    <title>__BAYRAM_OG_TITLE__</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/share.tsx"></script>
+  </body>
+</html>

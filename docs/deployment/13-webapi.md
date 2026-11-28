@@ -178,10 +178,20 @@ private); `curl -sI https://app.bayrambot.uz/` → the app's CSP header with
 `frame-ancestors https://web.telegram.org …`; `curl -s https://bayrambot.uz/robots.txt` →
 `Disallow: /`.
 
-## 5. Installing the unit (manual until §4.8 lands)
+## 5. Installing the unit — before the first release that carries it
 
-`bayram-release`, `sudoers.d/bayram-deploy` and `cutover-to-bayram.sh` do **not** know this unit
-yet (`WEB_AND_MINI_APP_BUILD_PLAN §4.8`). Until they do:
+`[TREE 2026-11-28]` `bayram-release` now restarts, imports, probes and asserts the static bundle of
+this unit (`UNITS`, `READY_PROBES`, `bayram.webapi.app`, the wheel must carry
+`bayram/webapi/static/{index,share}.html` plus hashed `assets/*.js` and the manifest's `webapp`
+block), `sudoers.d/bayram-deploy` grants its verbs and journal, and `cutover-to-bayram.sh` writes it
+as a fifth unit (`WEB_AND_MINI_APP_BUILD_PLAN §4.8`). What none of them does is **install** it, so
+this must run on the host — and the reinstalled `sudoers.d/bayram-deploy` must pass
+`visudo -cf` — **before** the first `bayram-release deploy` of a wheel built from this branch, or
+beat 5 fails on a unit systemd does not know (and with `BAYRAM_WEBAPI_ENABLED` unset the unit
+refuses to boot, which fails it too). A `bayram-release rollback` to a wheel older than the web
+API (rc7 and before) stops bayram-webapi itself, and its restart, verify and readiness beats skip
+the unit while the installed code has no `bayram.webapi` package; a later deploy of a
+webapi-bearing wheel starts it again.
 
 ```bash
 sudo install -m 0640 -o root -g bayram /dev/null /etc/bayram/webapi.env   # then fill it (§2)

@@ -58,7 +58,7 @@ ENV_FILES := BAYRAM_ENV_FILE=.env.$(ENV) BAYRAM_ADMIN_ENV_FILE=.env.admin.$(ENV)
 endif
 
 .DEFAULT_GOAL := help
-.PHONY: help install up down dev worker admin admin-bootstrap payme webapi demo test test-all cov cov-admin lint format typecheck check migrate revision clean ui-install ui ui-build ui-check
+.PHONY: help install up down dev worker admin admin-bootstrap payme webapi demo test test-all cov cov-admin lint format typecheck check migrate revision clean ui-install ui ui-build ui-check webapp webapp-build webapp-check i18n-export
 
 # `0-9` stays in the target-name class even though no current target has a digit: it cost
 # nothing and the omission has already bitten once, when `ui-e2e` and `ui-e2e-install` were
@@ -105,8 +105,10 @@ payme: ## Run the Payme Merchant API endpoint (loopback only; TLS terminator in 
 webapi: ## Run the web + Mini App API on :8092 (loopback only)
 	$(ENV_FILES) $(PYTHON) -m uvicorn bayram.webapi.app:app --host 127.0.0.1 --port 8092
 
-ui-install: ## Install the modern admin dashboard's Node dependencies (admin-dashboard/)
-	cd $(UI) && npm install
+# Both SPAs are npm workspaces of the repository root with ONE lockfile (package-lock.json at
+# the root; WEB_AND_MINI_APP_BUILD_PLAN §4.7), so the install runs there, once, for both.
+ui-install: ## Install both SPAs' Node dependencies (npm workspaces root)
+	npm install
 
 ui: ## Run the modern admin dashboard dev server on :5174, proxying /api to the API on :8080
 	@echo "Needs 'make admin' in another shell, and BAYRAM_ADMIN_PUBLIC_ORIGIN=http://localhost:5174"
@@ -129,6 +131,19 @@ ui-build: ## Build the modern admin dashboard into src/bayram/admin/static/
 # contract is wanted back it has to be rebuilt against this package's stylesheet.
 ui-check: ## The deployed console's gates: typecheck, lint, vitest and the localization suite
 	cd $(UI) && npm run typecheck && npm run lint && npm run test:unit && npm test
+
+# The web + Mini App SPA (webapp/). Its dev server proxies /api, /g and /m to `make webapi`.
+webapp: ## Run the web SPA dev server on :5175, proxying the API to :8092
+	npm run dev -w webapp
+
+webapp-build: ## Build the web SPA into src/bayram/webapi/static/
+	npm run build -w webapp
+
+webapp-check: ## The web SPA's and shared packages' gates: typecheck, lint, vitest
+	npm run typecheck -w webapp -w packages/api-core && npm run lint -w webapp -w packages/api-core && npm run test:unit -w webapp -w packages/api-core
+
+i18n-export: ## Re-export the shared copy to webapp/src/i18n/generated/ (CI runs it with --check)
+	$(PYTHON) -m bayram.i18n.export
 
 demo: ## One full kit, offline: no keys, no Redis, no Postgres, no spend
 	BAYRAM_USE_FAKE_PROVIDERS=1 $(PYTHON) -m bayram.demo

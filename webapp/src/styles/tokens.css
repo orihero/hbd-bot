@@ -1,0 +1,41 @@
+/*
+ * The robot-brand design tokens (WEB_AND_MINI_APP_PLAN §0: robot logo, navy/gold/sky — NOT the
+ * magenta candles, and NOT shared with admin-dashboard, whose design system is the console's).
+ * Screens reference these variables only; a raw hex outside this file is a review comment.
+ */
+:root {
+  --bayram-navy-900: #00163a;
+  --bayram-navy-700: #002e61;
+  --bayram-sky-500: #00adff;
+  --bayram-gold-300: #ffd87a;
+  --bayram-white: #ffffff;
+
+  --color-bg: var(--bayram-navy-900);
+  --color-surface: var(--bayram-navy-700);
+  --color-accent: var(--bayram-sky-500);
+  --color-highlight: var(--bayram-gold-300);
+  --color-text: var(--bayram-white);
+  --color-text-muted: rgb(255 255 255 / 72%);
+  --color-on-accent: var(--bayram-navy-900);
+
+  --font-sans: "Nunito Variable", "Nunito", system-ui, -apple-system, "Segoe UI", sans-serif;
+
+  --radius-card: 20px;
+  --radius-button: 999px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --gutter: 16px;
+  --content-max: 480px;
+}
+
+/* The Mini App adapter sets data-theme from Telegram's colorScheme. */
+:root[data-theme="light"] {
+  --color-bg: #f4f8ff;
+  --color-surface: var(--bayram-white);
+  --color-text: var(--bayram-navy-900);
+  --color-text-muted: rgb(0 22 58 / 68%);
+}

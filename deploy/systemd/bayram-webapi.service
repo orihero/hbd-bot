@@ -34,8 +34,10 @@
 # CONNECTIONS. pool_size=3, max_overflow=2: bot 30 + worker 30 + admin 10 + payme 5 + this 5 =
 # 80 of a stock max_connections of 100. A SIXTH process re-argues that arithmetic.
 #
-# NOT YET WIRED INTO bayram-release, sudoers.d or cutover-to-bayram.sh (WEB_AND_MINI_APP_BUILD_PLAN
-# §4.8): installing this unit is a manual step until that lands. See 13-webapi.md section 5.
+# WIRED INTO bayram-release (UNITS, READY_PROBES, the import check and the wheel's static-asset
+# assertion), sudoers.d/bayram-deploy and cutover-to-bayram.sh (WEB_AND_MINI_APP_BUILD_PLAN
+# §4.8). Installing THIS FILE on the host is still a manual step, and it must happen before the
+# first bayram-release deploy of a wheel that carries the web API. See 13-webapi.md section 5.
 
 [Unit]
 Description=Bayram — web + Mini App API
