@@ -33,6 +33,7 @@ from bayram.contracts import (
     Order,
     OrderState,
     Result,
+    SaleChannel,
 )
 from bayram.db.attempts import name_verdicts_from_rows, verdict_row_values
 from bayram.db.base import utc_now
@@ -157,9 +158,10 @@ class SqlKitRepository:
                 # the customer READS in. Passing True here would let every brief stamp over
                 # a settings choice — the defect ``bayram.bot.gate`` names at gate.py:124-128.
                 is_language_authoritative=False,
-                # Only the bot creates orders today; the web order path (M1) must pass
-                # ``order.channel is SaleChannel.BOT`` instead (WEB_AND_MINI_APP_BUILD_PLAN §4.4).
-                is_bot_chat=True,
+                # A web or Mini App order is rendered to the library for a buyer who may never
+                # have opened the bot, so it must not mark them reachable by a broadcast
+                # (``users.bot_chat_started_at`` fails closed, WEB_AND_MINI_APP_BUILD_PLAN §4.4).
+                is_bot_chat=order.channel is SaleChannel.BOT,
                 now=now,
             )
             session.add(
@@ -170,6 +172,7 @@ class SqlKitRepository:
                     state=order.state,
                     correlation_id=order.correlation_id,
                     is_paid=order.state in _PAID_STATES,
+                    channel=order.channel,
                     created_at=order.created_at,
                     updated_at=order.updated_at,
                 )

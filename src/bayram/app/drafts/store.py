@@ -12,8 +12,8 @@ Two implementations, one per surface:
   read-and-park the settlement did before this port existed.
 * **The web and the Mini App** keep theirs in ``web_drafts`` (R4). :class:`WebDraftStore` is the
   protocol; ``bayram.app.drafts.web_store.SqlBackedWebDraftStore`` implements it (M1). The
-  settlement does not build one yet: no payment intent records which web draft it was opened
-  for until the web checkout lands, so a web intent is still announced without a render.
+  settlement builds one from the intent's ``web_draft_id`` (revision 0044), which the web
+  checkout records (``bayram.runtime.render_resume.web_draft_store``).
 
 Channel-neutral, like the rest of :mod:`bayram.app`: no aiogram, no FastAPI.
 """

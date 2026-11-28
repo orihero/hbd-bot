@@ -4,8 +4,8 @@
 shape; the CODES are this process's own (each process keeps its own taxonomy, §4.6), and the
 SPA branches on ``code``, never on ``message``.
 
-M0's codes plus M1's first routes (auth, catalog, drafts, lyrics — WEB_AND_MINI_APP_BUILD_PLAN
-§2). Checkout and orders add theirs when they land.
+M0's codes plus M1's routes (auth, catalog, drafts, lyrics, checkout, payments, orders —
+WEB_AND_MINI_APP_BUILD_PLAN §2).
 """
 
 from __future__ import annotations
@@ -63,6 +63,16 @@ class WebApiErrorCode(StrEnum):
     LYRICS_FAILED = "lyrics_failed"
     #: A genuine signed link past its expiry: the page should ask for a fresh one.
     LINK_EXPIRED = "link_expired"
+    #: The ``Idempotency-Key`` header is absent or not 8-40 of ``[A-Za-z0-9_-]``.
+    IDEMPOTENCY_KEY_INVALID = "idempotency_key_invalid"
+    #: The draft has already been paid for and its song started; it cannot be bought again.
+    ALREADY_ORDERED = "already_ordered"
+    #: This deployment does not sell on the web right now (no Rahmat rail, no pricing).
+    CHECKOUT_UNAVAILABLE = "checkout_unavailable"
+    #: The operator paused the checkout, or the owner switched Rahmat off. Try again later.
+    CHECKOUT_PAUSED = "checkout_paused"
+    #: Rahmat refused or could not be reached; nothing was charged.
+    CHECKOUT_FAILED = "checkout_failed"
     RANGE_NOT_SATISFIABLE = "range_not_satisfiable"
     METHOD_NOT_ALLOWED = "method_not_allowed"
     VALIDATION_FAILED = "validation_failed"
@@ -85,6 +95,11 @@ STATUS_BY_CODE: Final[dict[WebApiErrorCode, int]] = {
     WebApiErrorCode.LYRIC_CAP_REACHED: 429,
     WebApiErrorCode.LYRICS_FAILED: 502,
     WebApiErrorCode.LINK_EXPIRED: 410,
+    WebApiErrorCode.IDEMPOTENCY_KEY_INVALID: 400,
+    WebApiErrorCode.ALREADY_ORDERED: 409,
+    WebApiErrorCode.CHECKOUT_UNAVAILABLE: 503,
+    WebApiErrorCode.CHECKOUT_PAUSED: 503,
+    WebApiErrorCode.CHECKOUT_FAILED: 502,
     WebApiErrorCode.RANGE_NOT_SATISFIABLE: 416,
     WebApiErrorCode.METHOD_NOT_ALLOWED: 405,
     WebApiErrorCode.VALIDATION_FAILED: 422,

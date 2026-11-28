@@ -87,6 +87,7 @@ __all__ = [
     "PaymentIntentState",
     "PaymentIntent",
     "PaymentIntentOpener",
+    "ChannelIntentOpener",
 ]
 
 _LOG = get_logger(__name__)
@@ -172,6 +173,13 @@ class PurchaseRequest:
     #: from a client-supplied string (WEB_AND_MINI_APP_BUILD_PLAN §4.2). A resolver that
     #: answers ``None`` also means the process value. Inline rails ignore it.
     return_url: Callable[[str], str | None] | None = None
+    #: The surface the purchase is made on, recorded on the intent (``payment_intents.channel``)
+    #: so the settlement renders a web order to the library rather than into a chat. The bot
+    #: never sets it; a rail that cannot record a non-bot channel refuses such a request
+    #: rather than open an intent the settlement would treat as the bot's.
+    channel: SaleChannel = SaleChannel.BOT
+    #: The ``web_drafts`` row a web or Mini App purchase renders from. ``None`` for the bot.
+    web_draft_id: UUID | None = None
 
 
 class Purchase(BaseModel):
@@ -750,6 +758,11 @@ class PaymentIntent:
     #: ``bayram.runtime.render_resume.sale_channel_of`` to decide where a settled payment's
     #: render is announced.
     channel: SaleChannel = SaleChannel.BOT
+    #: The ``web_drafts`` row a web or Mini App intent was opened for —
+    #: ``payment_intents.web_draft_id`` (revision 0044). ``None`` for every bot intent, and for
+    #: a web intent whose draft the purge or ``/forget`` has since removed. The settlement reads
+    #: its draft from here (``bayram.runtime.render_resume.draft_store_for``).
+    web_draft_id: UUID | None = None
 
 
 @runtime_checkable
@@ -825,4 +838,38 @@ class PaymentIntentOpener(Protocol):
         could not write the row has told the caller something it must handle, and "the button
         did nothing and the process died" is not a way to handle it.
         """
+        ...
+
+
+@runtime_checkable
+class ChannelIntentOpener(PaymentIntentOpener, Protocol):
+    """:class:`PaymentIntentOpener` for a surface that is not the bot: it records the channel.
+
+    WEB_AND_MINI_APP_BUILD_PLAN §4.4. The same one additive write, with two more snapshots on
+    it — the sale channel and, for the web, the draft the payment renders from — so a
+    settlement in another process knows to render into the buyer's library. Still unable to
+    settle or cancel anything; the argument on :class:`PaymentIntentOpener` is unchanged.
+    ``bayram.db.payme.SqlPaymeLedger`` satisfies it. Kept off the bot's port so every bot-side
+    fake keeps compiling unchanged.
+    """
+
+    async def open_intent(
+        self,
+        *,
+        telegram_user_id: int,
+        product: Product,
+        amount_minor: int,
+        currency: str,
+        idempotency_key: str,
+        language: str,
+        merchant_id: str,
+        is_sandbox: bool,
+        plan_songs: int | None = None,
+        plan_days: int | None = None,
+        resume_order_id: UUID | None = None,
+        provider: str = "payme",
+        channel: SaleChannel = SaleChannel.BOT,
+        web_draft_id: UUID | None = None,
+    ) -> Result[PaymentIntent]:
+        """Open — or re-open — the intent for ``idempotency_key``, on ``channel``. Never raises."""
         ...

@@ -26,7 +26,9 @@ cancelled job again: that entry is written with ``final: false``, the replay the
 ``event`` entries after it, and a reader must keep waiting until it sees an end with
 ``final: true``.
 
-**No aiogram, no FastAPI.** The worker writes the stream and the web process reads it.
+**No aiogram, no FastAPI.** The worker writes the stream and the web process reads it. The
+wire format — key, fields, :class:`ProgressEnd` — lives in the leaf ``bayram.progress_stream``
+so the web API can read it without loading this package; every name is re-exported here.
 """
 
 from __future__ import annotations
@@ -34,7 +36,6 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
 from typing import Any, Final, Protocol
 from uuid import UUID
 
@@ -43,6 +44,16 @@ from bayram.errors import DeliveryError
 from bayram.logging import get_logger
 from bayram.pipeline.events import ProgressEvent, ProgressReporter, ProgressSink
 from bayram.pipeline.outcome import PipelineOutcome
+from bayram.progress_stream import (
+    END_FIELD,
+    EVENT_FIELD,
+    NON_FINAL_END_REASONS,
+    STREAM_MAXLEN,
+    STREAM_TTL_S,
+    ProgressEnd,
+    decode_end,
+    progress_stream_key,
+)
 from bayram.runtime.render.core import Deliverer, EndReason
 
 __all__ = [
@@ -64,34 +75,12 @@ __all__ = [
 
 _LOG = get_logger(__name__)
 
-#: Roughly how many entries a stream keeps. A run emits two frames for each of about eleven
-#: stages plus retries, so fifty holds a whole run with room for a few retried stages; trimming
-#: is approximate (``MAXLEN ~``), which lets Redis trim whole macro-nodes cheaply.
-STREAM_MAXLEN: Final[int] = 50
-
-#: Seconds a stream lives after its last write. Long enough for a buyer to reopen the page
-#: after the song lands; short enough that progress is not an archive of anything.
-STREAM_TTL_S: Final[int] = 3_600
-
 #: How long one write may take before it is abandoned. Progress is decoration: a Redis that
 #: hangs must not hold up a paid render.
 WRITE_TIMEOUT_S: Final[float] = 2.0
 
-#: The one field an event entry carries.
-EVENT_FIELD: Final[str] = "event"
-
-#: The one field an end entry carries.
-END_FIELD: Final[str] = "end"
-
-_KEY_PREFIX: Final[str] = "bayram:progress:"
-
 #: Where ARQ puts its Redis connection in every job context.
 REDIS_CTX_KEY: Final[str] = "redis"
-
-
-def progress_stream_key(order_id: UUID) -> str:
-    """The stream an order's progress is written to. One stream per order."""
-    return f"{_KEY_PREFIX}{order_id}"
 
 
 class ProgressStreamClient(Protocol):
@@ -107,23 +96,6 @@ class ProgressStreamClient(Protocol):
     ) -> Any: ...
 
     async def expire(self, name: str, time: int) -> Any: ...
-
-
-@dataclass(frozen=True, slots=True)
-class ProgressEnd:
-    """How a run ended, as written to the stream. ``reason`` is ``core.EndReason``.
-
-    ``final`` is ``False`` only for ``timed_out``: arq re-runs a cancelled job, so a reader
-    that sees a non-final end keeps waiting for the replay's events and its own end.
-    """
-
-    reason: str
-    user_message_key: str | None = None
-    final: bool = True
-
-
-#: End reasons after which the run carries on in a fresh attempt (see ``core.run_order``).
-NON_FINAL_END_REASONS: Final[frozenset[str]] = frozenset({"timed_out"})
 
 
 class RedisProgressSink:
@@ -275,17 +247,7 @@ def decode_entry(
         if EVENT_FIELD in decoded:
             return ProgressEvent.model_validate_json(decoded[EVENT_FIELD])
         if END_FIELD in decoded:
-            body = json.loads(decoded[END_FIELD])
-            reason = body.get("reason")
-            key = body.get("user_message_key")
-            final = body.get("final")
-            if not isinstance(reason, str):
-                return None
-            if not isinstance(key, str):
-                key = None
-            if not isinstance(final, bool):
-                final = reason not in NON_FINAL_END_REASONS
-            return ProgressEnd(reason=reason, user_message_key=key, final=final)
+            return decode_end(decoded[END_FIELD])
     except ValueError:
         return None
     return None

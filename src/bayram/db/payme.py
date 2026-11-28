@@ -191,6 +191,7 @@ def _intent_view(row: PaymentIntentRow) -> PaymentIntent:
         resume_order_id=row.resume_order_id,
         provider=row.provider,
         channel=row.channel,
+        web_draft_id=row.web_draft_id,
     )
 
 
@@ -279,11 +280,13 @@ class SqlPaymeLedger:
         resume_order_id: UUID | None = None,
         provider: str = PAYME_PROVIDER_NAME,
         channel: SaleChannel = SaleChannel.BOT,
+        web_draft_id: UUID | None = None,
     ) -> Result[PaymentIntent]:
-        """``PaymentIntentOpener.open_intent``, plus the store-only ``channel`` it records.
+        """``PaymentIntentOpener.open_intent``, plus the ``channel`` and web draft it records.
 
-        ``channel`` is not on the port yet (WEB_AND_MINI_APP_BUILD_PLAN §4.4): every caller
-        today is the bot, and the default writes exactly what the column's default would.
+        Neither is on the bot's port (WEB_AND_MINI_APP_BUILD_PLAN §4.4): the web checkout
+        reaches them through ``bayram.checkout.ChannelIntentOpener``, and the defaults write
+        exactly what the columns' defaults would, so a bot intent is unchanged.
         """
         return await run_guarded(
             "payme.open_intent",
@@ -301,6 +304,7 @@ class SqlPaymeLedger:
                 resume_order_id=resume_order_id,
                 provider=provider,
                 channel=channel,
+                web_draft_id=web_draft_id,
             ),
             telegram_user_id=telegram_user_id,
             idempotency_key=idempotency_key,
@@ -445,6 +449,7 @@ class SqlPaymeLedger:
         resume_order_id: UUID | None = None,
         provider: str = PAYME_PROVIDER_NAME,
         channel: SaleChannel = SaleChannel.BOT,
+        web_draft_id: UUID | None = None,
     ) -> PaymentIntent:
         """Insert-or-ignore, then read the WINNER back. A replay writes nothing.
 
@@ -489,6 +494,7 @@ class SqlPaymeLedger:
                 resume_order_id=resume_order_id,
                 now=now,
                 channel=channel,
+                web_draft_id=web_draft_id,
             )
             row = await intent_by_key(session, idempotency_key)
             if row is None:

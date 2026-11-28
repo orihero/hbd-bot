@@ -17,8 +17,15 @@ from typing import Final, Protocol
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from bayram.checkout import PaymentIntentOpener, Product, Purchase, PurchaseRequest
-from bayram.contracts import Err, Language, Result, err, ok
+from bayram.checkout import (
+    ChannelIntentOpener,
+    PaymentIntent,
+    PaymentIntentOpener,
+    Product,
+    Purchase,
+    PurchaseRequest,
+)
+from bayram.contracts import Err, Language, Result, SaleChannel, err, ok
 from bayram.db.guard import run_guarded
 from bayram.db.rhmt_sql import record_rhmt_invoice
 from bayram.errors import CheckoutError, CheckoutPausedError
@@ -112,8 +119,14 @@ class RhmtCheckoutProvider:
         plan_days: int,
         language_of: Callable[[], Language],
         paused: Callable[[], Awaitable[bool]],
+        channel_opener: ChannelIntentOpener | None = None,
     ) -> None:
+        """``channel_opener`` is the web API's: the same store as ``opener``, typed so it may
+        record a sale channel and a web draft. The bot passes none, and a request for another
+        channel is then refused before any intent is opened (WEB_AND_MINI_APP_BUILD_PLAN §4.4).
+        """
         self._opener = opener
+        self._channel_opener = channel_opener
         self._client = client
         self._invoices = invoices
         self._store_id = store_id
@@ -149,21 +162,7 @@ class RhmtCheckoutProvider:
         language = self._language_of()
         lang_code = language.value if isinstance(language, Language) else str(language)
 
-        is_plan = request.product is Product.STARTER
-        intent_res = await self._opener.open_intent(
-            telegram_user_id=request.telegram_user_id,
-            product=request.product,
-            amount_minor=request.amount_minor,
-            currency=request.currency,
-            idempotency_key=request.idempotency_key,
-            language=lang_code,
-            merchant_id=str(self._store_id),
-            is_sandbox=self._is_sandbox,
-            plan_songs=self._plan_songs if is_plan else None,
-            plan_days=self._plan_days if is_plan else None,
-            resume_order_id=request.resume_order_id,
-            provider=RHMT_PROVIDER_NAME,
-        )
+        intent_res = await self._open_intent(request, lang_code)
 
         if isinstance(intent_res, Err):
             _LOG.error(
@@ -265,6 +264,59 @@ class RhmtCheckoutProvider:
                 is_paid=False,
                 checkout_url=invoice.checkout_url,
             )
+        )
+
+    async def _open_intent(self, request: PurchaseRequest, lang_code: str) -> Result[PaymentIntent]:
+        """Open the intent — through the channel opener for anything but a bot purchase.
+
+        A bot request takes exactly the call it always did. A web or Mini App request must be
+        recorded as one, or the settlement would treat the intent as the bot's and look for a
+        chat the buyer may not have; without a channel opener it is refused, nothing opened.
+        """
+        is_plan = request.product is Product.STARTER
+        plan_songs = self._plan_songs if is_plan else None
+        plan_days = self._plan_days if is_plan else None
+        if request.channel is SaleChannel.BOT and request.web_draft_id is None:
+            return await self._opener.open_intent(
+                telegram_user_id=request.telegram_user_id,
+                product=request.product,
+                amount_minor=request.amount_minor,
+                currency=request.currency,
+                idempotency_key=request.idempotency_key,
+                language=lang_code,
+                merchant_id=str(self._store_id),
+                is_sandbox=self._is_sandbox,
+                plan_songs=plan_songs,
+                plan_days=plan_days,
+                resume_order_id=request.resume_order_id,
+                provider=RHMT_PROVIDER_NAME,
+            )
+        if self._channel_opener is None:
+            _LOG.error(
+                "a non-bot purchase reached a rahmat provider that cannot record its channel",
+                extra={"event": "rhmt.channel_unrecordable", "channel": request.channel.value},
+            )
+            return err(
+                CheckoutError(
+                    "this rail cannot record the purchase's sale channel; nothing was opened",
+                    context={"channel": request.channel.value},
+                )
+            )
+        return await self._channel_opener.open_intent(
+            telegram_user_id=request.telegram_user_id,
+            product=request.product,
+            amount_minor=request.amount_minor,
+            currency=request.currency,
+            idempotency_key=request.idempotency_key,
+            language=lang_code,
+            merchant_id=str(self._store_id),
+            is_sandbox=self._is_sandbox,
+            plan_songs=plan_songs,
+            plan_days=plan_days,
+            resume_order_id=request.resume_order_id,
+            provider=RHMT_PROVIDER_NAME,
+            channel=request.channel,
+            web_draft_id=request.web_draft_id,
         )
 
     def _return_url_for(self, request: PurchaseRequest, public_ref: str) -> str:

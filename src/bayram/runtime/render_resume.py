@@ -142,9 +142,12 @@ channel (:func:`sale_channel_of`), before any draft store is built:
 
 The draft is read through the :class:`bayram.app.drafts.store.DraftStore` port rather than from
 the aiogram FSM directly. :class:`FsmDraftStore` is the bot's — the same reads and the same
-park this module always did. The web's ``WebDraftStore`` is a protocol slot whose
-implementation lands with ``web_drafts`` in M1; until ``payment_intents`` records the channel a
-purchase was made on (R4), every intent is a bot intent.
+park this module always did. A web or Mini App intent names its ``web_drafts`` row
+(``payment_intents.web_draft_id``, revision 0044), and its store is
+``bayram.app.drafts.web_store.SqlBackedWebDraftStore``, scoped to the intent's buyer. Its
+render has no chat: :class:`LibraryProgressTarget` posts no frame, and the order is submitted
+with a ``LibraryTarget`` — the ``deliver_to_library`` job, whose progress is the order's Redis
+stream (WEB_AND_MINI_APP_BUILD_PLAN §4.2 item 3, §4.3).
 """
 
 from __future__ import annotations
@@ -159,6 +162,7 @@ from aiogram.fsm.storage.base import BaseStorage, StorageKey
 
 from bayram.app.checkout.return_urls import SaleChannel
 from bayram.app.drafts.store import DraftStore, ParkedDraft, WebDraftStore
+from bayram.app.drafts.web_store import SqlBackedWebDraftStore
 from bayram.app.ordering.service import ProgressAddress, ProgressTarget
 from bayram.bot.cleanup import SCREEN_MESSAGE_ID_KEY, ids_of, retire_message_id
 from bayram.bot.draft import load_draft
@@ -169,15 +173,18 @@ from bayram.bot.states import Wizard
 from bayram.checkout import PaymentIntent
 from bayram.contracts import Err, Language, Order, OrderState, is_err
 from bayram.db.base import utc_now
+from bayram.db.web_drafts import SqlWebDrafts
 from bayram.logging import correlation_scope, current_correlation_id, get_logger, new_correlation_id
 from bayram.payme.ports import PaymeLedger
 from bayram.runtime.container import AppContainer
+from bayram.runtime.render.targets import LibraryTarget
 from bayram.runtime.submitter import ArqOrderSubmitter
 
 __all__ = [
     "ChatProgressTarget",
     "DraftStore",
     "FsmDraftStore",
+    "LibraryProgressTarget",
     "ParkedDraft",
     "ResumeAssessment",
     "ResumeDecision",
@@ -199,6 +206,7 @@ _LOG = get_logger(__name__)
 #: the ctx-key tests in ``tests/test_runtime/test_wiring.py``, which assert the literals.
 STORAGE_CTX_KEY: Final[str] = "fsm_storage"
 REDIS_CTX_KEY: Final[str] = "redis"
+CONTAINER_CTX_KEY: Final[str] = "container"
 
 
 @dataclass(frozen=True, slots=True)
@@ -422,6 +430,27 @@ class ChatProgressTarget:
         return ProgressAddress(chat_id=self._chat_id, message_id=sent.message_id)
 
 
+class LibraryProgressTarget:
+    """The web and Mini App :class:`~bayram.app.ordering.service.ProgressTarget`.
+
+    There is no chat and no frame to post: the buyer watches the order's progress stream
+    (``bayram:progress:{order_id}``, read by the web API's SSE route), which is keyed by the
+    order id alone. :meth:`start` therefore always succeeds, and :func:`resume_render` submits
+    the order with a ``LibraryTarget`` instead of the chat address. The address it returns is
+    a placeholder (``message_id`` 0) that nothing sends to; the web draft's park ignores it.
+    """
+
+    __slots__ = ("_telegram_user_id",)
+
+    def __init__(self, *, telegram_user_id: int) -> None:
+        self._telegram_user_id = telegram_user_id
+
+    async def start(
+        self, *, language: Language, recipient_name: str | None
+    ) -> ProgressAddress | None:
+        return ProgressAddress(chat_id=self._telegram_user_id, message_id=0)
+
+
 def sale_channel_of(intent: PaymentIntent) -> SaleChannel:
     """The surface ``intent`` was bought on: ``payment_intents.channel``, as stored.
 
@@ -449,21 +478,58 @@ def fsm_draft_store(ctx: Mapping[str, Any], bot: Bot, intent: PaymentIntent) -> 
     return FsmDraftStore(storage, bot=bot, telegram_user_id=telegram_user_id)
 
 
+def web_draft_store(
+    container: AppContainer | None, intent: PaymentIntent, *, channel: SaleChannel
+) -> DraftStore | None:
+    """The web or Mini App draft store for ``intent``, or ``None`` when none can be built.
+
+    Scoped to the intent's buyer as well as its draft id (``get_for_account``), so an intent
+    can never read or park somebody else's draft. ``None`` — logged — when the intent names no
+    draft (opened before revision 0044, or its draft was purged), the buyer was erased, or the
+    worker has no session factory; the settlement then starts no render (``no_storage``).
+    """
+    telegram_user_id = intent.telegram_user_id
+    draft_id = intent.web_draft_id
+    session_factory = None if container is None else container.session_factory
+    if telegram_user_id is None or draft_id is None or session_factory is None:
+        _LOG.warning(
+            "a web payment names no draft this worker can read; its render cannot be resumed",
+            extra={
+                "public_ref": intent.public_ref,
+                "channel": channel.value,
+                "has_draft_id": draft_id is not None,
+                "has_session_factory": session_factory is not None,
+            },
+        )
+        return None
+    return SqlBackedWebDraftStore(
+        SqlWebDrafts(session_factory),
+        draft_id=draft_id,
+        telegram_user_id=telegram_user_id,
+        channel=channel,
+    )
+
+
 def draft_store_for(
-    ctx: Mapping[str, Any], bot: Bot, intent: PaymentIntent, *, channel: SaleChannel
+    ctx: Mapping[str, Any],
+    bot: Bot,
+    intent: PaymentIntent,
+    *,
+    channel: SaleChannel,
 ) -> DraftStore | None:
     """The draft store for ``intent`` on ``channel``. ``None`` means no render can be planned.
 
-    The web and Mini App store lands in M1 with ``web_drafts``; until then a non-bot channel
-    has none, and its settlement is announced without a render (``no_storage``).
+    The bot's is the chat's FSM entry (:func:`fsm_draft_store`); the web's and the Mini App's
+    is the ``web_drafts`` row the intent names (:func:`web_draft_store`), read through the
+    session factory of the job context's container. The signature mirrors the context-only
+    shape of :func:`fsm_draft_store` on purpose: the settlement tests swap this function for a
+    ``(ctx, bot, intent, *, channel)`` fake.
     """
     if channel is SaleChannel.BOT:
         return fsm_draft_store(ctx, bot, intent)
-    _LOG.warning(
-        "no draft store for this sale channel yet; a paid render cannot be resumed",
-        extra={"public_ref": intent.public_ref, "channel": channel.value},
-    )
-    return None
+    found = ctx.get(CONTAINER_CTX_KEY)
+    container = found if isinstance(found, AppContainer) else None
+    return web_draft_store(container, intent, channel=channel)
 
 
 def progress_target_for(
@@ -471,14 +537,16 @@ def progress_target_for(
 ) -> ProgressTarget | None:
     """Where a resumed render's first progress frame goes. ``None``: no render can start.
 
-    The bot's is a fresh message in the customer's chat. The web's (a library entry and its
-    progress stream) lands with the render-job split (WEB_AND_MINI_APP_BUILD_PLAN §4.3).
+    The bot's is a fresh message in the customer's chat. The web's and the Mini App's is the
+    order's progress stream (:class:`LibraryProgressTarget`): nothing is posted anywhere.
     """
-    if channel is SaleChannel.BOT and intent.telegram_user_id is not None:
+    if intent.telegram_user_id is None:
+        return None
+    if channel is SaleChannel.BOT:
         return ChatProgressTarget(
             bot, chat_id=intent.telegram_user_id, public_ref=intent.public_ref
         )
-    return None
+    return LibraryProgressTarget(telegram_user_id=intent.telegram_user_id)
 
 
 async def plan_resume(
@@ -589,6 +657,9 @@ async def plan_resume(
                 correlation_id=current_correlation_id() or new_correlation_id(),
                 created_at=now,
                 updated_at=now,
+                # The surface the payment was made on: a web order must not mark its buyer
+                # as having a bot chat (``orders.channel``, ``users.bot_chat_started_at``).
+                channel=sale_channel_of(intent),
             ),
             name=None if recipient is None else recipient.display,
             # From the DRAFT and not from ``intent.language``. The intent's language is the
@@ -687,11 +758,18 @@ async def _resume(
 
     # 5. Persist, then enqueue — through the one class that owns that sequence, rather than
     #    restating it here. See ``runtime.submitter``'s docstring on why the order matters.
-    submitted = await ArqOrderSubmitter(redis, container.repository).submit(
-        plan.order.with_state(OrderState.AUTHORIZED, now=utc_now()),
-        chat_id=address.chat_id,
-        progress_message_id=address.message_id,
-    )
+    authorized = plan.order.with_state(OrderState.AUTHORIZED, now=utc_now())
+    submitter = ArqOrderSubmitter(redis, container.repository)
+    if isinstance(progress, LibraryProgressTarget):
+        # A web or Mini App order: the kit goes to the buyer's library, under the same
+        # deterministic job id a bot submit would use (WEB_AND_MINI_APP_BUILD_PLAN §4.3).
+        submitted = await submitter.submit(authorized, target=LibraryTarget())
+    else:
+        submitted = await submitter.submit(
+            authorized,
+            chat_id=address.chat_id,
+            progress_message_id=address.message_id,
+        )
     if is_err(submitted):
         _LOG.error(
             "a paid render could not be queued",

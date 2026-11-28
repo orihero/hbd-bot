@@ -73,7 +73,7 @@ from datetime import datetime, timedelta
 from typing import Any, Final
 
 from aiogram import Bot
-from aiogram.exceptions import TelegramAPIError, TelegramForbiddenError
+from aiogram.exceptions import TelegramAPIError, TelegramBadRequest, TelegramForbiddenError
 from aiogram.fsm.storage.base import BaseStorage, StorageKey
 from aiogram.types import InlineKeyboardMarkup, Message
 from arq.worker import Retry
@@ -490,8 +490,8 @@ async def notify_payment_settled(ctx: Mapping[str, Any], public_ref: str) -> Non
     of the other two is chosen by the surface the purchase was made on. A bot order notifies
     then renders (:func:`_notify_then_render`, unchanged); a web or Mini App order renders to
     the library then notifies best effort (:func:`_render_then_notify`), so a buyer the bot
-    cannot message still gets the song. Until ``payment_intents`` records a channel (R4) every
-    intent is a bot intent.
+    cannot message still gets the song. The channel is ``payment_intents.channel`` (revision
+    0041); a web intent also names its draft (``web_draft_id``, revision 0044).
 
     The gateway is untouched by all of this. Its payload is still one string, it still holds no
     Telegram token, and it still cannot settle anything the bot could not.
@@ -672,6 +672,7 @@ async def _render_then_notify(s: _Settlement) -> None:
         text=text,
         public_ref=public_ref,
         markup=None,
+        is_best_effort=True,
     )
     if is_sent:
         await _stamp_announced(s)
@@ -824,6 +825,7 @@ async def _send(
     text: str,
     public_ref: str,
     markup: InlineKeyboardMarkup | None,
+    is_best_effort: bool = False,
 ) -> bool:
     """Put the sentence in the chat. ``True`` when it landed and the stamp should follow.
 
@@ -862,6 +864,24 @@ async def _send(
                 "is_blocked_by_customer": is_blocked_by_customer(exc),
                 "failure": repr(exc),
             },
+        )
+        await _stamp_unreachable(ledger, public_ref=public_ref)
+        return False
+    except TelegramBadRequest as exc:
+        if not is_best_effort:
+            _LOG.warning(
+                "the settled-payment message did not send",
+                extra={"public_ref": public_ref, "chat_id": chat_id, "failure": repr(exc)},
+            )
+            _retry_or_give_up(ctx, public_ref=public_ref, reason="telegram_error")
+            return False
+        # A web or Mini App buyer who never started the bot: Telegram answers "chat not found"
+        # (a 400, not a 403), and no retry will change that. The song is already in their
+        # library (``_render_then_notify`` renders first), so the courtesy message is dropped
+        # and stamped like an unreachable chat, or the sweep would re-enqueue it forever.
+        _LOG.info(
+            "a web buyer has no bot chat; the settled-payment message was skipped",
+            extra={"public_ref": public_ref, "chat_id": chat_id, "failure": repr(exc)},
         )
         await _stamp_unreachable(ledger, public_ref=public_ref)
         return False

@@ -440,6 +440,7 @@ async def insert_intent(
     resume_order_id: UUID | None,
     now: datetime,
     channel: SaleChannel = SaleChannel.BOT,
+    web_draft_id: UUID | None = None,
 ) -> bool:
     """Open one payment. ``True`` when THIS caller wrote it, ``False`` on a replayed key.
 
@@ -483,6 +484,9 @@ async def insert_intent(
             # The surface the sale started on (WEB_AND_MINI_APP_BUILD_PLAN §4.4). Written once,
             # by the insert, and never updated: a replayed key keeps the winner's channel.
             "channel": channel,
+            # The web draft this payment renders from (revision 0044); NULL for the bot. Like
+            # the channel, written by the winning insert only.
+            "web_draft_id": web_draft_id,
             "state": PaymentIntentState.PENDING,
             "active_transaction_id": None,
             "valid_until": valid_until,

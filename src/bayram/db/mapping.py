@@ -207,6 +207,7 @@ def to_order(row: OrderRow, brief_row: BriefRow) -> Order:
         correlation_id=row.correlation_id,
         created_at=row.created_at,
         updated_at=row.updated_at,
+        channel=row.channel,
     )
 
 

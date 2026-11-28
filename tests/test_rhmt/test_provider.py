@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from uuid import UUID, uuid4
 
 from bayram.checkout import (
     CompositeCheckoutProvider,
@@ -14,7 +16,7 @@ from bayram.checkout import (
     Purchase,
     PurchaseRequest,
 )
-from bayram.contracts import Err, Language, Ok, Result, err, ok
+from bayram.contracts import Err, Language, Ok, Result, SaleChannel, err, ok
 from bayram.errors import CheckoutError, CheckoutPausedError, PaymentError
 from bayram.rhmt.client import RhmtInvoice
 from bayram.rhmt.ports import RHMT_PROVIDER_NAME
@@ -531,3 +533,91 @@ async def test_a_price_cut_also_keeps_the_intents_amount() -> None:
     assert isinstance(res, Ok)
     assert [c["amount_minor"] for c in client.invoice_calls] == [700000, 700000]
     assert res.value.amount_minor == 700000
+
+
+# ---------------------------------------------------------------------------
+# A non-bot purchase records its channel (WEB_AND_MINI_APP_BUILD_PLAN §4.4)
+# ---------------------------------------------------------------------------
+class FakeChannelOpener(FakeOpener):
+    """The web API's opener: the bot's call plus the channel and the web draft."""
+
+    async def open_intent(
+        self,
+        *,
+        channel: SaleChannel = SaleChannel.BOT,
+        web_draft_id: UUID | None = None,
+        **fields: Any,
+    ) -> Result[PaymentIntent]:
+        opened = await super().open_intent(**fields)
+        self.calls[-1].update({"channel": channel, "web_draft_id": web_draft_id})
+        return opened
+
+
+def _web_single(draft_id: UUID) -> PurchaseRequest:
+    return replace(_single(), channel=SaleChannel.WEB, web_draft_id=draft_id)
+
+
+async def test_a_web_purchase_records_its_channel_and_draft_on_the_intent() -> None:
+    # Arrange
+    bot_side, web_side = FakeOpener(), FakeChannelOpener()
+    provider = RhmtCheckoutProvider(
+        opener=bot_side,
+        client=FakeRhmtClient(),  # type: ignore[arg-type]
+        invoices=FakeInvoiceStore(),
+        store_id=1010,
+        callback_url="https://pay.bayrambot.uz/rhmt/callback",
+        return_url="https://t.me/BayramBot",
+        is_sandbox=False,
+        plan_songs=12,
+        plan_days=30,
+        language_of=lambda: Language.UZ_LATN,
+        paused=_not_paused,
+        channel_opener=web_side,
+    )
+    draft_id = uuid4()
+
+    # Act
+    charged = await provider.charge(_web_single(draft_id))
+
+    # Assert — opened through the channel opener, never the bot's port.
+    assert isinstance(charged, Ok)
+    assert bot_side.calls == []
+    assert web_side.calls[0]["channel"] is SaleChannel.WEB
+    assert web_side.calls[0]["web_draft_id"] == draft_id
+
+
+async def test_a_web_purchase_is_refused_by_a_provider_that_cannot_record_its_channel() -> None:
+    # Arrange — the bot's provider: no channel opener.
+    invoices = FakeInvoiceStore()
+    client = FakeRhmtClient()
+    provider = _provider(client, invoices)
+
+    # Act
+    charged = await provider.charge(_web_single(uuid4()))
+
+    # Assert — refused before any intent or invoice exists.
+    assert isinstance(charged, Err)
+    assert isinstance(charged.error, CheckoutError)
+    assert client.invoice_calls == []
+    assert invoices.calls == []
+
+
+async def test_a_bot_purchase_still_takes_the_bots_port() -> None:
+    opener = FakeOpener()
+    provider = RhmtCheckoutProvider(
+        opener=opener,
+        client=FakeRhmtClient(),  # type: ignore[arg-type]
+        invoices=FakeInvoiceStore(),
+        store_id=1010,
+        callback_url="https://pay.bayrambot.uz/rhmt/callback",
+        return_url="https://t.me/BayramBot",
+        is_sandbox=True,
+        plan_songs=12,
+        plan_days=30,
+        language_of=lambda: Language.UZ_LATN,
+        paused=_not_paused,
+        channel_opener=FakeChannelOpener(),
+    )
+
+    assert isinstance(await provider.charge(_single()), Ok)
+    assert len(opener.calls) == 1

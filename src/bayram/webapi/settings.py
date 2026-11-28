@@ -233,6 +233,12 @@ class WebApiSettings(DomainSettings):
     #: Same name and meaning as ``Settings.rhmt_checkout_base_url``: an explicit Rahmat API
     #: host that wins over ``.env.rhmt``'s derived one, as it does in the bot.
     rhmt_checkout_base_url: str = Field(default="", max_length=255)
+    #: Same name and meaning as ``Settings.rhmt_callback_url``: where Rahmat posts the payment
+    #: callback (the gateway on ``pay.bayrambot.uz``). Blank: ``.env.rhmt``'s value, as in the bot.
+    rhmt_callback_url: str = Field(default="", max_length=255)
+    #: Same name, meaning and default as ``Settings.payme_intent_ttl_s``: how long a web intent
+    #: (and so its Rahmat invoice) stays payable. Mirror the bot's value.
+    payme_intent_ttl_s: int = Field(default=43_200, ge=60, le=86_400)
 
     # -- validators ----------------------------------------------------------
     @field_validator("webapi_public_origin", "webapi_share_origin")

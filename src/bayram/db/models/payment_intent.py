@@ -358,3 +358,14 @@ class PaymentIntentRow(Base, TimestampMixin):
         default=SaleChannel.BOT,
         server_default=SaleChannel.BOT.value,
     )
+    #: The ``web_drafts`` row a web or Mini App intent was opened for (revision 0044,
+    #: WEB_AND_MINI_APP_BUILD_PLAN §4.2 item 3): where the settlement finds the draft it
+    #: renders, since a web buyer has no chat FSM. ``ON DELETE SET NULL`` — the draft purge and
+    #: ``/forget`` never take a payment's history with them; a NULL simply starts no render.
+    #: NULL for every bot intent. Written once by the insert.
+    web_draft_id: Mapped[UUID | None] = mapped_column(
+        sa.Uuid,
+        sa.ForeignKey("web_drafts.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )

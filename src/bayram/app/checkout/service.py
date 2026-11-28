@@ -32,6 +32,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Literal
+from uuid import UUID
 
 from bayram.app.catalog.pricing import Pricing, effective_price
 from bayram.app.checkout.return_urls import SaleChannel, return_url_resolver
@@ -176,6 +177,7 @@ class CheckoutService:
         rail: str | None,
         idem_key: str,
         channel: SaleChannel = SaleChannel.BOT,
+        web_draft_id: UUID | None = None,
     ) -> CheckoutOutcome:
         """Charge ``product`` for ``account`` under ``idem_key`` on ``rail`` (``None`` = default).
 
@@ -190,6 +192,10 @@ class CheckoutService:
         channel and the intent's own ``public_ref`` (:mod:`bayram.app.checkout.return_urls`);
         this method takes no URL, so no client string can ever become one. The bot's default
         puts nothing on the request, which keeps its return URL exactly as it was.
+
+        ``channel`` and ``web_draft_id`` are also recorded on the intent, so the settlement
+        renders a web or Mini App order into the buyer's library from that draft
+        (WEB_AND_MINI_APP_BUILD_PLAN §4.2 item 3). The bot passes neither.
         """
         refusal = self.unavailable(rail)
         if refusal is not None:
@@ -212,6 +218,8 @@ class CheckoutService:
                 # settlement in another process can start it. An inline rail ignores it.
                 resume_order_id=resume,
                 return_url=return_url_resolver(channel),
+                channel=SaleChannel(channel),
+                web_draft_id=web_draft_id,
             )
         )
         if isinstance(charged, Err):

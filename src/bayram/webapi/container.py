@@ -3,13 +3,14 @@
 **Emphatically not** ``bayram.runtime.container.build_container``: that builds the vendor
 adapters, an ffmpeg post-processor and a Telegram ``Bot`` from the model that holds every
 outbound credential. The web API renders nothing and messages nobody — it enqueues work for the
-worker — so none of that may be in its address space. No HTTP client is built here either: the
-Rahmat client for the checkout (M1) is built from :func:`bayram.webapi.boot.rhmt_credentials_for`
-when that route lands.
+worker — so none of that may be in its address space. The two HTTP clients it does hold are
+Turnstile's and Rahmat's: the checkout's rail (:mod:`bayram.webapi.checkout_rail`) is built from
+:func:`bayram.webapi.boot.rhmt_credentials_for`, the values the boot refusal judges.
 
 **Connections.** ``3 + 2``, like the gateway. With bot 30, worker 30, admin 10 and gateway 5
 that is 80 of a stock ``max_connections`` of 100; docs/deployment/13-webapi.md re-argues it.
-Every route here is one short read with no vendor call inside it.
+Every route here is one short read with no vendor call inside it — except the checkout's one
+Rahmat invoice call, which holds no database connection while it waits.
 
 **Redis is lazy**, as for the gateway and the admin panel: ``Redis.from_url`` does not connect,
 so a Redis outage degrades ``/readyz`` instead of stopping the boot.
@@ -52,7 +53,9 @@ from bayram.logging import get_logger
 from bayram.lyric_budget import LyricBudgetStore, resolve_lyric_budget_policy
 from bayram.media_urls import MIN_SECRET_BYTES, HmacMediaSigner
 from bayram.payments import CreditGatedPaymentProvider, NoopPaymentProvider
+from bayram.rhmt.settings import RhmtSettings
 from bayram.storage import LocalFileStorage
+from bayram.webapi.checkout_rail import WebRahmatRail, build_web_rahmat_rail
 from bayram.webapi.limiter import CounterStore, RedisCounterStore, WebLimiter
 from bayram.webapi.settings import WebApiSettings
 from bayram.webapi.turnstile import HttpTurnstileVerifier, TurnstileVerifier
@@ -101,6 +104,10 @@ class WebApiContainer:
     turnstile: TurnstileVerifier | None = None
     lyric_writer: LyricWriter | None = None
     http_client: httpx.AsyncClient | None = None
+    # -- M1 part 2: the checkout and the library --
+    #: The Rahmat rail (``bayram.webapi.checkout_rail``); ``None`` without credentials, which
+    #: production refuses at boot — ``POST /api/checkout`` then answers 503.
+    rahmat: WebRahmatRail | None = None
 
     @property
     def limiter(self) -> WebLimiter | None:
@@ -120,7 +127,15 @@ class WebApiContainer:
         return isinstance(self.render_gate, NoopPaymentProvider)
 
     async def aclose(self) -> None:
-        """Release the HTTP client, Redis and the pool, reporting each failure separately."""
+        """Release the HTTP clients, Redis and the pool, reporting each failure separately."""
+        if self.rahmat is not None:
+            try:
+                await self.rahmat.aclose()
+            except Exception as exc:
+                _LOGGER.warning(
+                    "the Rahmat client did not close cleanly",
+                    extra={"event": "webapi.container.rhmt_close_failed", "detail": repr(exc)},
+                )
         if self.http_client is not None:
             try:
                 await self.http_client.aclose()
@@ -188,11 +203,13 @@ async def build_webapi_container(
     *,
     clock: Callable[[], datetime] = utc_now,
     with_credits: bool = True,
+    rhmt_settings: RhmtSettings | None = None,
 ) -> WebApiContainer:
     """Build everything from configuration. No I/O beyond the SQLite schema shortcut.
 
     ``with_credits=False`` exists for the one test that proves the free-gate refusal fires; no
-    caller in ``src/`` passes it.
+    caller in ``src/`` passes it. ``rhmt_settings`` is the lifespan's (a test's fixed Rahmat
+    model); ``None`` reads ``.env.rhmt`` as every other process does.
     """
     engine = create_engine(
         settings.database_url, pool_size=WEBAPI_POOL_SIZE, max_overflow=WEBAPI_MAX_OVERFLOW
@@ -225,4 +242,7 @@ async def build_webapi_container(
         turnstile=_turnstile(settings, http_client),
         lyric_writer=None,
         http_client=http_client,
+        rahmat=build_web_rahmat_rail(
+            settings, session_factory=session_factory, redis=redis, rhmt_settings=rhmt_settings
+        ),
     )

@@ -6,6 +6,9 @@ WEB_AND_MINI_APP_BUILD_PLAN §2, §4.5, §4.6. ``uvicorn bayram.webapi.app:app``
 * ``/healthz``, ``/readyz`` — :mod:`bayram.webapi.routers.health`;
 * M1: ``/api/auth/*``, ``/api/catalog``, ``/api/drafts/*`` and ``/api/drafts/{id}/lyrics`` —
   :mod:`bayram.webapi.routers.auth`, ``.catalog``, ``.drafts`` and ``.lyrics``;
+* M1: ``POST /api/checkout`` (Rahmat only), ``GET /api/payments/{ref}`` (the return page's
+  poll), ``GET /api/orders[/{id}[/events]]`` (the library and its SSE progress) —
+  :mod:`bayram.webapi.routers.checkout`, ``.payments`` and ``.orders``;
 * ``/m/{exp}/{sig}/{key}`` — :mod:`bayram.webapi.routers.media`;
 * ``/assets/*`` and the shell everywhere else — the built SPA from ``static/`` (gitignored,
   built by the release), with the per-response style nonce. With no bundle built, a
@@ -60,10 +63,13 @@ from bayram.webapi.csp import build_security_policy
 from bayram.webapi.errors import handle_unexpected, install_error_handlers
 from bayram.webapi.routers.auth import build_auth_router
 from bayram.webapi.routers.catalog import build_catalog_router
+from bayram.webapi.routers.checkout import build_checkout_router
 from bayram.webapi.routers.drafts import build_drafts_router
 from bayram.webapi.routers.health import build_health_router
 from bayram.webapi.routers.lyrics import build_lyrics_router
 from bayram.webapi.routers.media import build_media_router
+from bayram.webapi.routers.orders import build_orders_router
+from bayram.webapi.routers.payments import build_payments_router
 from bayram.webapi.settings import (
     DEFAULT_PUBLIC_ORIGIN,
     WebApiSettings,
@@ -189,7 +195,9 @@ def _lifespan_factory(
         refuse_an_unsafe_rahmat(settings, rhmt_settings=preset_rhmt)
         refuse_missing_web_secrets(settings)
         refuse_insecure_origins(settings)
-        container = preset_container or await build_webapi_container(settings)
+        container = preset_container or await build_webapi_container(
+            settings, rhmt_settings=preset_rhmt
+        )
         try:
             refuse_a_free_render_gate(container)
         except BaseException:
@@ -268,6 +276,9 @@ def create_app(
     application.include_router(build_catalog_router())
     application.include_router(build_drafts_router())
     application.include_router(build_lyrics_router())
+    application.include_router(build_checkout_router())
+    application.include_router(build_payments_router())
+    application.include_router(build_orders_router())
     return application
 
 

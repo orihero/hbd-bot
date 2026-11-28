@@ -13,9 +13,9 @@ Mini App identity = initData) and `DECISIONS.md D30`.
 > is a step to perform. Statements carry `[TREE 2026-11-27]` when read off the code; `[HOST <date>]`
 > only once somebody has checked them on `aizu`.
 
-> **M0 ships probes and media only.** `/healthz`, `/readyz` and `/m/` are real. There are no
-> `/api/*` routes yet (M1: auth, drafts, checkout, orders, SSE), no `/g/` share pages, and no built
-> SPA — in production the shell answers 404 until a release ships one.
+> **M0 shipped probes and media; M1 adds the API** — auth, catalog, drafts and lyrics (§7.1),
+> checkout, payments and the library with SSE progress (§7.2). There are no `/g/` share pages yet
+> and no built SPA — in production the shell answers 404 until a release ships one.
 
 ---
 
@@ -95,9 +95,10 @@ boot — it runs the web ledger or plan on different terms from the bot's. The f
 `BAYRAM_QUEUE_JOB_TIMEOUT_S`, `BAYRAM_QUEUE_MAX_TRIES`, `BAYRAM_PROVIDER_BACKOFF_BASE_S`,
 `BAYRAM_LYRIC_WRITES_PER_DAY`, `BAYRAM_CHECKOUT_PROVIDER`, `BAYRAM_CHECKOUTUZ_ENABLED`,
 `BAYRAM_AUTO_RENDER_ON_PAYMENT` — each one only if the bot's file sets it (an unset variable is the
-same default in both processes). Plus the Rahmat public mirrors: `BAYRAM_RHMT_IS_SANDBOX`, and —
+same default in both processes). Plus the Rahmat public mirrors: `BAYRAM_RHMT_IS_SANDBOX`,
+`BAYRAM_PAYME_INTENT_TTL_S` (how long a web intent and its Rahmat invoice stay payable), and —
 only if the bot keeps them in its own file rather than in `.env.rhmt` — `BAYRAM_RHMT_APPLICATION_ID`,
-`BAYRAM_RHMT_STORE_ID`, `BAYRAM_RHMT_CHECKOUT_BASE_URL`.
+`BAYRAM_RHMT_STORE_ID`, `BAYRAM_RHMT_CHECKOUT_BASE_URL`, `BAYRAM_RHMT_CALLBACK_URL`.
 
 A quick drift check on the host (names only, no values):
 
@@ -266,6 +267,38 @@ They are separate keys so that each is a separate decision.
   `lyrics_unavailable` in every deployment until it does (WEB_AND_MINI_APP_BUILD_PLAN §4.4 M1
   status).
 
+## 7.2 Checkout, payments and the library (M1)
+
+`[TREE 2026-11-28]` `bayram.webapi.routers.checkout`, `.payments`, `.orders`;
+`bayram.webapi.checkout_rail`:
+
+- **`POST /api/checkout`** (`{"draftId"}` + an `Idempotency-Key` header, 8–40 of
+  `[A-Za-z0-9_-]`, else **400** `idempotency_key_invalid`) needs a signed-in account (**401**)
+  and a draft of that account with an approved lyric (**409** `draft_incomplete`; one whose song
+  started is **409** `already_ordered`). It runs `CheckoutService` on **Rahmat only**, under the
+  key `web:{tg}:{draft_id}:{Idempotency-Key}:topup:rhmt`: the same header retried is the same
+  intent and the same page, and a NEW header while the draft still has an open (pending or
+  awaiting, unexpired) intent for the same song re-answers that open intent. The intent records `channel = web` and the draft
+  (`payment_intents.web_draft_id`, revision 0044); the return URL is
+  `https://app.bayrambot.uz/o/<ref>`, derived from the intent. No Rahmat credentials (dev only —
+  production refuses at boot) is **503** `checkout_unavailable`; the operator pause or the owner's
+  Rahmat switch is **503** `checkout_paused`; Rahmat refusing is **502** `checkout_failed`.
+- **`GET /api/payments/{ref}`** is the return page's poll: the state, the amount, and once PAID
+  the order it renders (`orderId`, `isOrderStarted`). Another account's reference is the same
+  **404** as an unknown one.
+- **Settlement** is unchanged on the gateway. The worker's `notify_payment_settled` renders a web
+  order FIRST (`deliver_to_library`, from the intent's draft — no chat needed), then sends the
+  Telegram message best effort; Telegram's "chat not found" for a buyer who never started the
+  bot is logged at INFO and stamped, never retried. A web order does not set
+  `users.bot_chat_started_at`.
+- **`GET /api/orders`** (newest first, `?before=` pages) and **`GET /api/orders/{id}`** list the
+  account's paid-for orders with `/m/` links for the song and the lyric card (play, and `?dl=1`
+  download), each valid one hour. **`GET /api/orders/{id}/events`** replays the order's Redis
+  stream `bayram:progress:{order_id}` as SSE: `id:` is the entry id (`Last-Event-ID` resumes),
+  `event: progress` / `event: end`, a `: ping` every 15 s of silence, at most ten minutes per
+  response; an order that is already over with nothing left on its stream gets one `end`
+  (`source: "order"`) and the response closes.
+
 ## 8. Troubleshooting
 
 | Symptom | Look at |
@@ -278,3 +311,5 @@ They are separate keys so that each is a separate decision.
 | `/m/` 404 with `webapi.media.object_missing` | the row exists, the archive file does not (swept or never archived) |
 | Mini App blank inside Telegram Web | check the response's `frame-ancestors`; a proxy that rewrites or strips CSP, or adds `X-Frame-Options`, breaks it |
 | `webapi.boot.bundle_missing` | no SPA built into the wheel yet — expected in M0 |
+| checkout answers 503 `checkout_unavailable` with `reason: no_rail` | no Rahmat credentials resolved (`webapi.boot.rhmt_unset` at boot) — `.env.rhmt` not readable by this unit (§7.2) |
+| a web buyer paid and no song started | the worker's `the settled payment's render was considered` line: `no_storage` = the intent names no draft (purged, or opened before 0044); `draft_moved` = the draft was edited after paying (§7.2) |

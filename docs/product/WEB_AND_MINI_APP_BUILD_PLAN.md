@@ -391,8 +391,7 @@ three new tables. `payment_intents.rhmt_uuid` was **not** added: revision 0040's
 already records every Rahmat invoice per intent. The broadcast audience (the wizard's
 `/segments/preview`, the create-time recount and `expand_chunk`) is limited to accounts with a
 real bot chat. Still open:
-- Writing `channel` from the web checkout. The `PaymentIntentOpener` port does not carry it yet;
-  `SqlPaymeLedger.open_intent` does.
+- ~~Writing `channel` from the web checkout~~ — done in M1 part 2 (`ChannelIntentOpener`).
 - Share-link revocation on a refund of a *delivered* order (FR-104). The revoke is wired into
   `credit_settlement.refund`, which only runs for failed or undelivered orders, so it never
   finds a link today. This branch has no automatic delivered-order refund: Payme
@@ -425,11 +424,42 @@ import `bayram.app`), over the account-scoped `get_for_account` / `save_for_acco
   worker. The arq job and the queued writer are not built; `lyric_writer` is `None` and the route
   answers 503 `lyrics_unavailable` until they are. Adding the job changes the worker's pinned
   function list (`tests/test_runtime/test_entrypoints.py`).
-- **The settlement does not build the `WebDraftStore` yet**: no intent records which draft it was
-  opened for. The web checkout (M1 part 2) must store the draft id with the intent and channel.
+- ~~The settlement does not build the `WebDraftStore` yet~~ — done in M1 part 2 (below).
 - Bring-your-own lyrics on the web (its parser loads `bayram.pipeline`), the name candidate order
   (the web uses `DEFAULT_NAME_CANDIDATE_ORDER`, not the bot's `BAYRAM_NAME_CANDIDATE_ORDER`), a
   limiter on sign-in and on draft creation, and pre-payment note moderation.
+
+**M1 backend part 2 status (2026-11-28, `feat/web-app`).** Checkout, payments and the library:
+- `POST /api/checkout` (`webapi/routers/checkout.py`) runs `CheckoutService` on Rahmat alone
+  (`webapi/checkout_rail.py`, built from the same `.env.rhmt` precedence the boot refusal
+  judges; the operator pause and the owner's Rahmat switch read from Redis, failing open). Keys
+  are `web:{tg}:{draft_id}:{Idempotency-Key}:topup:rhmt`; the client key is validated (400). The
+  draft must be resumable (complete + approved lyric) and is moved to `CONFIRM` before the charge.
+  The fulfiller handed to the service grants nothing (`RedirectOnly`), so this process cannot
+  write a credit. The answer quotes the intent's amount. Two presses in flight at once are one
+  purchase (a lost `CONFIRM` compare-and-set continues when the winner parked the same draft),
+  and a new header while the draft still has a payable (`pending`/`awaiting`, unexpired) intent
+  for the same song re-answers that intent, so one draft is never paid for twice.
+- The intent records `channel` and the draft: `PurchaseRequest.channel` / `web_draft_id`, the
+  `ChannelIntentOpener` port (the bot's `PaymentIntentOpener` is unchanged) and revision **0044**
+  `payment_intents.web_draft_id` (FK `web_drafts`, `ON DELETE SET NULL`). `RhmtCheckoutProvider`
+  refuses a non-bot request when it has no channel opener.
+- Settlement: `render_resume.draft_store_for` builds `SqlBackedWebDraftStore` from the intent's
+  draft (owner-scoped), `LibraryProgressTarget` posts nothing, and the order is submitted with a
+  `LibraryTarget` (`deliver_to_library`). `Order.channel` (defaulted `bot`) is written to
+  `orders.channel`, and `create_order` passes `is_bot_chat=order.channel is BOT`, so a web order
+  never makes its buyer a broadcast recipient. The web notify treats Telegram's 400 "chat not
+  found" as unreachable (stamped, not retried); the bot path is byte-for-byte unchanged.
+- `GET /api/payments/{ref}` (owner-scoped; a foreign ref is the unknown ref's 404),
+  `GET /api/orders[/{id}]` (`db/web_library.py`, ownership in the SQL, song + lyric card with
+  one-hour `/m/` play and download links) and `GET /api/orders/{id}/events` (SSE over
+  `bayram:progress:{order_id}` with `Last-Event-ID` replay, heartbeat, final-end close and a
+  synthesised end for a finished order whose stream expired). The stream's wire format moved to
+  the leaf `bayram/progress_stream.py` (re-exported by `progress_bus`) so the web API can read it.
+- Still open: a buyer who edits the draft after paying gets `draft_moved` and a credit on the
+  balance, which the web cannot spend yet (no "credits ≥ 1 → order" path); a checkout limiter;
+  the Mini App channel (initData, M2); the share page; refund-revokes-link (FR-104) on a
+  delivered-order refund path.
 
 **SHOULD**
 - `web_drafts` in Postgres, not Redis, so the draft can be claimed atomically at sign-in:

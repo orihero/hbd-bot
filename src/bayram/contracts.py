@@ -1225,6 +1225,11 @@ class Order(_Frozen):
     correlation_id: str = Field(min_length=1)
     created_at: datetime
     updated_at: datetime
+    #: The surface the order was placed on (``orders.channel``, WEB_AND_MINI_APP_BUILD_PLAN
+    #: §4.4). Defaulted and last, so every order built before the web existed is a bot order
+    #: and reads back as one. A web or Mini App order is rendered to the library and must not
+    #: mark its buyer as having a bot chat.
+    channel: SaleChannel = SaleChannel.BOT
 
     def with_state(self, state: OrderState, *, now: datetime) -> Order:
         """Return a NEW order in the given state. Never mutates."""
