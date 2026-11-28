@@ -42,6 +42,7 @@ from aiogram.types import (
 )
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
+from bayram.app.catalog.choices import VOCAL_GENDER_CHOICES
 from bayram.bot.callbacks import (
     EditAction,
     EditSongCB,
@@ -67,7 +68,7 @@ from bayram.bot.i18n import (
     vocal_gender_label,
 )
 from bayram.bot.pricing import CheckoutOffer
-from bayram.contracts import OFFERED_OCCASIONS, Genre, Language, Occasion, VoiceGender
+from bayram.contracts import OFFERED_OCCASIONS, Genre, Language, Occasion
 
 __all__ = [
     "language_keyboard",
@@ -332,14 +333,8 @@ def pay_method_label(method: str) -> str:
 #: ("something else") and a button placed under an escape hatch reads as a kind of it.
 OWN_LYRICS_SITS_ABOVE: Final[Occasion] = Occasion.CUSTOM
 
-#: Vocal options offered in the wizard. ``ANY`` is deliberately last: it is the escape
-#: hatch, not the default.
-VOCAL_GENDER_CHOICES: Final[tuple[VoiceGender, ...]] = (
-    VoiceGender.FEMALE,
-    VoiceGender.MALE,
-    VoiceGender.DUET,
-    VoiceGender.ANY,
-)
+#: Vocal options offered in the wizard (``bayram.app.catalog.choices``, shared with the web
+#: catalog): imported above and re-exported under this name.
 
 
 #: Button colour (Bot API 9.4 ``style``), as three ROLES rather than per-screen taste, so a
@@ -988,9 +983,7 @@ def edit_options_keyboard(
     return builder.as_markup()
 
 
-def copy_lyrics_keyboard(
-    language: Language, lyric_text: str = ""
-) -> InlineKeyboardMarkup:
+def copy_lyrics_keyboard(language: Language, lyric_text: str = "") -> InlineKeyboardMarkup:
     """Offers 1-tap copy of the lyrics for editing, or keep / back."""
     builder = InlineKeyboardBuilder()
     if lyric_text:

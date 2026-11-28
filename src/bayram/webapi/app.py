@@ -4,6 +4,8 @@ WEB_AND_MINI_APP_BUILD_PLAN §2, §4.5, §4.6. ``uvicorn bayram.webapi.app:app``
 ``127.0.0.1:8092`` (``deploy/systemd/bayram-webapi.service``). M0 serves:
 
 * ``/healthz``, ``/readyz`` — :mod:`bayram.webapi.routers.health`;
+* M1: ``/api/auth/*``, ``/api/catalog``, ``/api/drafts/*`` and ``/api/drafts/{id}/lyrics`` —
+  :mod:`bayram.webapi.routers.auth`, ``.catalog``, ``.drafts`` and ``.lyrics``;
 * ``/m/{exp}/{sig}/{key}`` — :mod:`bayram.webapi.routers.media`;
 * ``/assets/*`` and the shell everywhere else — the built SPA from ``static/`` (gitignored,
   built by the release), with the per-response style nonce. With no bundle built, a
@@ -56,7 +58,11 @@ from bayram.webapi.boot import (
 from bayram.webapi.container import WebApiContainer, build_webapi_container
 from bayram.webapi.csp import build_security_policy
 from bayram.webapi.errors import handle_unexpected, install_error_handlers
+from bayram.webapi.routers.auth import build_auth_router
+from bayram.webapi.routers.catalog import build_catalog_router
+from bayram.webapi.routers.drafts import build_drafts_router
 from bayram.webapi.routers.health import build_health_router
+from bayram.webapi.routers.lyrics import build_lyrics_router
 from bayram.webapi.routers.media import build_media_router
 from bayram.webapi.settings import (
     DEFAULT_PUBLIC_ORIGIN,
@@ -197,6 +203,12 @@ def _lifespan_factory(
         )
         mount_spa(application, static_dir=STATIC_DIR, endpoint=_spa_endpoint(application))
         is_bundle_built = (STATIC_DIR / "index.html").is_file()
+        if settings.is_production and settings.webapi_trusted_proxy_hops == 0:
+            _LOGGER.warning(
+                "no proxy hops are trusted; every caller is the proxy's address, so the "
+                "per-IP lyric limits are one shared bucket",
+                extra={"event": "webapi.boot.no_proxy_hops"},
+            )
         if settings.is_production and not is_bundle_built:
             _LOGGER.warning(
                 "no web SPA bundle is built; the shell answers 404 until a release ships one",
@@ -252,6 +264,10 @@ def create_app(
     application.add_middleware(CorrelationIdMiddleware)
     application.include_router(build_health_router())
     application.include_router(build_media_router())
+    application.include_router(build_auth_router())
+    application.include_router(build_catalog_router())
+    application.include_router(build_drafts_router())
+    application.include_router(build_lyrics_router())
     return application
 
 

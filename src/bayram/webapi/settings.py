@@ -110,6 +110,15 @@ _ORIGIN: Final[re.Pattern[str]] = re.compile(
     r"^https?://[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:\d{1,5})?$"
 )
 
+#: Origins ``dev`` accepts on top of the configured one: the API itself and the Vite dev server,
+#: each under both loopback spellings. Never consulted outside ``dev``.
+_DEV_EXTRA_ORIGINS: Final[tuple[str, ...]] = (
+    "http://127.0.0.1:8092",
+    "http://localhost:8092",
+    "http://127.0.0.1:5175",
+    "http://localhost:5175",
+)
+
 #: A SHA-256 digest in lower-case hex: the shape of both derived Telegram keys.
 _HEX_DIGEST: Final[re.Pattern[str]] = re.compile(r"^[0-9a-f]{64}$")
 
@@ -181,7 +190,7 @@ class WebApiSettings(DomainSettings):
     webapi_probe_token: str = Field(default="")
     #: Proxy hops in front of this process (Cloudflare, then Caddy: 2 in production). Zero
     #: makes ``X-Forwarded-For`` inert, which is the safe default (:mod:`bayram.http.clientip`).
-    #: Inert in M0: nothing reads it until M1's rate limiters (WEB_AND_MINI_APP_BUILD_PLAN §4.5).
+    #: Read by the lyric limiter's per-IP buckets, Turnstile and the session's recorded IP (M1).
     webapi_trusted_proxy_hops: int = Field(default=0, ge=0, le=4)
     #: The SPA's origin — ``https://app.bayrambot.uz`` in production. Spliced into the CSP's
     #: ``media-src`` for ``/m/`` and compared against ``Origin`` by the API routes to come.
@@ -273,6 +282,18 @@ class WebApiSettings(DomainSettings):
     def share_origin(self) -> str:
         """The share page's origin, defaulting to the public one."""
         return self.webapi_share_origin or self.webapi_public_origin
+
+    @property
+    def accepted_origins(self) -> frozenset[str]:
+        """The ``Origin`` values a state-changing request may carry (:mod:`bayram.http.origin`).
+
+        Exactly the public origin outside ``dev``. In ``dev`` the loopback spellings of it and
+        the Vite dev server's (``webapp/``, port 5175, which proxies ``/api`` here) are
+        accepted too, so a developer is not refused for typing ``localhost``.
+        """
+        if self.environment != "dev":
+            return frozenset({self.webapi_public_origin})
+        return frozenset({self.webapi_public_origin, *_DEV_EXTRA_ORIGINS})
 
     @property
     def archive_root(self) -> Path:

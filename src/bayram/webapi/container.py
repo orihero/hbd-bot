@@ -14,6 +14,15 @@ Every route here is one short read with no vendor call inside it.
 **Redis is lazy**, as for the gateway and the admin panel: ``Redis.from_url`` does not connect,
 so a Redis outage degrades ``/readyz`` instead of stopping the boot.
 
+**M1's wizard resources** (WEB_AND_MINI_APP_BUILD_PLAN §4.1, §4.4): the ``web_drafts`` store, the
+visitor-cookie signer (under the session key — an ephemeral one outside production when it is
+blank, as for the media key), the Redis limiter's counters, the per-account lyric budget, the
+Turnstile verifier (``None`` when no secret is configured: every anonymous lyric write is then
+refused) and the lyric writer. **The writer is ``None`` in production for now**: this process
+holds no LLM key (boot-refused), so a lyric is written by the worker, and the worker job the
+web API would enqueue is not built yet — ``POST /api/drafts/{id}/lyrics`` answers 503 until it
+is. Tests inject a fake.
+
 **The render gate** mirrors ``AppContainer``: the credit ledger over the plain no-op provider.
 ``render_gate_is_free`` is true only when no ledger is wired, and the lifespan hands it to
 ``bayram.free_song_guard.refuse_a_free_render_gate``, which refuses that in production.
@@ -25,8 +34,9 @@ import secrets
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Final
+from typing import TYPE_CHECKING, Final
 
+import httpx
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
@@ -34,13 +44,22 @@ from bayram.contracts import PaymentProvider, Storage
 from bayram.db.base import utc_now
 from bayram.db.credits import SqlCreditLedger
 from bayram.db.engine import create_engine, create_session_factory
+from bayram.db.lyric_budget import SqlLyricBudget
 from bayram.db.models import Base
+from bayram.db.web_drafts import SqlWebDrafts
 from bayram.entitlements import EntitlementStore, resolve_entitlement_policy
 from bayram.logging import get_logger
+from bayram.lyric_budget import LyricBudgetStore, resolve_lyric_budget_policy
 from bayram.media_urls import MIN_SECRET_BYTES, HmacMediaSigner
 from bayram.payments import CreditGatedPaymentProvider, NoopPaymentProvider
 from bayram.storage import LocalFileStorage
+from bayram.webapi.limiter import CounterStore, RedisCounterStore, WebLimiter
 from bayram.webapi.settings import WebApiSettings
+from bayram.webapi.turnstile import HttpTurnstileVerifier, TurnstileVerifier
+from bayram.webapi.visitor import VisitorSigner
+
+if TYPE_CHECKING:
+    from bayram.app.lyrics import LyricWriter
 
 __all__ = [
     "WEBAPI_MAX_OVERFLOW",
@@ -55,6 +74,9 @@ WEBAPI_POOL_SIZE: Final[int] = 3
 WEBAPI_MAX_OVERFLOW: Final[int] = 2
 
 _SQLITE_PREFIX: Final[str] = "sqlite"
+
+#: Turnstile's ``siteverify`` is one small POST; a slow answer is an unavailable one.
+_TURNSTILE_TIMEOUT_S: Final[float] = 5.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -71,6 +93,19 @@ class WebApiContainer:
     payment: PaymentProvider
     credits: EntitlementStore | None
     clock: Callable[[], datetime]
+    # -- M1: the wizard (defaulted so an M0-shaped construction still builds) --
+    web_drafts: SqlWebDrafts | None = None
+    visitor_signer: VisitorSigner | None = None
+    counters: CounterStore | None = None
+    lyric_budget: LyricBudgetStore | None = None
+    turnstile: TurnstileVerifier | None = None
+    lyric_writer: LyricWriter | None = None
+    http_client: httpx.AsyncClient | None = None
+
+    @property
+    def limiter(self) -> WebLimiter | None:
+        """The fail-closed limiter over :attr:`counters`, or ``None`` when none is wired."""
+        return None if self.counters is None else WebLimiter(self.counters)
 
     @property
     def render_gate(self) -> PaymentProvider:
@@ -85,7 +120,15 @@ class WebApiContainer:
         return isinstance(self.render_gate, NoopPaymentProvider)
 
     async def aclose(self) -> None:
-        """Release Redis and the pool, reporting each failure separately."""
+        """Release the HTTP client, Redis and the pool, reporting each failure separately."""
+        if self.http_client is not None:
+            try:
+                await self.http_client.aclose()
+            except Exception as exc:
+                _LOGGER.warning(
+                    "web API HTTP client did not close cleanly",
+                    extra={"event": "webapi.container.http_close_failed", "detail": repr(exc)},
+                )
         try:
             # ``aclose`` since redis-py 5.0.1; the pinned types-redis stubs predate it (the
             # suppression ``bayram.admin.container`` carries, for the same stub).
@@ -116,6 +159,30 @@ def _media_signer(settings: WebApiSettings) -> HmacMediaSigner:
     return HmacMediaSigner(secrets.token_bytes(MIN_SECRET_BYTES))
 
 
+def _visitor_signer(settings: WebApiSettings) -> VisitorSigner:
+    """The visitor-cookie signer over the session key, or an ephemeral one outside prod."""
+    configured = settings.secret("webapi_session_key")
+    if configured:
+        return VisitorSigner(configured.encode("ascii"))
+    _LOGGER.warning(
+        "no session key is configured; minting an ephemeral one, so anonymous drafts are "
+        "orphaned at the next restart",
+        extra={"event": "webapi.boot.ephemeral_session_key", "environment": settings.environment},
+    )
+    return VisitorSigner(secrets.token_bytes(MIN_SECRET_BYTES))
+
+
+def _turnstile(settings: WebApiSettings, client: httpx.AsyncClient) -> TurnstileVerifier | None:
+    secret = settings.secret("webapi_turnstile_secret")
+    if not secret:
+        _LOGGER.warning(
+            "no Turnstile secret is configured; every anonymous lyric write is refused",
+            extra={"event": "webapi.boot.turnstile_unset", "environment": settings.environment},
+        )
+        return None
+    return HttpTurnstileVerifier(client, secret=secret)
+
+
 async def build_webapi_container(
     settings: WebApiSettings,
     *,
@@ -140,6 +207,7 @@ async def build_webapi_container(
         if with_credits
         else None
     )
+    http_client = httpx.AsyncClient(timeout=_TURNSTILE_TIMEOUT_S)
     return WebApiContainer(
         settings=settings,
         engine=engine,
@@ -150,4 +218,11 @@ async def build_webapi_container(
         payment=NoopPaymentProvider(),
         credits=credits,
         clock=clock,
+        web_drafts=SqlWebDrafts(session_factory, clock=clock),
+        visitor_signer=_visitor_signer(settings),
+        counters=RedisCounterStore(redis),
+        lyric_budget=SqlLyricBudget(session_factory, policy=resolve_lyric_budget_policy(settings)),
+        turnstile=_turnstile(settings, http_client),
+        lyric_writer=None,
+        http_client=http_client,
     )

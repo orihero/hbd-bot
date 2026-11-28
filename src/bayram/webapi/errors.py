@@ -4,14 +4,15 @@
 shape; the CODES are this process's own (each process keeps its own taxonomy, §4.6), and the
 SPA branches on ``code``, never on ``message``.
 
-Only what M0 can produce is here. The routes still to come (auth, drafts, checkout) add their
-codes to :class:`WebApiErrorCode` and their statuses to :data:`STATUS_BY_CODE`.
+M0's codes plus M1's first routes (auth, catalog, drafts, lyrics — WEB_AND_MINI_APP_BUILD_PLAN
+§2). Checkout and orders add theirs when they land.
 """
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from enum import StrEnum
-from typing import Final
+from typing import Any, Final
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -35,6 +36,31 @@ _LOGGER: Final = get_logger(__name__)
 
 class WebApiErrorCode(StrEnum):
     NOT_FOUND = "not_found"
+    #: A state-changing request whose ``Origin`` is absent or not ours.
+    ORIGIN_REFUSED = "origin_refused"
+    #: A signed-in state-changing request without the session's CSRF token.
+    CSRF_FAILED = "csrf_failed"
+    #: The route needs a signed-in account.
+    AUTH_REQUIRED = "auth_required"
+    #: A Telegram login whose signature does not verify, or that is malformed.
+    LOGIN_INVALID = "login_invalid"
+    #: A genuine Telegram login that is too old (or dated in the future): sign in again.
+    LOGIN_EXPIRED = "login_expired"
+    #: Another tab wrote the draft first; ``details.version`` is the current one.
+    VERSION_CONFLICT = "version_conflict"
+    #: An answer the wizard does not accept; ``details`` carries ``field``, ``reason`` and the
+    #: locale ``messageKey`` (plus ``limit`` where the message interpolates one).
+    DRAFT_INVALID = "draft_invalid"
+    #: The draft cannot have lyrics written yet (an answer is missing).
+    DRAFT_INCOMPLETE = "draft_incomplete"
+    #: The Turnstile token is missing or Cloudflare rejected it.
+    TURNSTILE_FAILED = "turnstile_failed"
+    #: Too many requests; ``Retry-After`` says when to come back.
+    RATE_LIMITED = "rate_limited"
+    #: This draft has used every lyric write it is allowed.
+    LYRIC_CAP_REACHED = "lyric_cap_reached"
+    #: The lyric writer answered with a failure. Nothing to show; the attempt still counted.
+    LYRICS_FAILED = "lyrics_failed"
     #: A genuine signed link past its expiry: the page should ask for a fresh one.
     LINK_EXPIRED = "link_expired"
     RANGE_NOT_SATISFIABLE = "range_not_satisfiable"
@@ -46,6 +72,18 @@ class WebApiErrorCode(StrEnum):
 
 STATUS_BY_CODE: Final[dict[WebApiErrorCode, int]] = {
     WebApiErrorCode.NOT_FOUND: 404,
+    WebApiErrorCode.ORIGIN_REFUSED: 403,
+    WebApiErrorCode.CSRF_FAILED: 403,
+    WebApiErrorCode.AUTH_REQUIRED: 401,
+    WebApiErrorCode.LOGIN_INVALID: 401,
+    WebApiErrorCode.LOGIN_EXPIRED: 401,
+    WebApiErrorCode.VERSION_CONFLICT: 409,
+    WebApiErrorCode.DRAFT_INVALID: 422,
+    WebApiErrorCode.DRAFT_INCOMPLETE: 409,
+    WebApiErrorCode.TURNSTILE_FAILED: 403,
+    WebApiErrorCode.RATE_LIMITED: 429,
+    WebApiErrorCode.LYRIC_CAP_REACHED: 429,
+    WebApiErrorCode.LYRICS_FAILED: 502,
     WebApiErrorCode.LINK_EXPIRED: 410,
     WebApiErrorCode.RANGE_NOT_SATISFIABLE: 416,
     WebApiErrorCode.METHOD_NOT_ALLOWED: 405,
@@ -73,24 +111,34 @@ class WebApiProblemError(Exception):
         message: str,
         *,
         headers: dict[str, str] | None = None,
+        details: Mapping[str, Any] | None = None,
     ) -> None:
         super().__init__(message)
         self.code = code
         self.message = message
         self.headers = headers or {}
+        self.details = dict(details) if details else None
 
 
 def problem_response(
-    code: WebApiErrorCode, message: str, *, headers: dict[str, str] | None = None
+    code: WebApiErrorCode,
+    message: str,
+    *,
+    headers: dict[str, str] | None = None,
+    details: Mapping[str, Any] | None = None,
 ) -> JSONResponse:
     return error_envelope(
-        code=code.value, message=message, status=STATUS_BY_CODE[code], headers=headers
+        code=code.value,
+        message=message,
+        status=STATUS_BY_CODE[code],
+        headers=headers,
+        details=details,
     )
 
 
 async def _handle_problem(request: Request, exc: Exception) -> Response:
     assert isinstance(exc, WebApiProblemError)
-    return problem_response(exc.code, exc.message, headers=exc.headers)
+    return problem_response(exc.code, exc.message, headers=exc.headers, details=exc.details)
 
 
 async def _handle_http_exception(request: Request, exc: Exception) -> Response:

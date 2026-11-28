@@ -11,8 +11,9 @@ Two implementations, one per surface:
   ``bayram.runtime.render_resume.FsmDraftStore`` is that implementation, and it is exactly the
   read-and-park the settlement did before this port existed.
 * **The web and the Mini App** keep theirs in ``web_drafts`` (R4). :class:`WebDraftStore` is the
-  slot for it; its implementation lands with that table in M1. Until then no payment intent
-  names a web channel, so nothing asks for one.
+  protocol; ``bayram.app.drafts.web_store.SqlBackedWebDraftStore`` implements it (M1). The
+  settlement does not build one yet: no payment intent records which web draft it was opened
+  for until the web checkout lands, so a web intent is still announced without a render.
 
 Channel-neutral, like the rest of :mod:`bayram.app`: no aiogram, no FastAPI.
 """
@@ -91,7 +92,7 @@ class DraftStore(Protocol):
 
 @runtime_checkable
 class WebDraftStore(DraftStore, Protocol):
-    """The web and Mini App draft store — a protocol slot; the implementation lands in M1.
+    """The web and Mini App draft store (``bayram.app.drafts.web_store.SqlBackedWebDraftStore``).
 
     Backed by the ``web_drafts`` table (WEB_AND_MINI_APP_BUILD_PLAN §4.4), keyed by a server-
     minted ``draft_id`` that lives OUTSIDE ``WizardDraft``: the order fingerprint hashes every

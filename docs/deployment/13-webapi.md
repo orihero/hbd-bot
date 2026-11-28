@@ -113,10 +113,10 @@ diff <(sudo grep -oE '^BAYRAM_[A-Z_]+=' <bot env> | sort) \
 | `BAYRAM_WEBAPI_ENABLED` | `false` | `true`. The kill switch: `false` refuses to start in every environment. |
 | `BAYRAM_WEBAPI_PUBLIC_ORIGIN` | `http://127.0.0.1:8092` | `https://app.bayrambot.uz` |
 | `BAYRAM_WEBAPI_SHARE_ORIGIN` | blank = public origin | `https://bayrambot.uz` |
-| `BAYRAM_WEBAPI_TRUSTED_PROXY_HOPS` | `0` | `2` (Cloudflare, then Caddy). **Inert in M0**: nothing reads it until M1's rate limiters and session IP land. |
+| `BAYRAM_WEBAPI_TRUSTED_PROXY_HOPS` | `0` | `2` (Cloudflare, then Caddy). Read by the lyric limiter's per-IP buckets, Turnstile's `remoteip` and the session's recorded IP (§7.1). At `0` every caller is Caddy's loopback address and shares one per-IP bucket; a production boot with `0` logs `webapi.boot.no_proxy_hops`. |
 | `BAYRAM_WEBAPI_DATA_ROOT` | `var` | `var` (resolves under `/var/lib/bayram`) |
 | `BAYRAM_WEBAPI_PROBE_TOKEN` | blank | a random word, for `bayram-release` |
-| `BAYRAM_WEBAPI_TELEGRAM_BOT_ID`, `_BOT_USERNAME`, `BAYRAM_WEBAPI_TURNSTILE_SITE_KEY` | blank | public values. **Inert in M0**: read by M1's login and wizard routes. |
+| `BAYRAM_WEBAPI_TELEGRAM_BOT_ID`, `_BOT_USERNAME`, `BAYRAM_WEBAPI_TURNSTILE_SITE_KEY` | blank | public values. The bot username and the site key are handed to the SPA by `/api/catalog` and `/api/auth/session`; the bot id is read by the Mini App's `initData` check (M2). |
 
 There is no host or port variable: the bind address is `127.0.0.1:8092`, written in the unit's
 `ExecStart` and the `make webapi` target, and changed there.
@@ -231,13 +231,48 @@ Neither is reachable from the internet (§4).
   is a bearer credential.
 
 **Rotating the media key** expires every outstanding link (pages re-mint on 410). Rotating the
-session key logs every web user out. They are separate keys so that each is a separate decision.
+session key orphans every anonymous draft (its visitor cookie no longer verifies); signed-in
+sessions are random tokens stored as a digest and survive it — revoke them in `web_sessions`.
+They are separate keys so that each is a separate decision.
+
+## 7.1 Sign-in, drafts and lyrics (M1)
+
+`[TREE 2026-11-28]` `bayram.webapi.routers.auth`, `.catalog`, `.drafts`, `.lyrics`:
+
+- **Writes need our `Origin`.** Every POST/PATCH compares `Origin` exactly with
+  `BAYRAM_WEBAPI_PUBLIC_ORIGIN` (in `dev` also the loopback and Vite `:5175` spellings); absent
+  or foreign is **403** `origin_refused`. A signed-in write also needs the session's CSRF token in
+  `X-CSRF-Token` (**403** `csrf_failed`); the SPA gets it from `/api/auth/session`.
+- **Sign-in** (`POST /api/auth/telegram`) verifies the Login Widget result with
+  `BAYRAM_WEBAPI_TELEGRAM_LOGIN_KEY`; a forged one is **401** `login_invalid`, one older than an
+  hour **401** `login_expired`. A blank login key is **503** (`login_unconfigured`). It opens a
+  `web_sessions` row (30 days; the cookie `__Host-bayram_session`, `HttpOnly; Secure;
+  SameSite=Lax`), claims the browser's anonymous drafts in the same transaction and creates the
+  `users` row with no bot chat — a web-only account is not a broadcast recipient.
+- **Anonymous drafts** are owned by the signed visitor cookie `__Host-bayram_visitor` (7 days,
+  like the draft, and re-issued on every write as the draft's expiry is pushed out). Stale
+  writes are **409** `version_conflict`; so is a second lyric write racing the first on one
+  draft (the per-draft charge is saved before the writer is called).
+- **Lyric writes fail closed.** An anonymous write needs a Turnstile token; Cloudflare
+  unreachable, no `BAYRAM_WEBAPI_TURNSTILE_SECRET`, or a secret Cloudflare refuses (logged as
+  `webapi.turnstile.bad_secret`), is **503** `turnstile_unavailable`.
+  Redis counts each write per caller (4 a minute, `BAYRAM_LYRIC_WRITES_PER_DAY` a day) and per IP
+  (20 a minute, 200 a day) — a caller already over their own ceiling is not charged to the
+  shared per-IP buckets; over a ceiling is **429** with `Retry-After`, and **Redis down is 503**
+  `limiter_unavailable`, never an uncounted write. A signed-in write is also charged to the
+  account's durable daily budget, as in the bot.
+- **The writer is not wired yet.** This process holds no LLM key, and the worker job it would
+  enqueue does not exist yet, so `POST /api/drafts/{id}/lyrics` answers **503**
+  `lyrics_unavailable` in every deployment until it does (WEB_AND_MINI_APP_BUILD_PLAN §4.4 M1
+  status).
 
 ## 8. Troubleshooting
 
 | Symptom | Look at |
 | --- | --- |
 | unit restarts in a loop | `journalctl -u bayram-webapi` — a `ConfigError` names the variable (§3) |
+| every web write is 403 `origin_refused` | `BAYRAM_WEBAPI_PUBLIC_ORIGIN` must be exactly the address bar's origin (§7.1) |
+| lyric writes answer 503 | `details.reason`: `lyrics_unavailable` (no writer yet), `turnstile_unavailable`, `limiter_unavailable` (Redis) — §7.1 |
 | `webapi.boot.foreign_env_present` WARNING (dev) / refusal (prod) | the variable is in the environment or `webapi.env`; remove it |
 | `/m/` links 404 right after a restart on a dev box | no media key configured → an ephemeral key per boot (`webapi.boot.ephemeral_media_key`) |
 | `/m/` 404 with `webapi.media.object_missing` | the row exists, the archive file does not (swept or never archived) |

@@ -12,8 +12,15 @@ WEB_AND_MINI_APP_BUILD_PLAN §4.4 (SHOULD, needed by M1). The table's argument i
 * **Claiming is one ``UPDATE``.** At sign-in, every unexpired anonymous draft under the
   browser's key becomes the account's, and the key is cleared, atomically.
 
-The payload is opaque here: the API validates it before it arrives. It is never a
-``WizardDraft`` dump (that model's fields hash into every order id).
+The payload is opaque here: the API validates it before it arrives. It is the document
+``bayram.app.drafts.web_document.WebDraftDocument`` writes — the wizard draft under ``draft``,
+and the web-only state (the step, the order a render is parked on) BESIDE it, never as new
+``WizardDraft`` fields (that model's fields hash into every order id).
+
+:meth:`SqlWebDrafts.get_for_account` and :meth:`SqlWebDrafts.save_for_account` are the
+account-scoped pair ``bayram.app.drafts.web_store.SqlBackedWebDraftStore`` (the settlement's
+``WebDraftStore``) is written against. :func:`claim_visitor_drafts` takes the caller's session,
+so the sign-in route claims the drafts in the same transaction that opens the web session.
 """
 
 from __future__ import annotations
@@ -40,6 +47,7 @@ __all__ = [
     "SqlWebDrafts",
     "WebDraft",
     "WebDraftEraser",
+    "claim_visitor_drafts",
 ]
 
 WEB_DRAFTS_ARM: Final[str] = "web_drafts"
@@ -88,6 +96,31 @@ def _view(row: WebDraftRow) -> WebDraft:
         updated_at=row.updated_at,
         expires_at=row.expires_at,
     )
+
+
+async def claim_visitor_drafts(
+    session: AsyncSession, *, visitor_key_sha256: str, telegram_user_id: int, now: datetime
+) -> int:
+    """Hand every live anonymous draft under this browser key to ``telegram_user_id``.
+
+    One ``UPDATE`` in the caller's transaction: a draft is never half-claimed, and a second
+    claim finds nothing. Returns how many drafts moved.
+    """
+    result = await session.execute(
+        sa.update(WebDraftRow)
+        .where(
+            WebDraftRow.telegram_user_id.is_(None),
+            WebDraftRow.visitor_key_sha256 == visitor_key_sha256,
+            WebDraftRow.expires_at > now,
+        )
+        .values(
+            telegram_user_id=telegram_user_id,
+            visitor_key_sha256=None,
+            version=WebDraftRow.version + 1,
+            updated_at=now,
+        )
+    )
+    return rowcount_of(result)
 
 
 class SqlWebDrafts:
@@ -204,25 +237,37 @@ class SqlWebDrafts:
         """
 
         async def _run() -> int:
-            now = self._clock()
             async with self._sessions.begin() as session:
-                result = await session.execute(
-                    sa.update(WebDraftRow)
-                    .where(
-                        WebDraftRow.telegram_user_id.is_(None),
-                        WebDraftRow.visitor_key_sha256 == visitor_key_sha256,
-                        WebDraftRow.expires_at > now,
-                    )
-                    .values(
-                        telegram_user_id=telegram_user_id,
-                        visitor_key_sha256=None,
-                        version=WebDraftRow.version + 1,
-                        updated_at=now,
-                    )
+                return await claim_visitor_drafts(
+                    session,
+                    visitor_key_sha256=visitor_key_sha256,
+                    telegram_user_id=telegram_user_id,
+                    now=self._clock(),
                 )
-                return rowcount_of(result)
 
         return await run_guarded("web_drafts.claim", _run, telegram_user_id=telegram_user_id)
+
+    async def get_for_account(
+        self, draft_id: UUID, telegram_user_id: int
+    ) -> Result[WebDraft | None]:
+        """:meth:`get` for a signed-in owner — the settlement's read (``WebDraftRecords``)."""
+        return await self.get(draft_id, DraftOwner(telegram_user_id=telegram_user_id))
+
+    async def save_for_account(
+        self,
+        draft_id: UUID,
+        telegram_user_id: int,
+        *,
+        expected_version: int,
+        payload: Mapping[str, Any],
+    ) -> Result[int | None]:
+        """:meth:`save` for a signed-in owner — the settlement's park (``WebDraftRecords``)."""
+        return await self.save(
+            draft_id,
+            DraftOwner(telegram_user_id=telegram_user_id),
+            expected_version=expected_version,
+            payload=payload,
+        )
 
     async def delete(self, draft_id: UUID, owner: DraftOwner) -> Result[bool]:
         """Drop a draft once its order is placed (or the owner discards it)."""

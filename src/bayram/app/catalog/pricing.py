@@ -27,7 +27,7 @@ from dataclasses import dataclass
 from typing import Final
 
 from bayram.checkout import Product
-from bayram.config import Settings
+from bayram.config import DomainSettings
 
 __all__ = [
     "GROUPING_SPACE",
@@ -109,8 +109,11 @@ class Pricing:
     currency: str
 
     @classmethod
-    def from_settings(cls, settings: Settings) -> Pricing:
+    def from_settings(cls, settings: DomainSettings) -> Pricing:
         """Build the catalogue from configuration. The ONE place these six fields are read.
+
+        Typed on :class:`~bayram.config.DomainSettings`, where all six live, so the web API's
+        settings (which extend it) price from the same fields as the bot's ``Settings``.
 
         Importing ``bayram.config`` is fine here and is not fine in ``bayram.checkout``: this module
         is in the application layer, above the leaves, while ``bayram.checkout`` is a leaf that

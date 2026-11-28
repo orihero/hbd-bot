@@ -404,6 +404,33 @@ real bot chat. Still open:
   insert, or the account will count as reachable by broadcasts.
 - Churn, and the `channel_attributions` SHOULD items.
 
+**M1 backend part 1 status (2026-11-28, `feat/web-app`).** The wizard API is built in
+`src/bayram/webapi/routers/`: `auth.py` (Telegram Login Widget verified with the derived
+`SHA256(token)` key, constant-time, `auth_date` ≤ 1 h; a `web_sessions` row behind a `__Host-`
+`HttpOnly; Secure; SameSite=Lax` cookie; the anonymous drafts claimed, the old session revoked and
+the `users` row written with `is_bot_chat=False`, all in one transaction; sign-out revokes),
+`catalog.py` (`OFFERED_OCCASIONS`, genres, voices, languages, the single-song soʻm price from
+`DomainSettings`, Rahmat only), `drafts.py` (signed visitor cookie, create/patch with an optimistic
+`version`, every answer through `validate_note` / `resolve_typed_name` / `WizardDraft.updated` /
+`resolve_step`) and `lyrics.py` (`LyricService` under `FAIL_CLOSED`, a Redis limiter per caller and
+per IP as the service's budget store, then the account's durable daily budget, and Turnstile on
+anonymous writes, refused closed when Cloudflare is unreachable). Every state-changing route runs
+the `Origin` check from `bayram.http.origin`, plus the session's CSRF token once signed in. The
+payload in `web_drafts` is `app/drafts/web_document.py`'s document — the `WizardDraft` under
+`draft`, the step and render marker beside it, no new model field. The `WebDraftStore` for
+`render_resume` is `app/drafts/web_store.py` (application layer, because `bayram.db` does not
+import `bayram.app`), over the account-scoped `get_for_account` / `save_for_account` pair added to
+`db/web_drafts.py`; its park is a compare-and-set on `version`. Still open:
+- **The lyric writer.** This process holds no LLM key (boot-refused), so the write must run in the
+  worker. The arq job and the queued writer are not built; `lyric_writer` is `None` and the route
+  answers 503 `lyrics_unavailable` until they are. Adding the job changes the worker's pinned
+  function list (`tests/test_runtime/test_entrypoints.py`).
+- **The settlement does not build the `WebDraftStore` yet**: no intent records which draft it was
+  opened for. The web checkout (M1 part 2) must store the draft id with the intent and channel.
+- Bring-your-own lyrics on the web (its parser loads `bayram.pipeline`), the name candidate order
+  (the web uses `DEFAULT_NAME_CANDIDATE_ORDER`, not the bot's `BAYRAM_NAME_CANDIDATE_ORDER`), a
+  limiter on sign-in and on draft creation, and pre-payment note moderation.
+
 **SHOULD**
 - `web_drafts` in Postgres, not Redis, so the draft can be claimed atomically at sign-in:
   - `payload` JSONB (holds PII), `version` for optimistic concurrency, `expires_at` + purge arm;
