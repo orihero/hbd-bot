@@ -19,6 +19,14 @@ login) and §7; WEB_AND_MINI_APP_BUILD_PLAN §2 and §4.4 (``web_sessions``, ``w
 4. sets the ``__Host-`` session cookie (``HttpOnly; Secure; SameSite=Lax``) and drops the
    visitor cookie. The body carries the CSRF token the SPA keeps in memory.
 
+``GET /api/auth/telegram/start`` answers the Telegram sign-in page to send the browser to
+(``oauth.telegram.org/auth`` with the public bot id, our origin and ``return_to`` =
+:data:`LOGIN_RETURN_PATH`), or ``null`` when the bot id is not configured. It is a full-page
+redirect rather than the widget script: the CSP allows no third-party script but Turnstile's,
+and an in-app browser (Instagram) blocks the widget's popup. Telegram sends the browser back to
+``return_to`` with the signed result in the ``#tgAuthResult=`` fragment, which the SPA posts
+here unchanged (WEB_AND_MINI_APP_BUILD_PLAN §4.4 "M1 frontend").
+
 ``GET /api/auth/session`` reports the sign-in state (and the CSRF token, readable only by our own
 origin — CORS is closed). ``POST /api/auth/logout`` revokes the row and clears the cookie.
 
@@ -30,6 +38,7 @@ from __future__ import annotations
 
 import secrets
 from typing import Any, Final
+from urllib.parse import urlencode
 
 from fastapi import APIRouter, Body, Request
 from starlette.responses import JSONResponse, Response
@@ -55,7 +64,10 @@ from bayram.webapi.telegram_login import LoginRejection, TelegramLogin, verify_t
 from bayram.webapi.visitor import token_digest
 
 __all__ = [
+    "LOGIN_RETURN_PATH",
     "LOGIN_ROUTE",
+    "LOGIN_START_ROUTE",
+    "TELEGRAM_OAUTH_URL",
     "LOGOUT_ROUTE",
     "SESSION_ROUTE",
     "build_auth_router",
@@ -64,6 +76,11 @@ __all__ = [
 _LOGGER: Final = get_logger(__name__)
 
 LOGIN_ROUTE: Final[str] = "/api/auth/telegram"
+LOGIN_START_ROUTE: Final[str] = "/api/auth/telegram/start"
+#: The SPA route Telegram sends the browser back to; it reads ``#tgAuthResult`` and posts it.
+LOGIN_RETURN_PATH: Final[str] = "/kirish"
+#: Telegram's hosted sign-in page (its origin is in the CSP's ``frame-src`` too).
+TELEGRAM_OAUTH_URL: Final[str] = "https://oauth.telegram.org/auth"
 LOGOUT_ROUTE: Final[str] = "/api/auth/logout"
 SESSION_ROUTE: Final[str] = "/api/auth/session"
 
@@ -83,6 +100,23 @@ def _session_body(
         "csrfToken": csrf,
         "telegramBotUsername": container.settings.webapi_telegram_bot_username or None,
     }
+
+
+def login_start_url(container: WebApiContainer) -> str | None:
+    """Telegram's sign-in page for this bot and origin, or ``None`` with no bot id configured."""
+    settings = container.settings
+    if settings.webapi_telegram_bot_id <= 0:
+        return None
+    origin = settings.webapi_public_origin
+    query = urlencode(
+        {
+            "bot_id": str(settings.webapi_telegram_bot_id),
+            "origin": origin,
+            "request_access": "write",
+            "return_to": f"{origin}{LOGIN_RETURN_PATH}",
+        }
+    )
+    return f"{TELEGRAM_OAUTH_URL}?{query}"
 
 
 def _verified(container: WebApiContainer, fields: dict[str, Any]) -> TelegramLogin:
@@ -117,6 +151,11 @@ def build_auth_router() -> APIRouter:
         if caller.session is None:
             return _session_body(container, None, None)
         return _session_body(container, caller.session.telegram_user_id, caller.session.csrf_token)
+
+    @router.get(LOGIN_START_ROUTE)
+    async def get_login_start(request: Request) -> dict[str, Any]:
+        container: WebApiContainer = request.app.state.container
+        return {"url": login_start_url(container)}
 
     @router.post(LOGIN_ROUTE)
     async def sign_in(request: Request, fields: dict[str, Any] = Body(...)) -> JSONResponse:  # noqa: B008

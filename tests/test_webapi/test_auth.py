@@ -264,3 +264,30 @@ async def test_sign_in_without_a_login_key_is_unavailable(wizard: Wizard) -> Non
 
     assert response.status_code == 503
     assert response.json()["error"]["details"]["reason"] == "login_unconfigured"
+
+
+async def test_the_sign_in_start_names_telegrams_page_for_our_bot_and_origin(
+    wizard: Wizard,
+) -> None:
+    from urllib.parse import parse_qs, urlsplit
+
+    settings = wizard.container.settings.model_copy(update={"webapi_telegram_bot_id": 123456789})
+    use_container(wizard, replace(wizard.container, settings=settings))
+
+    body = (await wizard.client.get("/api/auth/telegram/start")).json()
+
+    parts = urlsplit(body["url"])
+    assert (parts.scheme, parts.netloc, parts.path) == ("https", "oauth.telegram.org", "/auth")
+    origin = settings.webapi_public_origin
+    assert parse_qs(parts.query) == {
+        "bot_id": ["123456789"],
+        "origin": [origin],
+        "request_access": ["write"],
+        "return_to": [f"{origin}/kirish"],
+    }
+
+
+async def test_the_sign_in_start_is_null_without_a_bot_id(wizard: Wizard) -> None:
+    body = (await wizard.client.get("/api/auth/telegram/start")).json()
+
+    assert body == {"url": None}

@@ -1,14 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import {
-  WEB_CSRF_COOKIE_NAME,
-  WEB_CSRF_HEADER_NAME,
-  createWebApiClient,
-} from "./client";
+import { WEB_CSRF_HEADER_NAME, createWebApiClient } from "./client";
 
 function stubFetch() {
-  const spy = vi.fn<(path: string, init?: RequestInit) => Promise<Response>>(
-    () => Promise.resolve(new Response(null, { status: 204 })),
+  const spy = vi.fn<(path: string, init?: RequestInit) => Promise<Response>>(() =>
+    Promise.resolve(new Response(null, { status: 204 })),
   );
   vi.stubGlobal("fetch", spy);
   return spy;
@@ -16,14 +12,12 @@ function stubFetch() {
 
 afterEach(() => {
   vi.unstubAllGlobals();
-  document.cookie = `${WEB_CSRF_COOKIE_NAME}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; Secure`;
 });
 
 describe("createWebApiClient", () => {
-  it("binds the website to the session cookie and echoes the CSRF cookie on a non-GET", async () => {
+  it("binds the website to the session cookie and echoes the in-memory CSRF token", async () => {
     const spy = stubFetch();
-    document.cookie = `${WEB_CSRF_COOKIE_NAME}=csrf-1; path=/; Secure`;
-    const { request } = createWebApiClient("web");
+    const { request } = createWebApiClient("web", { getCsrfToken: () => "csrf-1" });
     await request({ endpoint: "POST /api/x", path: "/api/x", method: "POST" });
     const init = spy.mock.calls[0]?.[1];
     const headers = init?.headers as Record<string, string>;
@@ -32,10 +26,20 @@ describe("createWebApiClient", () => {
     expect(headers["Authorization"]).toBeUndefined();
   });
 
+  it("sends no CSRF header while signed out", async () => {
+    const spy = stubFetch();
+    const { request } = createWebApiClient("web", { getCsrfToken: () => null });
+    await request({ endpoint: "POST /api/x", path: "/api/x", method: "POST" });
+    const headers = spy.mock.calls[0]?.[1]?.headers as Record<string, string>;
+    expect(headers[WEB_CSRF_HEADER_NAME]).toBeUndefined();
+  });
+
   it("binds the Mini App to a bearer token and sends no CSRF header", async () => {
     const spy = stubFetch();
-    document.cookie = `${WEB_CSRF_COOKIE_NAME}=csrf-1; path=/; Secure`;
-    const { request } = createWebApiClient("telegram", () => "tok");
+    const { request } = createWebApiClient("telegram", {
+      getBearerToken: () => "tok",
+      getCsrfToken: () => "csrf-1",
+    });
     await request({ endpoint: "POST /api/x", path: "/api/x", method: "POST" });
     const init = spy.mock.calls[0]?.[1];
     const headers = init?.headers as Record<string, string>;

@@ -5,6 +5,7 @@ WEB_AND_MINI_APP_BUILD_PLAN §2 ("CSP differs from admin"), §4.6.
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import httpx
@@ -187,6 +188,49 @@ async def test_a_built_bundle_is_served_with_the_nonce_and_assets_are_immutable(
     assert CSP_NONCE_PLACEHOLDER not in shell.text
     assert asset.status_code == 200
     assert asset.headers["cache-control"] == "public, max-age=31536000, immutable"
+
+
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+_SPA_ROUTES = ["/", "/yangi?step=2", "/tolov", "/kirish", "/qoshiqlarim", "/o/abc123"]
+
+
+def test_the_spa_source_shell_carries_the_nonce_placeholder() -> None:
+    # The Vite build copies webapp/index.html; the server can only fill a nonce it can find.
+    source = (_REPO_ROOT / "webapp" / "index.html").read_text(encoding="utf-8")
+    assert f'<meta name="csp-nonce" content="{CSP_NONCE_PLACEHOLDER}"' in source
+
+
+@pytest.mark.skipif(
+    not (webapi_app.STATIC_DIR / "index.html").is_file(),
+    reason="the SPA is not built (npm run build -w webapp)",
+)
+@pytest.mark.parametrize("route", _SPA_ROUTES)
+async def test_the_built_spa_is_served_on_every_route_with_the_nonce_and_its_assets(
+    client: httpx.AsyncClient, route: str
+) -> None:
+    """WEB_AND_MINI_APP_BUILD_PLAN §4.4 "M1 frontend": the real bundle, not a synthetic one."""
+    # Act
+    shell = await client.get(route)
+
+    # Assert — the shell, with this response's nonce and no inline script (script-src 'self').
+    assert shell.status_code == 200
+    assert shell.headers["content-type"].startswith("text/html")
+    assert shell.headers["cache-control"] == "no-store"
+    nonce = _directives(shell)["style-src"][1].removeprefix("'nonce-").removesuffix("'")
+    assert CSP_NONCE_PLACEHOLDER not in shell.text
+    assert f'<meta name="csp-nonce" content="{nonce}"' in shell.text
+    assert '<div id="root">' in shell.text
+    scripts = re.findall(r"<script\b[^>]*>", shell.text)
+    assert scripts
+    assert all('src="/assets/' in tag for tag in scripts)
+
+    # Every script and stylesheet it names is served, immutable, from /assets/.
+    referenced = re.findall(r'(?:src|href)="(/assets/[^"]+)"', shell.text)
+    assert referenced
+    for path in referenced:
+        asset = await client.get(path)
+        assert asset.status_code == 200, path
+        assert asset.headers["cache-control"] == "public, max-age=31536000, immutable"
 
 
 @pytest.mark.parametrize("path", ["/api", "/api/nothing", "/m/x", "/g/abc", "/g"])

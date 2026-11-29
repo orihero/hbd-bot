@@ -73,10 +73,15 @@ export type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 export type AuthMode =
   | { readonly kind: "none" }
   | {
-      /** Website: the session cookie travels; non-GETs echo the readable CSRF cookie. */
+      /**
+       * Website: the session cookie travels; non-GETs echo the CSRF token — read from
+       * `getCsrfToken` when given (a token the server answered in a body, kept in memory),
+       * otherwise from the readable cookie `csrfCookieName`.
+       */
       readonly kind: "cookie";
       readonly csrfCookieName: string;
       readonly csrfHeaderName: string;
+      readonly getCsrfToken?: () => string | null;
     }
   | {
       /** Mini App: `Authorization: Bearer <token>`. `null` sends no header. */
@@ -134,19 +139,24 @@ function authHeaders(auth: AuthMode, method: HttpMethod): Record<string, string>
       return {};
     case "cookie": {
       if (method === "GET") return {};
-      const csrf = readCookie(auth.csrfCookieName);
+      const csrf = auth.getCsrfToken === undefined ? readCookie(auth.csrfCookieName) : safeGet(auth.getCsrfToken);
       // Sent only when we have one: an absent header is a clean 403.
       return csrf === null ? {} : { [auth.csrfHeaderName]: csrf };
     }
     case "bearer": {
-      let token: string | null;
-      try {
-        token = auth.getToken();
-      } catch {
-        token = null;
-      }
+      const token = safeGet(auth.getToken);
       return token === null || token === "" ? {} : { Authorization: `Bearer ${token}` };
     }
+  }
+}
+
+/** A token getter that throws is a missing token, never a thrown request. */
+function safeGet(getter: () => string | null): string | null {
+  try {
+    const value = getter();
+    return value === "" ? null : value;
+  } catch {
+    return null;
   }
 }
 

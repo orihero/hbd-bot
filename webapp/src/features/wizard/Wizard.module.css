@@ -1,0 +1,187 @@
+.stepper {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.stepperItem {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.stepperBar {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--color-line);
+}
+
+.stepperItem[data-done="true"] .stepperBar {
+  background: var(--color-accent);
+}
+
+.stepperLabel {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--color-text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stepperItem[aria-current="step"] .stepperLabel {
+  font-weight: 900;
+  color: var(--color-text);
+}
+
+.back {
+  align-self: flex-start;
+  min-height: 40px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-text-muted);
+  font-weight: 700;
+  font-size: 0.875rem;
+}
+
+.question {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 900;
+  line-height: 1.2;
+}
+
+.example {
+  min-height: 40px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--color-line);
+  border-radius: 20px;
+  background: var(--color-surface);
+  color: var(--color-accent-text);
+  font-weight: 700;
+  font-size: 0.875rem;
+}
+
+/* -- lyrics ------------------------------------------------------------------------------- */
+.writing {
+  margin: 0;
+  font-weight: 800;
+  font-size: 1.0625rem;
+}
+
+.skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.skeletonBlock {
+  height: 104px;
+  border-radius: 16px;
+  background: linear-gradient(
+    90deg,
+    var(--color-surface) 0%,
+    var(--color-surface-soft) 50%,
+    var(--color-surface) 100%
+  );
+  background-size: 200% 100%;
+  animation: shimmer 1.4s ease-in-out infinite;
+}
+
+@keyframes shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
+}
+
+.sections {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.section,
+.sectionHook {
+  margin: 0;
+  background: var(--color-surface);
+  border-radius: 16px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  box-shadow: var(--shadow-card);
+}
+
+.sectionHook {
+  box-shadow: inset 0 0 0 2px var(--bayram-sky-500);
+}
+
+.sectionLabel {
+  margin: 0;
+  font-size: 0.6875rem;
+  font-weight: 900;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+}
+
+.sectionHook .sectionLabel {
+  color: var(--color-accent-text);
+}
+
+.sectionLines {
+  margin: 0;
+  line-height: 1.6;
+  display: flex;
+  flex-direction: column;
+}
+
+.line {
+  display: block;
+}
+
+.name {
+  background: var(--color-mark-bg);
+  color: var(--color-mark-text);
+  padding: 0 4px;
+  border-radius: 4px;
+  font-weight: 800;
+}
+
+.lyricActions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.badge {
+  font-size: 0.75rem;
+  font-weight: 700;
+  opacity: 0.85;
+}
+
+.lyricActions > button {
+  flex-direction: column;
+  gap: 0;
+  padding: var(--space-2);
+}
+
+.asideLabel {
+  font-size: 0.75rem;
+  color: var(--band-text-faint);
+}
+
+.asidePrice {
+  font-size: 1.0625rem;
+  font-weight: 900;
+  white-space: nowrap;
+  color: var(--bayram-gold-300);
+}

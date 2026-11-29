@@ -1,41 +1,99 @@
 /*
  * The robot-brand design tokens (WEB_AND_MINI_APP_PLAN §0: robot logo, navy/gold/sky — NOT the
  * magenta candles, and NOT shared with admin-dashboard, whose design system is the console's).
+ * Values are the hi-fi mockups' (MOCKUP_SPEC W-1…W-4): a light page under a navy header and
+ * hero, gold for the primary action, royal blue for UI accents on light surfaces.
  * Screens reference these variables only; a raw hex outside this file is a review comment.
  */
 :root {
   --bayram-navy-900: #00163a;
-  --bayram-navy-700: #002e61;
+  --bayram-navy-800: #002e61;
+  --bayram-navy-700: #0a3a6e;
+  --bayram-navy-glow: #004a80;
   --bayram-sky-500: #00adff;
+  --bayram-royal-600: #0b63ce;
+  --bayram-royal-700: #0a4fa8;
+  --bayram-royal-50: #e3f1ff;
   --bayram-gold-300: #ffd87a;
+  --bayram-gold-100: #ffe7a3;
+  --bayram-gold-900: #5a3d00;
+  --bayram-ink: #0b1b3a;
+  --bayram-ink-muted: #4b5d78;
+  --bayram-mist: #c9ddf2;
+  --bayram-mist-strong: #9fc3e6;
+  --bayram-paper: #f3f7fc;
+  --bayram-line: #e1e8f1;
   --bayram-white: #ffffff;
+  --bayram-green: #1f9d55;
+  --bayram-red: #c62828;
 
-  --color-bg: var(--bayram-navy-900);
-  --color-surface: var(--bayram-navy-700);
-  --color-accent: var(--bayram-sky-500);
+  color-scheme: light;
+  --color-bg: var(--bayram-paper);
+  --color-surface: var(--bayram-white);
+  --color-surface-soft: var(--bayram-royal-50);
+  --color-line: var(--bayram-line);
+  --color-text: var(--bayram-ink);
+  --color-text-muted: var(--bayram-ink-muted);
+  --color-accent: var(--bayram-royal-600);
+  --color-accent-text: var(--bayram-royal-700);
   --color-highlight: var(--bayram-gold-300);
-  --color-text: var(--bayram-white);
-  --color-text-muted: rgb(255 255 255 / 72%);
+  --color-mark-bg: var(--bayram-gold-100);
+  --color-mark-text: var(--bayram-gold-900);
   --color-on-accent: var(--bayram-navy-900);
+  --color-success: var(--bayram-green);
+  --color-danger: var(--bayram-red);
+  --color-focus: var(--bayram-royal-600);
+
+  /* The navy band: header, hero, sticky footer, price card. Same in both schemes. */
+  --band-bg: var(--bayram-navy-900);
+  --band-bg-raised: var(--bayram-navy-800);
+  --band-line: var(--bayram-navy-700);
+  --band-text: var(--bayram-white);
+  --band-text-muted: var(--bayram-mist);
+  --band-text-faint: var(--bayram-mist-strong);
+  --band-glow: var(--bayram-sky-500);
+  --hero-gradient: radial-gradient(
+    70% 90% at 78% 40%,
+    var(--bayram-navy-glow) 0%,
+    var(--bayram-navy-800) 40%,
+    var(--bayram-navy-900) 80%
+  );
 
   --font-sans: "Nunito Variable", "Nunito", system-ui, -apple-system, "Segoe UI", sans-serif;
 
   --radius-card: 20px;
-  --radius-button: 999px;
+  --radius-chip: 14px;
+  --radius-field: 12px;
+  --radius-button: 14px;
+  --shadow-card: 0 1px 3px rgb(11 27 58 / 8%);
+  --shadow-raised: 0 20px 50px rgb(0 0 0 / 35%);
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
   --space-4: 16px;
+  --space-5: 20px;
   --space-6: 24px;
   --space-8: 32px;
+  --space-12: 48px;
   --gutter: 16px;
-  --content-max: 480px;
+  --content-max: 560px;
+  --page-max: 1200px;
+  --cta-height: 56px;
 }
 
-/* The Mini App adapter sets data-theme from Telegram's colorScheme. */
-:root[data-theme="light"] {
-  --color-bg: #f4f8ff;
-  --color-surface: var(--bayram-white);
-  --color-text: var(--bayram-navy-900);
-  --color-text-muted: rgb(0 22 58 / 68%);
+/* The web adapter follows prefers-color-scheme; the Mini App adapter follows Telegram's. */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --color-bg: #0e1621;
+  --color-surface: #17212b;
+  --color-surface-soft: #0f3354;
+  --color-line: #243240;
+  --color-text: #f5f7fa;
+  --color-text-muted: #9fb0c3;
+  --color-accent: #3db8ff;
+  --color-accent-text: #8fd6ff;
+  --color-mark-bg: #4a3a0e;
+  --color-mark-text: var(--bayram-gold-300);
+  --color-focus: #3db8ff;
+  --shadow-card: none;
 }

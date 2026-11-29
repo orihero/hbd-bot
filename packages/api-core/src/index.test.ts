@@ -94,6 +94,30 @@ describe("createClient().request", () => {
     expect(second["Authorization"]).toBeUndefined();
   });
 
+  it("echoes an in-memory CSRF token on a non-GET only, and a throwing getter sends none", async () => {
+    const spy = stubFetch(() => Promise.resolve(new Response(null, { status: 204 })));
+    let token: () => string | null = () => "from-memory";
+    const { request } = createClient({
+      auth: {
+        kind: "cookie",
+        csrfCookieName: "csrf_cookie",
+        csrfHeaderName: "X-CSRF-Token",
+        getCsrfToken: () => token(),
+      },
+    });
+    await request({ endpoint: "POST /api/x", path: "/api/x", method: "POST" });
+    await request({ endpoint: "GET /api/x", path: "/api/x" });
+    token = () => {
+      throw new Error("no session");
+    };
+    await request({ endpoint: "POST /api/x", path: "/api/x", method: "POST" });
+    const headers = spy.mock.calls.map((call) => call[1]?.headers as Record<string, string>);
+    expect(headers[0]?.["X-CSRF-Token"]).toBe("from-memory");
+    expect(headers[1]?.["X-CSRF-Token"]).toBeUndefined();
+    expect(headers[2]?.["X-CSRF-Token"]).toBeUndefined();
+    expect(spy.mock.calls[0]?.[1]?.credentials).toBe("include");
+  });
+
   it("never follows a redirect", async () => {
     const spy = stubFetch(() => Promise.resolve(new Response(null, { status: 204 })));
     const { request } = createClient();

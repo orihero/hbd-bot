@@ -496,7 +496,43 @@ import `bayram.app`), over the account-scoped `get_for_account` / `save_for_acco
   (`channel_attributions.share_link_id`, FR-60) — the CTA carries the code but nothing records it
   yet; a designed OG card (the committed one is a text-free placeholder in the brand colours); the
   Mini App `startapp=ref_<code>` CTA variant (M2); the share sheet in the SPA (MA-7) — the page
-  (W-3) is built, the owner's UI is not.
+  (W-3) is built, ~~the owner's UI is not~~ (done, "M1 frontend" below).
+
+**M1 frontend status (2026-11-29, `feat/web-app`, uncommitted).** The website screens of
+WEB_AND_MINI_APP_MOCKUP_SPEC W-1, W-2, W-4 (W-3 was built with part 3) in `webapp/src/`:
+- **Routes** (a small history router, `app/router.tsx` — no new dependency): `/` landing,
+  `/yangi?step=1..4` wizard, `/tolov` checkout, `/kirish` Telegram sign-in return, `/o/<ref>`
+  Rahmat return page, `/qoshiq/<orderId>` progress → player, `/qoshiqlarim` library. Every screen
+  talks to the API through `api/bayram.ts` (typed, zod-parsed bodies over `packages/api-core`) and
+  to its surface through the platform adapter, so M2 swaps the CTA/back/identity, not the screens.
+- **Wizard**: the draft lives on the server (`/api/drafts`), its id in local storage; every write
+  names the version it read (a conflict re-reads). The landing's try-it answers become one create.
+  The lyric is written from the step-3 press (never from an effect, so React's double effects
+  cannot spend a Turnstile token or a write twice); Turnstile only while signed out and only if
+  the catalog names a site key. Approval is `PATCH step=confirm`.
+- **Sign-in**: CSP forbids Telegram's widget script, so `GET /api/auth/telegram/start` (new,
+  `routers/auth.py`) answers Telegram's hosted `oauth.telegram.org/auth` URL for our bot and
+  origin with `return_to=<origin>/kirish`; `/kirish` decodes `#tgAuthResult`, removes it from the
+  address bar and posts it to `POST /api/auth/telegram`. The CSRF token from that answer is held
+  in memory (`packages/api-core` cookie mode gained `getCsrfToken`).
+- **Checkout**: one rail (Rahmat, soʻm), the server's amount, an `Idempotency-Key` kept per draft
+  in session storage (a reload or a double tap is the same purchase; a hard failure mints a new
+  one). The return page polls `GET /api/payments/{ref}` every 3 s and trusts only its `state`.
+- **Progress** follows `/api/orders/{id}/events` (SSE) and never moves backwards; **player**:
+  custom controls over `<audio preload="none">`, the lyric card, MP3 download, a fresh signed URL
+  on an audio error; **share sheet** (MA-7): off until turned on, lyrics hidden unless chosen,
+  Web Share with WhatsApp/Telegram fallbacks, revoke. **Library**: filters, status pills, pages.
+- **i18n**: the `web.*` block in `src/bayram/i18n/locales/*.json`, re-exported; uz_cyrl is
+  transliterated from uz_latn and wants a native read.
+- **Tests**: vitest component tests per screen with a fake API and a scripted EventSource;
+  `tests/test_webapi/test_app.py` serves the real built bundle on every route with the nonce
+  substituted and its `/assets/` files (skipped when the SPA is not built).
+- **Not built / deferred**: the sample carousel (W-1; no consented samples), own lyrics and lyric
+  text edits on the web (no endpoint), Terms/Privacy pages, the 9:16 story image, a "get it in
+  Telegram" claim link, drafts awaiting payment in the library (the API lists orders only), genre
+  previews, the credit path. **Needs a live check before launch**: the Telegram OAuth
+  `tgAuthResult` round trip (the bot's domain must be set with BotFather) and the Turnstile widget
+  under the CSP.
 
 **SHOULD**
 - `web_drafts` in Postgres, not Redis, so the draft can be claimed atomically at sign-in:
