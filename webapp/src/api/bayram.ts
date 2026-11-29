@@ -10,18 +10,22 @@ import {
   type CheckoutStarted,
   type Draft,
   type DraftAnswers,
+  type MiniAppSession,
   type Order,
   type OrdersPage,
   type Payment,
+  type PreparedShare,
   type Session,
   type ShareLink,
   catalogSchema,
   checkoutSchema,
   draftSchema,
   loginStartSchema,
+  miniAppSessionSchema,
   orderSchema,
   ordersPageSchema,
   paymentSchema,
+  preparedShareSchema,
   sessionSchema,
   shareStateSchema,
 } from "./schemas";
@@ -42,6 +46,8 @@ export interface BayramApi {
   getSession(): Promise<ApiResult<Session>>;
   getLoginStart(): Promise<ApiResult<{ url: string | null }>>;
   signIn(fields: TelegramLoginFields): Promise<ApiResult<Session>>;
+  /** The Mini App's exchange of `initData` for a bearer (sent with no credential). */
+  signInMiniApp(initData: string): Promise<ApiResult<MiniAppSession>>;
   signOut(): Promise<ApiResult<void>>;
   createDraft(answers: DraftAnswers): Promise<ApiResult<Draft>>;
   getDraft(id: string): Promise<ApiResult<Draft>>;
@@ -54,6 +60,8 @@ export interface BayramApi {
   getShare(orderId: string): Promise<ApiResult<{ link: ShareLink | null }>>;
   enableShare(orderId: string, options: ShareOptions): Promise<ApiResult<{ link: ShareLink | null }>>;
   revokeShare(orderId: string): Promise<ApiResult<void>>;
+  /** A Telegram-prepared message carrying the live share link, for `shareMessage`. */
+  prepareShareMessage(orderId: string, language: string): Promise<ApiResult<PreparedShare>>;
 }
 
 const enc = encodeURIComponent;
@@ -81,6 +89,14 @@ export function createBayramApi({ request }: ApiClient): BayramApi {
         method: "POST",
         body: fields,
         schema: sessionSchema,
+      }),
+    signInMiniApp: (initData) =>
+      request({
+        endpoint: "POST /api/auth/miniapp",
+        path: "/api/auth/miniapp",
+        method: "POST",
+        body: { initData },
+        schema: miniAppSessionSchema,
       }),
     signOut: () =>
       request({ endpoint: "POST /api/auth/logout", path: "/api/auth/logout", method: "POST" }),
@@ -160,6 +176,14 @@ export function createBayramApi({ request }: ApiClient): BayramApi {
         endpoint: "DELETE /api/orders/{id}/share",
         path: `/api/orders/${enc(orderId)}/share`,
         method: "DELETE",
+      }),
+    prepareShareMessage: (orderId, language) =>
+      request({
+        endpoint: "POST /api/orders/{id}/share/prepared",
+        path: `/api/orders/${enc(orderId)}/share/prepared`,
+        method: "POST",
+        body: { language },
+        schema: preparedShareSchema,
       }),
   };
 }

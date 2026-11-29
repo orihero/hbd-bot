@@ -1,16 +1,28 @@
-import type { ColorScheme, Platform, PrimaryAction } from "./types";
+import { parseStartParam } from "./launch";
+import { type TelegramThemeParams, themeTokens, writeThemeTokens } from "./theme";
+import type { ColorScheme, HapticKind, Platform, PrimaryAction } from "./types";
+import { onVisible } from "./web";
 
 /**
- * The slice of `window.Telegram.WebApp` this adapter uses. Declared here rather than taken from
- * a types package: the SDK script is vendored under 'self' (M2), and the surface we depend on
- * should be visible in one place.
+ * The slice of `window.Telegram.WebApp` this adapter uses (core.telegram.org/bots/webapps).
+ * Declared here rather than taken from a types package so the surface we depend on is visible
+ * in one place. Everything a client older than the first Mini App release lacks is optional,
+ * and every optional call is gated by {@link TelegramWebApp.isVersionAtLeast}: the SDK defines
+ * the newer methods on every client and THROWS `WebAppMethodUnsupported` on an old one.
  */
 export interface TelegramWebApp {
   readonly initData: string;
+  readonly initDataUnsafe?: { readonly start_param?: string };
+  readonly version?: string;
   readonly colorScheme: ColorScheme;
+  readonly themeParams?: TelegramThemeParams;
+  readonly isVersionAtLeast?: (version: string) => boolean;
   readonly ready: () => void;
   readonly expand: () => void;
-  readonly openLink: (url: string) => void;
+  readonly openLink: (url: string, options?: { readonly try_instant_view?: boolean }) => void;
+  readonly openTelegramLink?: (url: string) => void;
+  readonly onEvent?: (eventType: string, handler: () => void) => void;
+  readonly offEvent?: (eventType: string, handler: () => void) => void;
   readonly MainButton: {
     readonly setText: (text: string) => void;
     readonly show: () => void;
@@ -28,11 +40,39 @@ export interface TelegramWebApp {
     readonly onClick: (callback: () => void) => void;
     readonly offClick: (callback: () => void) => void;
   };
+  readonly HapticFeedback?: {
+    readonly impactOccurred: (style: "light" | "medium" | "heavy" | "rigid" | "soft") => void;
+    readonly notificationOccurred: (type: "error" | "success" | "warning") => void;
+    readonly selectionChanged: () => void;
+  };
+  readonly disableVerticalSwipes?: () => void;
+  readonly enableVerticalSwipes?: () => void;
+  readonly shareMessage?: (preparedMessageId: string, callback?: (sent: boolean) => void) => void;
+  readonly shareToStory?: (mediaUrl: string, params?: { readonly text?: string }) => void;
+  readonly downloadFile?: (
+    params: { readonly url: string; readonly file_name: string },
+    callback?: (accepted: boolean) => void,
+  ) => void;
 }
 
 interface TelegramHost {
   readonly Telegram?: { readonly WebApp?: TelegramWebApp };
 }
+
+/**
+ * The client version each optional capability arrived in (the Bot API changelog). A client
+ * below it gets the web fallback, never the call.
+ */
+export const MIN_VERSION = {
+  haptics: "6.1",
+  verticalSwipes: "7.7",
+  shareToStory: "7.8",
+  shareMessage: "8.0",
+  downloadFile: "8.0",
+} as const;
+
+/** A story caption's bound for an account without Premium. */
+export const STORY_TEXT_MAX = 200;
 
 /** The Mini App's WebApp object, or `null` outside Telegram (or with no initData). */
 export function findTelegramWebApp(win: Window = window): TelegramWebApp | null {
@@ -41,10 +81,22 @@ export function findTelegramWebApp(win: Window = window): TelegramWebApp | null 
   return webApp !== undefined && webApp.initData !== "" ? webApp : null;
 }
 
-/** The Mini App adapter: MainButton, BackButton, Telegram's theme, initData. */
-export function createTelegramPlatform(webApp: TelegramWebApp): Platform {
+/** The Mini App adapter: MainButton, BackButton, Telegram's theme, initData and the rest. */
+export function createTelegramPlatform(webApp: TelegramWebApp, doc: Document = document): Platform {
   let mainHandler: (() => void) | null = null;
   let backHandler: (() => void) | null = null;
+  const startParam = parseStartParam(webApp.initDataUnsafe?.start_param);
+
+  const atLeast = (version: string): boolean => {
+    try {
+      return webApp.isVersionAtLeast?.(version) ?? false;
+    } catch {
+      return false;
+    }
+  };
+  const has = (name: keyof TelegramWebApp, version: string): boolean =>
+    webApp[name] !== undefined && atLeast(version);
+
   return {
     kind: "telegram",
     ready() {
@@ -53,6 +105,18 @@ export function createTelegramPlatform(webApp: TelegramWebApp): Platform {
     },
     colorScheme() {
       return webApp.colorScheme;
+    },
+    applyTheme(root) {
+      const apply = () => {
+        root.dataset["theme"] = webApp.colorScheme === "dark" ? "dark" : "light";
+        writeThemeTokens(root, themeTokens(webApp.themeParams));
+      };
+      apply();
+      webApp.onEvent?.("themeChanged", apply);
+      return () => {
+        webApp.offEvent?.("themeChanged", apply);
+        writeThemeTokens(root, {});
+      };
     },
     setPrimaryAction(action: PrimaryAction | null) {
       const button = webApp.MainButton;
@@ -88,8 +152,98 @@ export function createTelegramPlatform(webApp: TelegramWebApp): Platform {
     initData() {
       return webApp.initData;
     },
+    startParam() {
+      return startParam;
+    },
     openExternal(url: string) {
+      // Rahmat's page in the browser over the Mini App (never Instant View: that is the
+      // default); the order page polls meanwhile.
       webApp.openLink(url);
+    },
+    staysOpenAfterExternal() {
+      return true;
+    },
+    openLinkNatively(url: string) {
+      let parsed: URL;
+      try {
+        parsed = new URL(url, doc.baseURI);
+      } catch {
+        return false;
+      }
+      if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return false;
+      try {
+        if (parsed.hostname === "t.me" && webApp.openTelegramLink !== undefined) {
+          webApp.openTelegramLink(parsed.href);
+        } else {
+          webApp.openLink(parsed.href);
+        }
+        return true;
+      } catch {
+        // A client that refuses the call: let the anchor navigate rather than do nothing.
+        return false;
+      }
+    },
+    onResume(listener) {
+      // `activated` (8.0) fires when the Mini App is brought back from a minimised state; the
+      // visibility change covers older clients and returning from the browser. Both firing for
+      // one return costs one extra poll, so they are not deduplicated.
+      const stopVisible = onVisible(doc, listener);
+      webApp.onEvent?.("activated", listener);
+      return () => {
+        stopVisible();
+        webApp.offEvent?.("activated", listener);
+      };
+    },
+    haptic(kind: HapticKind) {
+      const feedback = webApp.HapticFeedback;
+      if (feedback === undefined || !atLeast(MIN_VERSION.haptics)) return;
+      try {
+        if (kind === "selection") feedback.selectionChanged();
+        else if (kind === "impact") feedback.impactOccurred("light");
+        else feedback.notificationOccurred(kind);
+      } catch {
+        /* Haptics are a garnish; a client that refuses them changes nothing. */
+      }
+    },
+    setVerticalSwipes(allowed: boolean) {
+      if (!atLeast(MIN_VERSION.verticalSwipes)) return;
+      if (allowed) webApp.enableVerticalSwipes?.();
+      else webApp.disableVerticalSwipes?.();
+    },
+    canShareMessage() {
+      return has("shareMessage", MIN_VERSION.shareMessage);
+    },
+    shareMessage(preparedMessageId: string) {
+      const share = webApp.shareMessage;
+      if (share === undefined || !atLeast(MIN_VERSION.shareMessage)) return Promise.resolve(false);
+      return new Promise<boolean>((resolve) => {
+        try {
+          share(preparedMessageId, (sent) => resolve(sent));
+        } catch {
+          resolve(false);
+        }
+      });
+    },
+    canShareToStory() {
+      return has("shareToStory", MIN_VERSION.shareToStory);
+    },
+    shareToStory({ mediaUrl, text }) {
+      if (!atLeast(MIN_VERSION.shareToStory)) return;
+      webApp.shareToStory?.(mediaUrl, { text: text.slice(0, STORY_TEXT_MAX) });
+    },
+    canDownloadFile() {
+      return has("downloadFile", MIN_VERSION.downloadFile);
+    },
+    downloadFile({ url, fileName }) {
+      const download = webApp.downloadFile;
+      if (download === undefined || !atLeast(MIN_VERSION.downloadFile)) return Promise.resolve(false);
+      return new Promise<boolean>((resolve) => {
+        try {
+          download({ url, file_name: fileName }, (accepted) => resolve(accepted));
+        } catch {
+          resolve(false);
+        }
+      });
     },
   };
 }

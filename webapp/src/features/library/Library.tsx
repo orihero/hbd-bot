@@ -9,6 +9,7 @@ import { Header, ROBOT_SMALL } from "@/components/Header";
 import { PrimaryBar } from "@/components/PrimaryBar";
 import { SignInButton } from "@/components/SignInButton";
 import ui from "@/components/ui.module.css";
+import { useBackAction } from "@/components/useBackAction";
 
 import styles from "./Library.module.css";
 
@@ -42,6 +43,7 @@ export function Library() {
   const [filter, setFilter] = useState<LibraryFilter>("all");
   const [error, setError] = useState<string | null>(null);
   const signedIn = session?.isSignedIn === true;
+  useBackAction(() => navigate(PATHS.landing));
 
   const loadPage = useCallback(
     async (before?: string) => {

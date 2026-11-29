@@ -181,6 +181,8 @@ export function fakeApi(overrides: Partial<BayramApi> = {}): FakeApi {
     getShare: () => ok({ link: null }),
     enableShare: () => ok({ link: SHARE_LINK }),
     revokeShare: () => ok(undefined),
+    signInMiniApp: never,
+    prepareShareMessage: never,
     ...overrides,
   };
   const api = {} as Record<string, unknown>;
@@ -190,6 +192,7 @@ export function fakeApi(overrides: Partial<BayramApi> = {}): FakeApi {
 
 export interface PlatformSpy extends Platform {
   readonly openExternal: ReturnType<typeof vi.fn<(url: string) => void>>;
+  readonly openLinkNatively: ReturnType<typeof vi.fn<(url: string) => boolean>>;
 }
 
 export function webPlatform(): PlatformSpy {
@@ -197,11 +200,81 @@ export function webPlatform(): PlatformSpy {
     kind: "web",
     ready: () => undefined,
     colorScheme: () => "light",
+    applyTheme: () => () => undefined,
     setPrimaryAction: () => undefined,
     rendersPrimaryActionNatively: () => false,
     setBackAction: () => undefined,
     initData: () => null,
+    startParam: () => null,
     openExternal: vi.fn<(url: string) => void>(),
+    staysOpenAfterExternal: () => false,
+    openLinkNatively: vi.fn<(url: string) => boolean>(() => false),
+    onResume: () => () => undefined,
+    haptic: () => undefined,
+    setVerticalSwipes: () => undefined,
+    canShareMessage: () => false,
+    shareMessage: () => Promise.resolve(false),
+    canShareToStory: () => false,
+    shareToStory: () => undefined,
+    canDownloadFile: () => false,
+    downloadFile: () => Promise.resolve(false),
+  };
+}
+
+/** A Mini App platform whose every Telegram call is a spy; `resume()` fires onResume. */
+export interface TelegramPlatformSpy extends PlatformSpy {
+  readonly setPrimaryAction: ReturnType<typeof vi.fn<Platform["setPrimaryAction"]>>;
+  readonly setBackAction: ReturnType<typeof vi.fn<Platform["setBackAction"]>>;
+  readonly haptic: ReturnType<typeof vi.fn<Platform["haptic"]>>;
+  readonly setVerticalSwipes: ReturnType<typeof vi.fn<Platform["setVerticalSwipes"]>>;
+  readonly shareMessage: ReturnType<typeof vi.fn<Platform["shareMessage"]>>;
+  readonly shareToStory: ReturnType<typeof vi.fn<Platform["shareToStory"]>>;
+  readonly downloadFile: ReturnType<typeof vi.fn<Platform["downloadFile"]>>;
+  /** The primary action the screen last set, or `null`. */
+  primary(): Parameters<Platform["setPrimaryAction"]>[0];
+  /** Press Telegram's BackButton. */
+  back(): void;
+  /** Bring the app back to the foreground. */
+  resume(): void;
+}
+
+export function telegramPlatform(
+  overrides: { readonly startParam?: Platform["startParam"] } = {},
+): TelegramPlatformSpy {
+  let primary: Parameters<Platform["setPrimaryAction"]>[0] = null;
+  let back: (() => void) | null = null;
+  const resumers = new Set<() => void>();
+  return {
+    ...webPlatform(),
+    kind: "telegram",
+    initData: () => "query_id=1&hash=abc",
+    startParam: overrides.startParam ?? (() => null),
+    rendersPrimaryActionNatively: () => true,
+    staysOpenAfterExternal: () => true,
+    openLinkNatively: vi.fn<(url: string) => boolean>(() => true),
+    setPrimaryAction: vi.fn((action) => {
+      primary = action;
+    }),
+    setBackAction: vi.fn((onBack) => {
+      back = onBack;
+    }),
+    onResume: (listener) => {
+      resumers.add(listener);
+      return () => resumers.delete(listener);
+    },
+    haptic: vi.fn(),
+    setVerticalSwipes: vi.fn(),
+    canShareMessage: () => true,
+    shareMessage: vi.fn(() => Promise.resolve(true)),
+    canShareToStory: () => true,
+    shareToStory: vi.fn(),
+    canDownloadFile: () => true,
+    downloadFile: vi.fn(() => Promise.resolve(true)),
+    primary: () => primary,
+    back: () => back?.(),
+    resume: () => {
+      for (const listener of resumers) listener();
+    },
   };
 }
 

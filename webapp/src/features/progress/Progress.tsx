@@ -5,6 +5,7 @@ import type { EndFrame, Order, ProgressFrame } from "@/api/schemas";
 import { useApp } from "@/app/AppContext";
 import { GENRE_EMOJI, OCCASION_EMOJI, genreLabel } from "@/app/labels";
 import { Link, PATHS } from "@/app/router";
+import { ExternalLink } from "@/components/ExternalLink";
 import ui from "@/components/ui.module.css";
 
 import styles from "./Progress.module.css";
@@ -102,8 +103,14 @@ function LevelMeter({ percent }: { readonly percent: number }) {
  * page". The stream replays from `Last-Event-ID` on its own, so a reconnect loses nothing.
  */
 export function Progress({ order, onDelivered }: ProgressProps) {
-  const { t, eventSource, catalog } = useApp();
+  const { t, eventSource, catalog, platform } = useApp();
   const [view, dispatch] = useReducer(progressReducer, INITIAL_PROGRESS);
+
+  // MA-6: a stray vertical swipe must not close the Mini App mid-render (MOCKUP_SPEC §A).
+  useEffect(() => {
+    platform.setVerticalSwipes(false);
+    return () => platform.setVerticalSwipes(true);
+  }, [platform]);
 
   useEffect(
     () =>
@@ -121,8 +128,13 @@ export function Progress({ order, onDelivered }: ProgressProps) {
   );
 
   useEffect(() => {
-    if (view.outcome === "delivered") onDelivered();
-  }, [view.outcome, onDelivered]);
+    if (view.outcome === "delivered") {
+      platform.haptic("success");
+      onDelivered();
+    } else if (view.outcome === "failed") {
+      platform.haptic("error");
+    }
+  }, [view.outcome, onDelivered, platform]);
 
   const name = order.recipientName;
   let headline: string;
@@ -166,10 +178,13 @@ export function Progress({ order, onDelivered }: ProgressProps) {
           <Link to={PATHS.wizardStep(1)} className={ui["primary"]}>
             {t("web.progress.start_over")}
           </Link>
-          <a className={ui["secondary"]} href={`https://t.me/${catalog?.client.telegramBotUsername ?? "bayram_uzbot"}`}
-            rel="noopener">
+          <ExternalLink
+            className={ui["secondary"]}
+            href={`https://t.me/${catalog?.client.telegramBotUsername ?? "bayram_uzbot"}`}
+            rel="noopener"
+          >
             {t("web.common.help")}
-          </a>
+          </ExternalLink>
         </div>
       ) : (
         <>

@@ -401,6 +401,14 @@ apex = `bayrambot.uz`. **W** = a write: needs our `Origin`, plus `X-CSRF-Token` 
   prepared message is the share page's eyebrow and its `/g/` link — it names nobody.
 - **Deploy order:** both new jobs are worker jobs; release the worker with (or before) this
   process, as for `write_web_lyrics`.
+- **The SPA side** (`WEB_AND_MINI_APP_BUILD_PLAN §11` "M2 frontend"). The page loads
+  `https://telegram.org/js/telegram-web-app.js` only for a Mini App launch (the URL carries
+  `#tgWebAppData=…`); the CSP allows exactly that origin in `script-src` and lets
+  `web.telegram.org` (and `webk.`/`webz.`) and `t.me` frame the app. The bearer lives in
+  memory only and is renewed by re-posting `initData`; the progress stream is read with
+  `fetch`. Rahmat opens with `openLink` and the app moves to `/o/<ref>`, which polls and
+  re-checks when the customer comes back. `startapp`: `o_<ref>` → the order page, `new_<occasion>`
+  → the wizard, `ref_<code>` is kept in the tab only (nothing records it yet).
 
 ## 8. Troubleshooting
 
@@ -413,6 +421,7 @@ apex = `bayrambot.uz`. **W** = a write: needs our `Origin`, plus `X-CSRF-Token` 
 | `/m/` links 404 right after a restart on a dev box | no media key configured → an ephemeral key per boot (`webapi.boot.ephemeral_media_key`) |
 | `/m/` 404 with `webapi.media.object_missing` | the row exists, the archive file does not (swept or never archived) |
 | Mini App blank inside Telegram Web | check the response's `frame-ancestors`; a proxy that rewrites or strips CSP, or adds `X-Frame-Options`, breaks it |
+| Mini App opens as the website (signed out, web landing, no MainButton) | `telegram-web-app.js` did not load within 5 s: the CSP must carry `https://telegram.org` in `script-src`; check the browser console for a CSP report or a blocked request to `telegram.org` |
 | `webapi.boot.bundle_missing` | no SPA built into the wheel yet — expected in M0 |
 | checkout answers 503 `checkout_unavailable` with `reason: no_rail` | no Rahmat credentials resolved (`webapi.boot.rhmt_unset` at boot) — `.env.rhmt` not readable by this unit (§7.2) |
 | Mini App calls all `401 session_expired` | the bearer outlived its hour — the SPA must re-post `initData`; if that is `login_expired`, the Mini App was open > 24 h (§7.5) |

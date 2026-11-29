@@ -105,7 +105,8 @@ export function Wizard({ seed = null, onSeedUsed }: WizardProps) {
   // Telegram's BackButton (M2) walks the steps; on the web the browser's Back does.
   useEffect(() => {
     if (!platform.rendersPrimaryActionNatively()) return;
-    platform.setBackAction(step === 1 ? null : () => window.history.back());
+    // Step 1 goes back to the Mini App's home (MA-1); later steps walk the history.
+    platform.setBackAction(step === 1 ? () => navigate(PATHS.landing) : () => window.history.back());
     return () => platform.setBackAction(null);
   }, [platform, step]);
 
@@ -129,8 +130,17 @@ export function Wizard({ seed = null, onSeedUsed }: WizardProps) {
     [save, t],
   );
 
-  // The landing's two answers: one create, then the furthest step they reach.
+  // The landing's two answers (or MA-1's tile): one create, then the furthest step they reach.
+  // The step is navigated to from an effect, once the saved draft has been committed: the
+  // router's store re-renders synchronously on navigate, and a render that still held the
+  // old (null) draft would read the new URL as "ahead of the draft" and send it back to 1.
   const seeded = useRef(false);
+  const [seedStep, setSeedStep] = useState<WizardStepNumber | null>(null);
+  useEffect(() => {
+    if (seedStep === null) return;
+    setSeedStep(null);
+    navigate(PATHS.wizardStep(seedStep), { replace: true });
+  }, [seedStep]);
   useEffect(() => {
     if (seed === null || seeded.current || status !== "ready") return;
     seeded.current = true;
@@ -146,13 +156,11 @@ export function Wizard({ seed = null, onSeedUsed }: WizardProps) {
         setName(seed.recipientName);
         keptName.current = seed.recipientName;
         void save({ occasion: seed.occasion, uiLanguage: language, step: "name" }).then((made) => {
-          navigate(PATHS.wizardStep(made.ok ? 2 : 1), { replace: true });
+          setSeedStep(made.ok ? 2 : 1);
         });
         return;
       }
-      navigate(PATHS.wizardStep(saved === null ? 1 : furthestStep(saved) === 2 ? 2 : 3), {
-        replace: true,
-      });
+      setSeedStep(saved === null ? 1 : furthestStep(saved) === 2 ? 2 : 3);
     });
   }, [seed, status, persist, save, language, onSeedUsed]);
 

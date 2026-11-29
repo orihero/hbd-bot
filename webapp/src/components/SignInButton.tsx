@@ -15,8 +15,17 @@ export interface SignInButtonProps {
  * page and back to `/kirish` — no third-party script, no popup an in-app browser would block.
  */
 export function SignInButton({ returnPath, className }: SignInButtonProps) {
-  const { t, startSignIn } = useApp();
+  const { t, startSignIn, platform } = useApp();
   const [state, setState] = useState<"idle" | "busy" | "unavailable">("idle");
+  if (platform.kind === "telegram") {
+    // The Mini App signs in with initData; when that failed (a launch older than a day) only
+    // reopening the app yields fresh initData.
+    return (
+      <p className={ui["notice"]} role="alert">
+        {t("web.miniapp.reopen")}
+      </p>
+    );
+  }
   return (
     <div className={ui["stack"]}>
       <button

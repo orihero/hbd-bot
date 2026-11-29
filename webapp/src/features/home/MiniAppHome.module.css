@@ -1,0 +1,149 @@
+/* MA-1. Colours are tokens only: inside Telegram they are the client's theme (platform/theme.ts). */
+.banner {
+  display: block;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-field);
+  background: var(--color-surface-soft);
+  color: var(--color-accent-text);
+  font-weight: 800;
+  text-decoration: none;
+}
+
+.hero {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-5);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-card);
+}
+
+.mark {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+}
+
+.headline {
+  margin: 0;
+  font-size: 1.375rem;
+  line-height: 1.25;
+  font-weight: 900;
+  color: var(--color-text);
+}
+
+.sectionTitle {
+  margin: 0;
+  font-size: 1.0625rem;
+  font-weight: 900;
+  color: var(--color-text);
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.tile,
+.wideTile {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 64px;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-chip);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-weight: 700;
+  text-align: start;
+}
+
+.tile:active,
+.wideTile:active {
+  border-color: var(--color-accent);
+}
+
+.tileEmoji {
+  font-size: 1.75rem;
+  line-height: 1;
+}
+
+.songsHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.songsHead a {
+  color: var(--color-accent-text);
+  font-weight: 700;
+}
+
+.songs {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.song {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-3);
+  border-radius: 16px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  text-decoration: none;
+  box-shadow: var(--shadow-card);
+}
+
+.songTitle {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pill_ready,
+.pill_studio,
+.pill_failed {
+  align-self: flex-start;
+  padding: 2px var(--space-2);
+  border-radius: 999px;
+  font-size: 0.8125rem;
+  font-weight: 800;
+}
+
+.pill_ready {
+  border: 1px solid var(--color-accent);
+  color: var(--color-accent-text);
+}
+
+.pill_studio {
+  background: var(--color-surface-soft);
+  color: var(--color-accent-text);
+}
+
+.pill_failed {
+  background: var(--color-surface-soft);
+  color: var(--color-text-muted);
+}
+
+.footer {
+  display: flex;
+  justify-content: center;
+  gap: var(--space-4);
+  padding-bottom: var(--space-4);
+}
+
+.footer a {
+  color: var(--color-accent-text);
+  font-weight: 700;
+}

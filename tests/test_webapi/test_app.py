@@ -16,7 +16,12 @@ from bayram.http.shell import CSP_NONCE_PLACEHOLDER
 from bayram.webapi import app as webapi_app
 from bayram.webapi.app import create_app
 from bayram.webapi.container import WebApiContainer, build_webapi_container
-from bayram.webapi.csp import TELEGRAM_FRAME_ANCESTORS, build_csp_template
+from bayram.webapi.csp import (
+    TELEGRAM_FRAME_ANCESTORS,
+    TELEGRAM_SDK_ORIGIN,
+    TURNSTILE_ORIGIN,
+    build_csp_template,
+)
 from tests.test_webapi.conftest import make_prod_settings, make_rhmt, open_client
 
 
@@ -76,6 +81,28 @@ async def test_the_style_nonce_differs_per_response(client: httpx.AsyncClient) -
     second = _directives(await client.get("/healthz"))["style-src"]
     assert first != second
     assert first[1].startswith("'nonce-")
+
+
+async def test_the_csp_lets_telegram_load_and_frame_the_mini_app(
+    client: httpx.AsyncClient,
+) -> None:
+    # Arrange / Act — WEB_AND_MINI_APP_BUILD_PLAN §11: the Mini App SDK comes from Telegram.
+    directives = _directives(await client.get("/healthz"))
+
+    # Assert — exactly telegram.org's SDK origin joins script-src, nothing looser.
+    assert directives["script-src"] == ["'self'", TURNSTILE_ORIGIN, TELEGRAM_SDK_ORIGIN]
+    assert TELEGRAM_SDK_ORIGIN == "https://telegram.org"
+    assert not any("*" in source for source in directives["script-src"])
+    # Telegram Web's clients and t.me may frame it; no other ancestor, never a wildcard.
+    assert set(directives["frame-ancestors"]) == {
+        "https://web.telegram.org",
+        "https://webk.telegram.org",
+        "https://webz.telegram.org",
+        "https://t.me",
+    }
+    # The SDK needs no frame, connection or style source of its own.
+    assert directives["connect-src"] == ["'self'"]
+    assert TELEGRAM_SDK_ORIGIN not in directives["frame-src"]
 
 
 def test_the_csp_template_has_no_field_but_the_nonce() -> None:

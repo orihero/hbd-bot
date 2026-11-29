@@ -8,11 +8,13 @@ import { Header, ROBOT_LARGE } from "@/components/Header";
 import { PrimaryBar } from "@/components/PrimaryBar";
 import { SignInButton } from "@/components/SignInButton";
 import ui from "@/components/ui.module.css";
+import { useBackAction } from "@/components/useBackAction";
 import { Progress } from "@/features/progress/Progress";
 
 import { AudioPlayer } from "./AudioPlayer";
 import styles from "./Player.module.css";
 import { ShareSheet } from "./ShareSheet";
+import { SongActions } from "./SongActions";
 
 type Load =
   | { readonly kind: "loading" }
@@ -36,6 +38,7 @@ export function OrderView({ orderId }: OrderViewProps) {
   const [load, setLoad] = useState<Load>({ kind: "loading" });
   const [lyricsOpen, setLyricsOpen] = useState(false);
   const [sharing, setSharing] = useState(false);
+  const [sheetNotice, setSheetNotice] = useState<string | null>(null);
 
   const fetchOrder = useCallback(async () => {
     const result = await api.getOrder(orderId);
@@ -112,14 +115,13 @@ export function OrderView({ orderId }: OrderViewProps) {
           </p>
         </div>
         <AudioPlayer src={song.url} durationS={song.durationS ?? null} onStale={refresh} />
-        <div className={styles["actions"]}>
-          <a className={ui["secondary"]} href={song.downloadUrl} download>
-            {t("web.player.download")}
-          </a>
-          <button type="button" className={ui["secondary"]} onClick={() => setSharing(true)}>
-            {t("web.player.share")}
-          </button>
-        </div>
+        <SongActions
+          order={order}
+          onOpenSheet={(notice) => {
+            setSheetNotice(notice);
+            setSharing(true);
+          }}
+        />
         {card === undefined ? null : (
           <section className={ui["stack"]}>
             <button
@@ -136,7 +138,9 @@ export function OrderView({ orderId }: OrderViewProps) {
           </section>
         )}
       </article>
-      {sharing ? <ShareSheet orderId={order.id} onClose={() => setSharing(false)} /> : null}
+      {sharing ? (
+        <ShareSheet orderId={order.id} notice={sheetNotice} onClose={() => setSharing(false)} />
+      ) : null}
     </>
   );
 }
@@ -148,6 +152,7 @@ export interface PlayerPageProps {
 /** `/qoshiq/<orderId>` with its header and the "make another" bar. */
 export function PlayerPage({ orderId }: PlayerPageProps) {
   const { t } = useApp();
+  useBackAction(() => navigate(PATHS.library));
   return (
     <>
       <Header />

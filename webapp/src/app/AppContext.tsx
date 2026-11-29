@@ -14,10 +14,10 @@ import {
   useState,
 } from "react";
 
-import { type BayramApi, createBayramApi } from "@/api/bayram";
-import { createWebApiClient } from "@/api/client";
-import { type EventSourceFactory, browserEventSource } from "@/api/events";
+import type { BayramApi } from "@/api/bayram";
+import type { EventSourceFactory } from "@/api/events";
 import type { Catalog, Session } from "@/api/schemas";
+import { createApiSurface } from "@/api/surface";
 import { DEFAULT_LANGUAGE, type Language, translate } from "@/i18n";
 import type { Platform } from "@/platform";
 
@@ -70,18 +70,14 @@ export function AppProvider({
   platform,
   children,
   api: injected,
-  eventSource = browserEventSource,
+  eventSource: injectedEventSource,
   language: forcedLanguage,
 }: AppProviderProps) {
   const csrf = useRef<string | null>(null);
-  const api = useMemo(
-    () =>
-      injected ??
-      createBayramApi(
-        createWebApiClient(platform.kind, { getCsrfToken: () => csrf.current }),
-      ),
-    [injected, platform.kind],
-  );
+  // Cookie + CSRF on the website, an initData-minted bearer in the Mini App (api/surface.ts).
+  const surface = useMemo(() => createApiSurface(platform, () => csrf.current), [platform]);
+  const api = injected ?? surface.api;
+  const eventSource = injectedEventSource ?? surface.eventSource;
   const [language, setLanguageState] = useState<Language>(forcedLanguage ?? initialLanguage);
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [session, setSession] = useState<Session | null>(null);
@@ -130,6 +126,8 @@ export function AppProvider({
 
   const startSignIn = useCallback(
     async (returnPath: string) => {
+      // The Mini App is signed in by initData; there is no login page to leave for.
+      if (platform.kind === "telegram") return false;
       const result = await api.getLoginStart();
       if (!result.ok || result.data.url === null) return false;
       afterLoginStore.set(returnPath);

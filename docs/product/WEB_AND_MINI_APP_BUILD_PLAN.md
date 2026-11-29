@@ -89,7 +89,9 @@ sandbox Rahmat in production, or any other process's secret in its environment.
 
 **CSP differs from admin.** `frame-ancestors https://web.telegram.org` (Telegram Web/Desktop run Mini
 Apps in an iframe — admin's `'none'` would blank it), `telegram-web-app.js` vendored under `'self'`,
-`media-src` for `/m/` and `/g/`.
+`media-src` for `/m/` and `/g/`. *(Changed in M2, §11: the SDK is loaded from `https://telegram.org`
+— Telegram updates it with every client release, so a vendored copy goes stale — and only for a
+Mini App launch; `t.me` joins `frame-ancestors`.)*
 
 ---
 
@@ -616,8 +618,8 @@ admin keeps its own copy for now). `webapp/` is a Vite + React + TS skeleton wit
 `/m` and the probes to `:8092`, the `src/platform/{telegram,web}.ts` adapters, the robot-brand tokens
 (Nunito) and a landing placeholder. `python -m bayram.i18n.export` exports `web.`, `common.`,
 `language.`, `occasion.`, `genre.` and `voice.` keys. **Not yet:** ~~the share page's server-side
-fill (M1)~~ (done, §4.4 "M1 backend part 3"), moving admin onto the shared packages, the Telegram SDK
-script (M2).
+fill (M1)~~ (done, §4.4 "M1 backend part 3"), moving admin onto the shared packages, ~~the Telegram SDK
+script (M2)~~ (done, §11 "M2 frontend").
 
 ### 4.8 Deploy and CI wiring (M)
 
@@ -876,14 +878,73 @@ runbook is `docs/deployment/13-webapi.md` §7.5. What is built:
   (`app/sharing/prepared.py`, the `QueuedLyricWriter` pattern). The prepared article is the
   share page's eyebrow plus the `/g/` link; it names nobody.
 
-**Not done (M2 remainder):** the SPA's platform adapter (`webapp/src/platform/telegram.ts`:
+**Not done (M2 remainder):** ~~the SPA's platform adapter (`webapp/src/platform/telegram.ts`:
 `initData` exchange, bearer in memory, `fetch`-streamed SSE since `EventSource` cannot send a
 header, MainButton/BackButton/theme, `openLink` for Rahmat, `shareMessage` / `shareToStory` /
-`downloadFile`); BotFather: the Mini App short name `app` (the return URL depends on it) and
-the menu button "Ilova"; routing the `startapp=o_<ref>` parameter (answered as `startParam`) to
-the order page; a `web_drafts.channel` column (the draft's surface is today only the intent's);
+`downloadFile`)~~ (built, "M2 frontend" below); BotFather: the Mini App short name `app` (the
+return URL depends on it) and the menu button "Ilova"; ~~routing the `startapp=o_<ref>`
+parameter (answered as `startParam`) to the order page~~ (built, below); a `web_drafts.channel` column (the draft's surface is today only the intent's);
 recording `allows_write_to_pm` (unused); the Ed25519 third-party check that would drop the
 webapp key; recording a block when the chat copy is refused (`worker.chat_copy.send_failed` is a
 log line only); a rate limit on `/api/auth/miniapp` and on prepared shares; a one-payment-per-
 draft edge — a draft whose open intent was started on the website re-answers that intent (web
 channel and return URL) when paid from the Mini App.
+
+### M2 frontend — the Mini App SPA (2026-11-30)
+
+**Built in the tree (`feat/web-app`), not deployed.** Same SPA, same screens, same code path as
+the website; the adapter (`webapp/src/platform/`) is chosen at runtime.
+
+- **SDK and CSP.** `main.tsx` injects `https://telegram.org/js/telegram-web-app.js` only when the
+  URL carries Telegram's launch fragment (`#tgWebAppData=…`) or the SDK's saved launch
+  parameters are in this tab's sessionStorage (a reload), waits ≤ 5 s, then picks the adapter;
+  a website visitor never contacts telegram.org. The `initData` fragment is then scrubbed from
+  the address. **Deviation from §2:** not vendored under `'self'` — Telegram updates the script
+  with each client release, so a copy goes stale and an SRI hash would break on Telegram's
+  schedule. `bayram.webapi.csp`: `script-src 'self' challenges.cloudflare.com telegram.org`
+  (exactly that origin), `frame-ancestors` gains `https://t.me` beside the three
+  `web.telegram.org` hosts; pinned by `test_the_csp_lets_telegram_load_and_frame_the_mini_app`.
+- **Identity.** `initData` → `POST /api/auth/miniapp` → the bearer, **in memory only**
+  (`api/miniapp.ts`): every request waits for it, renews ~60 s before `expiresAt`, and one
+  `401 session_expired` is retried once after a fresh exchange; a 4xx answer to the exchange
+  stops further exchanges for the launch (the screen says "reopen the app"). The progress
+  stream is read with `fetch` (`api/stream.ts`: `Last-Event-ID` resume, `retry:`, give-up on
+  a 4xx, one renewal on 401), since `EventSource` cannot send the header.
+- **Native controls.** `themeParams` → the `--color-*` tokens (hex values only), following
+  `themeChanged`; MainButton is every screen's `PrimaryBar`; BackButton walks the wizard (step 1
+  → home), checkout → lyrics, order/player → library, library → home, hidden on home; vertical
+  swipes are locked on MA-6 only (MA-4's "Tahrirlash" textarea, the other place the spec locks
+  them, is not built yet — see "Not done"); haptics on a tile, a paid payment, a delivered or failed song, a
+  sent message. Every call newer than the client is version-gated (`isVersionAtLeast`), so an
+  old client gets the web fallback instead of `WebAppMethodUnsupported`.
+- **Links out.** Every `<a>` that leaves the app (help, the share sheet's WhatsApp/Telegram
+  fallbacks, "back to payment") is an `ExternalLink`: in the Mini App the click goes through
+  `openTelegramLink` (`t.me`) or `openLink` (the rest), so the Mini App's own webview never
+  navigates away from the app and its in-memory bearer.
+- **Pay.** Rahmat via `openLink`; the app moves to `/o/<ref>`, which polls every 3 s and
+  re-checks at once on `activated` / `visibilitychange`.
+- **MA-1 home** (`features/home/MiniAppHome.tsx`): hero, the occasion grid (one tap → MA-2,
+  via the wizard's seed), the latest two songs with status pills, a "still in the studio"
+  banner, help. **MA-7 actions** (`features/player/SongActions.tsx`): Send (`shareMessage` of
+  the prepared message; no live link → the share sheet opens with the reason), Story
+  (`shareToStory`, shown only when the order carries a `storyCard`), Download (`downloadFile`,
+  `<Name>-uchun.mp3`; the web keeps `<a download>`), Link (the sheet).
+- **The owner's share sheet** (`ShareSheet.tsx`) serves both surfaces: an on/off toggle
+  (`aria-pressed`), show-lyrics, "From", the URL, copy, send (Telegram's chat picker in the
+  Mini App; Web Share / WhatsApp / Telegram links on the web), stats and the red "turn off".
+- **`startapp`.** `o_<ref>` → the order page; `new_<occasion>` → the wizard, only for an
+  occasion the catalog offers; `ref_<code>` → kept in the tab only. Answered once per tab.
+- **A web bug this exposed, fixed:** a seeded wizard start without a name (the landing's
+  try-it with an empty name, and now every MA-1 tile) navigated to step 2 before the created
+  draft had committed; the router's synchronous re-render read the URL as "ahead of the draft"
+  and sent it back to step 1. The seed now navigates from an effect after the commit.
+
+**Not done (M2 frontend):** the 1080×1920 story card itself (no `storyCard` media kind is
+rendered or served — Story stays hidden until it is); "Chatga ham yubordim ✓" on MA-7 (the web
+API does not report whether the chat copy was sent); the first-run language card and
+preselecting the language from `initDataUnsafe.user.language_code`; the CloudStorage draft
+mirror; MA-4's "✏️ Tahrirlash" editable textarea, and with it the `disableVerticalSwipes` lock
+the spec asks for while editing (MOCKUP_SPEC §A "Global behaviour"); `new_<occasion>`/home
+tiles for MA-4b own lyrics and the MA-9 edit flow (not on this branch); BackButton is shown, not hidden, on MA-6 (it leads to the library; the render
+continues); MainButton keeps Telegram's colour on MA-5; sending the `ref_` code anywhere (M3);
+BotFather (`app` short name, "🎵 Ilova" menu button) and a live check on a real client.

@@ -5,9 +5,11 @@ import { useApp } from "@/app/AppContext";
 import { describeFailure } from "@/app/failures";
 import { Link, PATHS, navigate } from "@/app/router";
 import { checkoutUrlStore } from "@/app/storage";
+import { ExternalLink } from "@/components/ExternalLink";
 import { Header } from "@/components/Header";
 import { SignInButton } from "@/components/SignInButton";
 import ui from "@/components/ui.module.css";
+import { useBackAction } from "@/components/useBackAction";
 import { OrderView } from "@/features/player/Player";
 
 /** How often the return page asks about the payment while it is open. */
@@ -31,24 +33,34 @@ export interface OrderPageProps {
  * decides. Paid with the order started → the progress view, then the player, on this page.
  */
 export function OrderPage({ paymentRef, pollMs = PAYMENT_POLL_MS }: OrderPageProps) {
-  const { t, api, session } = useApp();
+  const { t, api, session, platform } = useApp();
   const [poll, setPoll] = useState<Poll>({ kind: "checking" });
   const signedIn = session?.isSignedIn === true;
+  useBackAction(() => navigate(PATHS.library));
 
   useEffect(() => {
     if (!signedIn) return;
     let live = true;
+    let done = false;
+    let inFlight = false;
+    let wasPaid = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const tick = async () => {
+      if (inFlight || done) return;
+      inFlight = true;
+      clearTimeout(timer);
       const result = await api.getPayment(paymentRef);
+      inFlight = false;
       if (!live) return;
       if (!result.ok) {
         if (result.status === 404) {
+          done = true;
           setPoll({ kind: "missing" });
           return;
         }
         if (result.status === 401 || result.code === "auth_required") {
           // The session died between paying and coming back: polling cannot recover it.
+          done = true;
           setPoll({ kind: "signin" });
           return;
         }
@@ -58,18 +70,26 @@ export function OrderPage({ paymentRef, pollMs = PAYMENT_POLL_MS }: OrderPagePro
       }
       const payment = result.data;
       setPoll({ kind: "payment", payment });
-      const settled =
+      if (payment.isPaid && !wasPaid) {
+        wasPaid = true;
+        platform.haptic("success");
+      }
+      done =
         payment.state === "cancelled" ||
         payment.state === "expired" ||
         (payment.isPaid && payment.orderId !== null && payment.isOrderStarted);
-      if (!settled) timer = setTimeout(() => void tick(), pollMs);
+      if (!done) timer = setTimeout(() => void tick(), pollMs);
     };
     void tick();
+    // Back from Rahmat's page (the Mini App's browser closed, or the tab refocused): ask now
+    // rather than at the next tick, which a hidden page may have throttled.
+    const stopResume = platform.onResume(() => void tick());
     return () => {
       live = false;
+      stopResume();
       if (timer !== undefined) clearTimeout(timer);
     };
-  }, [api, paymentRef, pollMs, signedIn, t]);
+  }, [api, paymentRef, pollMs, signedIn, t, platform]);
 
   let body;
   if (session === null) {
@@ -159,9 +179,11 @@ function Checking({ paymentRef, error }: { readonly paymentRef: string; readonly
       </div>
       {error === null ? null : <p className={ui["muted"]}>{error}</p>}
       {back === null ? null : (
-        <a className={ui["secondary"]} href={back}>
+        // Through the platform (WEB_AND_MINI_APP_BUILD_PLAN §11): in the Mini App Rahmat's page
+        // must open over the app, never inside its webview, exactly as Checkout opens it.
+        <ExternalLink className={ui["secondary"]} href={back}>
           {t("web.order.back_to_payment")}
-        </a>
+        </ExternalLink>
       )}
     </div>
   );

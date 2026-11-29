@@ -64,3 +64,23 @@ export const afterLoginStore = {
   },
   set: (path: string | null) => write("session", "afterLogin", path),
 };
+
+/**
+ * The Mini App's `startapp` is answered once per launch: the SDK keeps the launch parameters
+ * in sessionStorage, so without this a reload would route to the launch's page again. The
+ * value itself is kept, so a NEW launch in the same webview (Rahmat's return,
+ * `startapp=o_<ref>`, after an earlier `new_…`) is still answered.
+ */
+export const launchHandledStore = {
+  get: () => read("session", "launchHandled"),
+  set: (launch: string) => write("session", "launchHandled", launch),
+};
+
+/**
+ * A `startapp=ref_<code>` attribution code, kept for this tab only. Nothing sends it yet:
+ * recording attribution is M3 (WEB_AND_MINI_APP_BUILD_PLAN §5).
+ */
+export const referralStore = {
+  get: () => read("session", "ref"),
+  set: (code: string) => write("session", "ref", code),
+};

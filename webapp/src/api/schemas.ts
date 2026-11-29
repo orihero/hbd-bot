@@ -62,6 +62,18 @@ export type Session = z.infer<typeof sessionSchema>;
 
 export const loginStartSchema = z.object({ url: z.string().url().nullable() });
 
+/**
+ * `POST /api/auth/miniapp` (auth.py `sign_in_miniapp`): the session body plus a one-hour
+ * bearer. The token is held in memory only (api/miniapp.ts) and never written to storage.
+ */
+export const miniAppSessionSchema = sessionSchema.extend({
+  accessToken: z.string().min(1),
+  tokenType: z.literal("Bearer"),
+  expiresAt: z.string(),
+  startParam: z.string().nullable(),
+});
+export type MiniAppSession = z.infer<typeof miniAppSessionSchema>;
+
 export const lyricsSchema = z.object({
   title: z.string(),
   language: z.string(),
@@ -164,7 +176,16 @@ export const orderSchema = z.object({
   occasion: z.string(),
   genre: z.string(),
   recipientName: z.string().nullable(),
-  media: z.object({ song: mediaSchema.optional(), lyricCard: mediaSchema.optional() }),
+  media: z.object({
+    song: mediaSchema.optional(),
+    lyricCard: mediaSchema.optional(),
+    /**
+     * The 1080×1920 story card (MA-7 "Hikoya"). The server does not render one yet
+     * (orders.py `_MEDIA_NAMES` has no such kind), so the Story action stays hidden until it
+     * does; declared here so the screen needs no change when it arrives.
+     */
+    storyCard: mediaSchema.optional(),
+  }),
   eventsPath: z.string().startsWith("/api/orders/"),
 });
 export type Order = z.infer<typeof orderSchema>;
@@ -188,6 +209,14 @@ export const shareLinkSchema = z.object({
 export type ShareLink = z.infer<typeof shareLinkSchema>;
 
 export const shareStateSchema = z.object({ link: shareLinkSchema.nullable() });
+
+/** `POST /api/orders/{id}/share/prepared` (share.py `prepare_share`), Mini App only. */
+export const preparedShareSchema = z.object({
+  preparedMessageId: z.string().min(1),
+  expiresAt: z.string(),
+  url: z.string().url(),
+});
+export type PreparedShare = z.infer<typeof preparedShareSchema>;
 
 /** `event: progress` on `/api/orders/{id}/events` (orders.py `_progress_data`). */
 export const progressEventSchema = z.object({

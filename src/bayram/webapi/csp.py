@@ -1,19 +1,25 @@
-"""The web API's Content-Security-Policy: admin's shape, with three deliberate differences.
+"""The web API's Content-Security-Policy: admin's shape, with four deliberate differences.
 
 WEB_AND_MINI_APP_BUILD_PLAN §2 ("CSP differs from admin") and §4.6. The policy is data for the
 shared :mod:`bayram.http.security_headers` factory; what differs from the admin panel, and why:
 
 * **``frame-ancestors``** names Telegram's web clients instead of ``'none'``. Telegram Web runs
   a Mini App inside an ``<iframe>`` on ``web.telegram.org`` (both the K and A clients live
-  there; ``webk.`` and ``webz.`` are their older hostnames, which Telegram still serves). The
-  desktop and mobile apps open Mini Apps in a native webview, not a frame, so they need no
-  entry. Admin's ``'none'`` would render a blank Mini App in a browser.
+  there; ``webk.`` and ``webz.`` are their older hostnames, which Telegram still serves), and a
+  ``t.me/<bot>/app`` link opened in a browser hands over to those clients from ``t.me``, which
+  is listed too. The desktop and mobile apps open Mini Apps in a native webview, not a frame,
+  so they need no entry. Admin's ``'none'`` would render a blank Mini App in a browser.
 * **``media-src``** is scoped to the two media paths: ``/m/`` on the app origin (the signed
   archive links) and ``/g/`` on the share origin (the public share page's audio). An
   ``<audio>`` element can load nothing else.
 * **Cloudflare Turnstile** — its script and its frame — on ``challenges.cloudflare.com``,
-  and Telegram's login frame on ``oauth.telegram.org``. ``telegram-web-app.js`` is vendored
-  under ``'self'`` (§2), so ``script-src`` gains no Telegram host.
+  and Telegram's login frame on ``oauth.telegram.org``.
+* **``telegram-web-app.js``** from ``https://telegram.org`` in ``script-src``. Telegram
+  requires the Mini App SDK from its own origin and updates it with every client release, so
+  the build plan's first idea of vendoring it under ``'self'`` would go stale (and an SRI hash
+  would break on Telegram's schedule). The SPA injects it only for a Mini App launch
+  (``webapp/src/platform/sdk.ts``); a website visitor never fetches it. Only that one origin
+  is allowed — no ``'unsafe-inline'``, no nonce, no wildcard.
 
 Everything else is admin's: ``script-src`` has no ``'unsafe-inline'`` and no nonce, styles take
 the per-response nonce the shell receives, and ``object-src``/``base-uri``/``worker-src`` are
@@ -31,6 +37,7 @@ __all__ = [
     "TELEGRAM_FRAME_ANCESTORS",
     "TURNSTILE_ORIGIN",
     "TELEGRAM_OAUTH_ORIGIN",
+    "TELEGRAM_SDK_ORIGIN",
     "build_csp_template",
     "build_security_policy",
 ]
@@ -40,6 +47,7 @@ TELEGRAM_FRAME_ANCESTORS: Final[tuple[str, ...]] = (
     "https://web.telegram.org",
     "https://webk.telegram.org",
     "https://webz.telegram.org",
+    "https://t.me",
 )
 
 #: Cloudflare Turnstile's script and challenge frame.
@@ -47,6 +55,9 @@ TURNSTILE_ORIGIN: Final[str] = "https://challenges.cloudflare.com"
 
 #: The Telegram Login Widget's frame.
 TELEGRAM_OAUTH_ORIGIN: Final[str] = "https://oauth.telegram.org"
+
+#: Where ``telegram-web-app.js`` is served from (core.telegram.org/bots/webapps).
+TELEGRAM_SDK_ORIGIN: Final[str] = "https://telegram.org"
 
 #: ``(signed archive media, share-page audio)``. A trailing slash makes each a path prefix.
 MEDIA_PATHS: Final[tuple[str, str]] = ("/m/", "/g/")
@@ -67,7 +78,7 @@ def build_csp_template(*, public_origin: str, share_origin: str) -> str:
     return "; ".join(
         (
             "default-src 'self'",
-            f"script-src 'self' {TURNSTILE_ORIGIN}",
+            f"script-src 'self' {TURNSTILE_ORIGIN} {TELEGRAM_SDK_ORIGIN}",
             "style-src 'self' 'nonce-{nonce}'",
             "img-src 'self' data:",
             f"media-src {' '.join(media_sources)}",

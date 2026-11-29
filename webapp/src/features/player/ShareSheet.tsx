@@ -3,23 +3,31 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { ShareLink } from "@/api/schemas";
 import { useApp } from "@/app/AppContext";
 import { describeFailure } from "@/app/failures";
+import { ExternalLink } from "@/components/ExternalLink";
 import ui from "@/components/ui.module.css";
 
 import styles from "./Player.module.css";
+import { useTelegramSend } from "./useTelegramSend";
 
 export interface ShareSheetProps {
   readonly orderId: string;
   readonly onClose: () => void;
+  /** Why the sheet opened by itself (MA-7 "Send" with no live link yet). */
+  readonly notice?: string | null;
 }
 
 /**
- * MA-7's share-page sheet, on the web: a public link is OFF until the owner turns it on, the
- * lyrics stay hidden unless chosen, "From" is optional, and the note says the name never shows
- * in the preview. Once on: the URL, copy, the system share sheet (Web Share API) with
- * WhatsApp/Telegram fallbacks, and "turn off" (WEB_AND_MINI_APP_BUILD_PLAN §4.4 part 3).
+ * MA-7's share-page sheet, the owner's one place to decide about the public link — the same
+ * component on the website and in the Mini App: a public link is OFF until the owner turns
+ * the toggle on, the lyrics stay hidden unless chosen, "From" is optional, and the note says
+ * the name never shows in the preview. Once on: the URL, copy, a way to send it — Telegram's
+ * chat picker (`shareMessage`) in the Mini App, the system share sheet (Web Share API) with
+ * WhatsApp/Telegram fallbacks on the web — and "turn off" (WEB_AND_MINI_APP_BUILD_PLAN §4.4
+ * part 3, §11).
  */
-export function ShareSheet({ orderId, onClose }: ShareSheetProps) {
-  const { t, api } = useApp();
+export function ShareSheet({ orderId, onClose, notice = null }: ShareSheetProps) {
+  const { t, api, platform } = useApp();
+  const telegram = useTelegramSend(orderId);
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const fromId = useId();
@@ -66,8 +74,10 @@ export function ShareSheet({ orderId, onClose }: ShareSheetProps) {
       senderDisplay: sender.trim() === "" ? null : sender.trim(),
     });
     setBusy(false);
-    if (result.ok) setLink(result.data.link);
-    else if (result.code === "share_unavailable") setError(t("web.share_sheet.unavailable"));
+    if (result.ok) {
+      setLink(result.data.link);
+      platform.haptic("selection");
+    } else if (result.code === "share_unavailable") setError(t("web.share_sheet.unavailable"));
     else setError(describeFailure(t, result));
   };
 
@@ -92,6 +102,12 @@ export function ShareSheet({ orderId, onClose }: ShareSheetProps) {
       () => setCopied(true),
       () => setCopied(false),
     );
+  };
+
+  const sendInTelegram = async () => {
+    setError(null);
+    const outcome = await telegram.send();
+    if (outcome === "failed" || outcome === "needs_link") setError(t("web.player.send_failed"));
   };
 
   const shareText = t("web.share.eyebrow");
@@ -122,6 +138,18 @@ export function ShareSheet({ orderId, onClose }: ShareSheetProps) {
         <div className={ui["spinner"]} role="status" aria-label={t("web.common.loading")} />
       ) : (
         <div className={ui["stack"]}>
+          {notice === null || link !== null ? null : <p className={ui["notice"]}>{notice}</p>}
+          <button
+            type="button"
+            className={styles["toggle"]}
+            aria-pressed={link !== null}
+            disabled={busy}
+            aria-busy={busy}
+            onClick={() => void (link === null ? enable() : revoke())}
+          >
+            <span>{t("web.share_sheet.toggle")}</span>
+            <span className={styles["switch"]} aria-hidden="true" />
+          </button>
           <label className={styles["check"]} htmlFor={lyricsId}>
             <input
               id={lyricsId}
@@ -147,17 +175,7 @@ export function ShareSheet({ orderId, onClose }: ShareSheetProps) {
           </div>
           <p className={ui["muted"]}>{t("web.share_sheet.note")}</p>
 
-          {link === null ? (
-            <button
-              type="button"
-              className={ui["primary"]}
-              disabled={busy}
-              aria-busy={busy}
-              onClick={() => void enable()}
-            >
-              {t("web.share_sheet.toggle")}
-            </button>
-          ) : (
+          {link === null ? null : (
             <>
               <button
                 type="button"
@@ -172,28 +190,38 @@ export function ShareSheet({ orderId, onClose }: ShareSheetProps) {
                 <button type="button" className={ui["secondary"]} onClick={copy}>
                   {copied ? t("web.share_sheet.copied") : t("web.share_sheet.copy")}
                 </button>
-                {canWebShare ? (
+                {platform.canShareMessage() ? (
+                  <button
+                    type="button"
+                    className={ui["secondary"]}
+                    disabled={telegram.busy}
+                    aria-busy={telegram.busy}
+                    onClick={() => void sendInTelegram()}
+                  >
+                    {t("web.player.send")}
+                  </button>
+                ) : canWebShare ? (
                   <button type="button" className={ui["secondary"]} onClick={send}>
                     {t("web.share_sheet.send")}
                   </button>
                 ) : (
                   <>
-                    <a
+                    <ExternalLink
                       className={ui["secondary"]}
                       href={`https://wa.me/?text=${encodeURIComponent(`${shareText} ${link.url}`)}`}
                       rel="noopener"
                       target="_blank"
                     >
                       WhatsApp
-                    </a>
-                    <a
+                    </ExternalLink>
+                    <ExternalLink
                       className={ui["secondary"]}
                       href={`https://t.me/share/url?url=${encodeURIComponent(link.url)}&text=${encodeURIComponent(shareText)}`}
                       rel="noopener"
                       target="_blank"
                     >
                       Telegram
-                    </a>
+                    </ExternalLink>
                   </>
                 )}
               </div>

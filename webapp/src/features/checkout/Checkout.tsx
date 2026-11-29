@@ -5,12 +5,14 @@ import type { Draft } from "@/api/schemas";
 import { useApp } from "@/app/AppContext";
 import { describeFailure } from "@/app/failures";
 import { GENRE_EMOJI, OCCASION_EMOJI, VOICE_EMOJI, genreLabel, languageLabel, occasionLabel, voiceLabel } from "@/app/labels";
-import { Link, PATHS } from "@/app/router";
+import { Link, PATHS, navigate } from "@/app/router";
 import { checkoutUrlStore, draftIdStore, idempotencyStore } from "@/app/storage";
+import { ExternalLink } from "@/components/ExternalLink";
 import { Header, ROBOT_SMALL } from "@/components/Header";
 import { PrimaryBar } from "@/components/PrimaryBar";
 import { SignInButton } from "@/components/SignInButton";
 import ui from "@/components/ui.module.css";
+import { useBackAction } from "@/components/useBackAction";
 import { highlightName } from "@/features/wizard/LyricsStep";
 
 import styles from "./Checkout.module.css";
@@ -39,6 +41,7 @@ export function Checkout() {
   const [load, setLoad] = useState<Load>({ kind: "loading" });
   const [paying, setPaying] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  useBackAction(() => navigate(PATHS.wizardStep(4)));
 
   useEffect(() => {
     const id = draftIdStore.get();
@@ -77,9 +80,15 @@ export function Checkout() {
       // The next purchase (another song from a new draft) gets its own key.
       idempotencyStore.set(draft.id, null);
       platform.openExternal(result.data.checkoutUrl);
+      if (platform.staysOpenAfterExternal()) {
+        // The Mini App: Rahmat opened in a browser over it. Wait for the payment on the order
+        // page, which polls and re-checks the moment the customer comes back (MA-5c pending).
+        navigate(PATHS.order(result.data.intentRef));
+      }
       return;
     }
     setPaying(false);
+    platform.haptic("error");
     switch (result.code) {
       case "checkout_paused":
         setError(t("web.checkout.paused"));
@@ -185,9 +194,12 @@ export function Checkout() {
                   <span className={ui["muted"]}>
                     {t("web.checkout.signin.done")} {t("web.checkout.signin.hint")}
                   </span>
-                  <button type="button" className={ui["link"]} onClick={() => void signOut()}>
-                    {t("web.checkout.signin.other_account")}
-                  </button>
+                  {platform.kind === "telegram" ? null : (
+                    // In the Mini App the account is the Telegram one the app was opened in.
+                    <button type="button" className={ui["link"]} onClick={() => void signOut()}>
+                      {t("web.checkout.signin.other_account")}
+                    </button>
+                  )}
                 </div>
               ) : (
                 <>
@@ -229,9 +241,12 @@ export function Checkout() {
             <span>🔒 {t("web.checkout.trust")}</span>
             <span>
               {t("web.checkout.help_prefix")}{" "}
-              <a href={`https://t.me/${catalog?.client.telegramBotUsername ?? "bayram_uzbot"}`} rel="noopener">
+              <ExternalLink
+                href={`https://t.me/${catalog?.client.telegramBotUsername ?? "bayram_uzbot"}`}
+                rel="noopener"
+              >
                 {t("web.common.help")}
-              </a>
+              </ExternalLink>
             </span>
           </div>
         </div>
