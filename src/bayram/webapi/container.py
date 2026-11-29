@@ -50,6 +50,7 @@ from redis.asyncio import ConnectionPool, Redis
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from bayram.app.lyrics.queued import QueuedLyricWriter
+from bayram.app.sharing.prepared import QueuedSharePreparer, SharePreparer
 from bayram.contracts import PaymentProvider, Storage
 from bayram.db.base import utc_now
 from bayram.db.credits import SqlCreditLedger
@@ -120,6 +121,10 @@ class WebApiContainer:
     # -- go-live: the lyric writer's queue --
     #: The arq handle :class:`QueuedLyricWriter` enqueues on (bytes, unlike :attr:`redis`).
     queue: ArqRedis | None = None
+    # -- M2: the Mini App --
+    #: ``savePreparedInlineMessage`` through the worker (this process holds no bot token),
+    #: for ``POST /api/orders/{id}/share/prepared``. ``None``: that route answers 503.
+    share_preparer: SharePreparer | None = None
 
     @property
     def limiter(self) -> WebLimiter | None:
@@ -267,4 +272,5 @@ async def build_webapi_container(
             settings, session_factory=session_factory, redis=redis, rhmt_settings=rhmt_settings
         ),
         queue=queue,
+        share_preparer=QueuedSharePreparer(queue),
     )

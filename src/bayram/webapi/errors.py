@@ -46,6 +46,11 @@ class WebApiErrorCode(StrEnum):
     LOGIN_INVALID = "login_invalid"
     #: A genuine Telegram login that is too old (or dated in the future): sign in again.
     LOGIN_EXPIRED = "login_expired"
+    #: A Mini App bearer that is malformed, unknown, revoked or expired: exchange ``initData``
+    #: again (``POST /api/auth/miniapp``).
+    SESSION_EXPIRED = "session_expired"
+    #: The route is the Mini App's alone (it needs a Telegram ``initData`` session).
+    MINIAPP_REQUIRED = "miniapp_required"
     #: Another tab wrote the draft first; ``details.version`` is the current one.
     VERSION_CONFLICT = "version_conflict"
     #: An answer the wizard does not accept; ``details`` carries ``field``, ``reason`` and the
@@ -91,6 +96,8 @@ STATUS_BY_CODE: Final[dict[WebApiErrorCode, int]] = {
     WebApiErrorCode.AUTH_REQUIRED: 401,
     WebApiErrorCode.LOGIN_INVALID: 401,
     WebApiErrorCode.LOGIN_EXPIRED: 401,
+    WebApiErrorCode.SESSION_EXPIRED: 401,
+    WebApiErrorCode.MINIAPP_REQUIRED: 403,
     WebApiErrorCode.VERSION_CONFLICT: 409,
     WebApiErrorCode.DRAFT_INVALID: 422,
     WebApiErrorCode.DRAFT_INCOMPLETE: 409,

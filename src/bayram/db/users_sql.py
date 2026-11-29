@@ -42,7 +42,7 @@ from bayram.db.credit_sql import upsert_statement
 from bayram.db.models.user import UserRow
 from bayram.errors import ValidationError
 
-__all__ = ["ensure_user", "DEFAULT_UI_LANGUAGE"]
+__all__ = ["ensure_user", "has_bot_chat", "DEFAULT_UI_LANGUAGE"]
 
 #: The language a ``users`` row is born with when the update that created it said nothing
 #: about a language. It MUST equal ``UserRow.ui_language``'s column default
@@ -143,3 +143,23 @@ async def ensure_user(
             context={"telegram_user_id": telegram_user_id},
         )
     return user_id
+
+
+async def has_bot_chat(session: AsyncSession, *, telegram_user_id: int) -> bool:
+    """Whether the bot has really talked with this account, and they have not blocked it since.
+
+    ``users.bot_chat_started_at`` fails closed (revision 0041): NULL for an account only the
+    website or the Mini App has seen. ``blocked_bot_at`` is the customer's own block; a send to
+    them would only be refused. A missing row is ``False``. Read-only; never commits.
+    """
+    row = (
+        await session.execute(
+            sa.select(UserRow.bot_chat_started_at, UserRow.blocked_bot_at).where(
+                UserRow.telegram_user_id == telegram_user_id
+            )
+        )
+    ).one_or_none()
+    if row is None:
+        return False
+    started_at, blocked_at = row
+    return started_at is not None and blocked_at is None

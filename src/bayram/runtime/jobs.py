@@ -114,6 +114,11 @@ from bayram.runtime.payme_jobs import (
     run_payment_sweep,
     sweep_minutes,
 )
+from bayram.runtime.render.chat_copy import (
+    CHAT_COPY_JOB_NAME,
+    CHAT_COPY_JOB_TIMEOUT_S,
+    send_library_kit_to_chat,
+)
 from bayram.runtime.render.core import CONTAINER_CTX_KEY
 from bayram.runtime.render.core import attempt_number as _attempt
 from bayram.runtime.render.core import defer_seconds as _defer_seconds
@@ -138,6 +143,12 @@ from bayram.runtime.retention_job import (
     RETENTION_CRON_MINUTE,
     RETENTION_JOB_NAME,
     run_retention_sweep,
+)
+from bayram.runtime.share_job import (
+    PREPARE_SHARE_JOB_NAME,
+    PREPARE_SHARE_JOB_TIMEOUT_S,
+    PREPARE_SHARE_KEEP_RESULT_S,
+    prepare_share_message,
 )
 from bayram.runtime.support_jobs import (
     SUPPORT_CARD_JOB_NAME,
@@ -198,6 +209,10 @@ __all__ = [
     "RHMT_POLL_JOB_NAME",
     "WEB_LYRICS_JOB_NAME",
     "write_web_lyrics",
+    "CHAT_COPY_JOB_NAME",
+    "send_library_kit_to_chat",
+    "PREPARE_SHARE_JOB_NAME",
+    "prepare_share_message",
     "CONTAINER_CTX_KEY",
     "BOT_CTX_KEY",
     "STORAGE_CTX_KEY",
@@ -507,6 +522,26 @@ def build_kit_worker_settings(
                 max_tries=1,
                 timeout=web_lyrics_job_timeout_s(settings),
                 keep_result=WEB_LYRICS_KEEP_RESULT_S,
+            ),
+            # THE MINI APP'S CHAT COPY (WEB_AND_MINI_APP_BUILD_PLAN §11): a delivered Mini App
+            # library order's kit, also sent into the bot chat when one exists. Queued by
+            # ``deliver_to_library`` after the run (``kitchat:<order_id>``), best effort:
+            # ``max_tries=1`` so a refused send is never retried into a duplicate kit.
+            func(
+                send_library_kit_to_chat,
+                name=CHAT_COPY_JOB_NAME,
+                max_tries=1,
+                timeout=CHAT_COPY_JOB_TIMEOUT_S,
+            ),
+            # THE MINI APP'S shareMessage (§11): ``savePreparedInlineMessage``, made here because
+            # the web API holds no bot token. Enqueued by NAME from ``bayram.app.sharing`` and
+            # awaited for seconds; ``max_tries=1``, a short ``keep_result`` the caller deletes.
+            func(
+                prepare_share_message,
+                name=PREPARE_SHARE_JOB_NAME,
+                max_tries=1,
+                timeout=PREPARE_SHARE_JOB_TIMEOUT_S,
+                keep_result=PREPARE_SHARE_KEEP_RESULT_S,
             ),
         ]
         # The FIL-7 retention schedule, on a clock at last. Hourly rather than nightly for

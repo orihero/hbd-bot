@@ -27,8 +27,13 @@ started is 409 ``already_ordered``.
 
 **Server-side, never from the client:** the amount (``Pricing`` from ``DomainSettings``; the
 answer quotes the INTENT's amount, which is what Rahmat will collect), the return URL
-(``return_url_for(WEB, public_ref)``, inside the provider), the sale channel (``web``) and the
-draft the intent renders from — both recorded on the intent.
+(``return_url_for(channel, public_ref)``, inside the provider), the sale channel and the draft
+the intent renders from — both recorded on the intent. The channel is the SESSION's
+(:attr:`bayram.webapi.identity.Caller.sale_channel`): ``web`` for the website's cookie,
+``miniapp`` for a Mini App ``initData`` bearer, whose payer Rahmat sends back into the Mini App
+(``t.me/<bot>/app?startapp=o_<ref>``). One edge is accepted: a draft whose payable intent was
+opened on the other surface re-answers THAT intent (one payment per draft), channel and
+return URL included.
 """
 
 from __future__ import annotations
@@ -52,7 +57,6 @@ from bayram.app.drafts.model import WizardDraft
 from bayram.app.identity import Account
 from bayram.app.ordering.ids import resumable_order_id
 from bayram.checkout import Product
-from bayram.contracts import SaleChannel
 from bayram.db.web_drafts import DraftOwner
 from bayram.errors import CheckoutPausedError
 from bayram.logging import get_logger
@@ -220,7 +224,7 @@ def build_checkout_router() -> APIRouter:
             draft,
             WEB_RAIL,
             idem_key,
-            channel=SaleChannel.WEB,
+            channel=caller.sale_channel,
             web_draft_id=row.id,
         )
         answer = _answer(outcome)
@@ -230,6 +234,7 @@ def build_checkout_router() -> APIRouter:
                 "event": "webapi.checkout.started",
                 "public_ref": answer["intentRef"],
                 "amount_minor": answer["amountMinor"],
+                "channel": caller.sale_channel.value,
             },
         )
         return answer

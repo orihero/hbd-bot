@@ -19,6 +19,10 @@ deliverer that sends nothing. A web buyer reads their song from the archive (``/
 It enqueues under the SAME deterministic ``job_id_for(order.id)`` as the bot's job, so two
 submits for one order — from any surface — collapse into one job.
 
+**A Mini App order is also copied into the bot chat** — afterwards, as its own best-effort job
+(:mod:`bayram.runtime.render.chat_copy`), queued only once this run has returned delivered, so
+nothing about that send can delay, fail or un-settle the library delivery.
+
 **No aiogram, no Telegram call.** Progress goes to the order's Redis stream
 (``render.progress_bus``, §4.3 item 2), end entry included, which the web process replays over
 SSE; a context without Redis reports to a :class:`NullProgressSink`.
@@ -39,6 +43,7 @@ from bayram.pipeline.events import NullProgressSink, PipelineStage, ProgressRepo
 from bayram.pipeline.outcome import PipelineOutcome
 from bayram.pipeline.worker import LIBRARY_JOB_NAME
 from bayram.runtime.container import AppContainer
+from bayram.runtime.render.chat_copy import enqueue_chat_copy
 from bayram.runtime.render.core import (
     CONTAINER_CTX_KEY,
     EndReason,
@@ -150,10 +155,15 @@ async def deliver_to_library(ctx: Mapping[str, Any], order_id: str) -> dict[str,
     deliverer = LibraryDeliverer(ctx=ctx, container=container)
     stream = stream_sink_for(ctx, order.id)
     if stream is None:
-        return await run_order(container, order, NullProgressSink(), deliverer, ctx=ctx)
-    return await run_order(
-        container, order, stream, StreamEndingDeliverer(deliverer, stream), ctx=ctx
-    )
+        summary = await run_order(container, order, NullProgressSink(), deliverer, ctx=ctx)
+    else:
+        summary = await run_order(
+            container, order, stream, StreamEndingDeliverer(deliverer, stream), ctx=ctx
+        )
+    if summary.get("is_delivered") is True:
+        # AFTER the run: settled, stream ended, kit archived. Never raises.
+        await enqueue_chat_copy(ctx, order)
+    return summary
 
 
 assert deliver_to_library.__name__ == LIBRARY_JOB_NAME, (

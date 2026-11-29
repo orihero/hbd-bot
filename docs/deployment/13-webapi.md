@@ -359,9 +359,48 @@ apex = `bayrambot.uz`. **W** = a write: needs our `Origin`, plus `X-CSRF-Token` 
 | `GET /api/orders` · `GET /api/orders/{id}` | `app.` | signed in, owner | the library, with one-hour `/m/` links |
 | `GET /api/orders/{id}/events` | `app.` | signed in, owner | SSE progress (`Last-Event-ID` resumes) |
 | `GET\|POST\|DELETE /api/orders/{id}/share` | `app.` | signed in, owner | **W** (POST/DELETE) the share switch |
+| `POST /api/auth/miniapp` | `app.` | a Mini App | `{initData}` → a one-hour bearer (§7.5); `Origin` checked when sent |
+| `POST /api/orders/{id}/share/prepared` | `app.` | Mini App bearer, owner | **W** `savePreparedInlineMessage` via the worker's `prepare_share_message` job, for `shareMessage` (§7.5) |
 | `GET\|HEAD /m/{exp}/{sig}/{key}` | `app.` | the signed link | song / lyric card bytes (§7) |
 | `GET /g/<code>` · `GET\|HEAD /g/<code>/audio` · `GET /g/<code>/lyrics` | apex | anyone with the code | the share page and its media (§7.3) |
 | `POST /rhmt/callback` | `pay.bayrambot.uz` — **the payme gateway, not this process** | Rahmat | signature-verified settlement (08-payme, §7.2) |
+
+## 7.5 The Mini App: `initData`, the bearer, the chat copy (M2)
+
+`[TREE 2026-11-30]` Built in the tree, not deployed (`WEB_AND_MINI_APP_BUILD_PLAN §11`).
+
+- **Sign-in.** `POST /api/auth/miniapp {"initData": "<Telegram.WebApp.initData>"}` is verified
+  under `BAYRAM_WEBAPI_TELEGRAM_WEBAPP_KEY` (§2): Telegram's HMAC, constant time, any repeated
+  field refused, `auth_date` at most 24 h old. The answer is `{accessToken, tokenType: "Bearer",
+  expiresAt}` — a `web_sessions` row with `channel = miniapp` (revision 0045) that lives one
+  hour; no cookie. A blank webapp key answers 503 `miniapp_unconfigured`. `401 login_invalid` =
+  forged/malformed, `401 login_expired` = reopen the Mini App.
+- **The bearer.** `Authorization: Bearer <token>` on every call. A request carrying it is judged
+  by it alone: dead → `401 session_expired` (`WWW-Authenticate: Bearer`), never anonymous. No
+  CSRF token; `Origin` refused when foreign, accepted when absent. A cookie token is not a
+  bearer and a bearer is not a cookie. Sign-out and `/forget` revoke it like a web session.
+  **SSE:** `EventSource` cannot send a header, so the Mini App reads
+  `/api/orders/{id}/events` with `fetch` streaming.
+- **No bot chat is recorded.** The users row is written `is_bot_chat=False`:
+  `users.bot_chat_started_at` stays NULL until the bot itself sees the customer, so a Mini
+  App-only account is in no broadcast.
+- **Sale channel.** A bearer's checkout records `channel = miniapp` on the intent (and so the
+  order); Rahmat returns the payer to `https://t.me/bayram_uzbot/app?startapp=o_<ref>` — the
+  Mini App must be registered in BotFather with the short name `app`.
+- **The order also arrives in the chat.** After a Mini App library render is delivered, the
+  worker queues `send_library_kit_to_chat` (job id `kitchat:<order_id>`, `max_tries=1`), which
+  sends the kit into the bot chat only when `bot_chat_started_at` is set and the bot is not
+  blocked. At most one copy per order: before sending it takes the Redis claim
+  `kitchat:sent:<order_id>` (`SET NX`, 180 days, never released), because arq's job-id dedupe
+  lasts only the `keep_result` hour. Log `worker.chat_copy.done` with `reason` (`sent`,
+  `no_bot_chat`, `already_sent`, `claim_failed`, `send_failed`, …). It never touches the order, its settlement or the library.
+- **`shareMessage`.** `POST /api/orders/{id}/share/prepared {language?}` needs a Mini App
+  bearer (`403 miniapp_required` otherwise) and a live share link (`409` with
+  `reason: no_share_link`); this process holds no bot token, so it enqueues the worker's
+  `prepare_share_message` and waits up to 10 s (`503 share_unavailable` on a timeout). The
+  prepared message is the share page's eyebrow and its `/g/` link — it names nobody.
+- **Deploy order:** both new jobs are worker jobs; release the worker with (or before) this
+  process, as for `write_web_lyrics`.
 
 ## 8. Troubleshooting
 
@@ -376,6 +415,8 @@ apex = `bayrambot.uz`. **W** = a write: needs our `Origin`, plus `X-CSRF-Token` 
 | Mini App blank inside Telegram Web | check the response's `frame-ancestors`; a proxy that rewrites or strips CSP, or adds `X-Frame-Options`, breaks it |
 | `webapi.boot.bundle_missing` | no SPA built into the wheel yet — expected in M0 |
 | checkout answers 503 `checkout_unavailable` with `reason: no_rail` | no Rahmat credentials resolved (`webapi.boot.rhmt_unset` at boot) — `.env.rhmt` not readable by this unit (§7.2) |
+| Mini App calls all `401 session_expired` | the bearer outlived its hour — the SPA must re-post `initData`; if that is `login_expired`, the Mini App was open > 24 h (§7.5) |
+| a Mini App order is in the library but not in the chat | `worker.chat_copy.done` `reason`: `no_bot_chat` is the designed answer for an account that never pressed Start (§7.5) |
 | a web buyer paid and no song started | the worker's `the settled payment's render was considered` line: `no_storage` = the intent names no draft (purged, or opened before 0044); `draft_moved` = the draft was edited after paying (§7.2) |
 
 ## 9. M1 go-live — what remains (none of it done)

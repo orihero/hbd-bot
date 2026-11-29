@@ -197,6 +197,10 @@ _SALE_CHANNEL_COLUMNS: Final[dict[str, set[str]]] = {
 }
 _SHARE_LINK_TABLES: Final[frozenset[str]] = frozenset({"share_links", "share_link_stats"})
 _WEB_SESSION_TABLES: Final[frozenset[str]] = frozenset({"web_drafts", "web_sessions"})
+#: The Mini App's bearer marker (revision 0045, WEB_AND_MINI_APP_BUILD_PLAN §11): a column a
+#: LATER revision adds to a table 0043 created, so 0043's own schema check leaves it out.
+_WEB_SESSION_CHANNEL_REVISION: Final[str] = "0045"
+_LATER_COLUMNS: Final[dict[str, set[str]]] = {"web_sessions": {"channel"}}
 _WEB_PURGE_COUNTERS: Final[set[str]] = {
     "share_links_deleted",
     "web_drafts_deleted",
@@ -981,7 +985,28 @@ def test_the_share_and_web_tables_are_added_and_dropped_by_their_own_revisions(
     assert set(with_web) == set(before) | _SHARE_LINK_TABLES | _WEB_SESSION_TABLES
     assert with_web["purge_runs"] == before["purge_runs"] | _WEB_PURGE_COUNTERS
     for table in _SHARE_LINK_TABLES | _WEB_SESSION_TABLES:
-        assert with_web[table] == {c.name for c in Base.metadata.tables[table].columns}
+        modelled = {c.name for c in Base.metadata.tables[table].columns}
+        assert with_web[table] == modelled - _LATER_COLUMNS.get(table, set())
+    assert reverted == before
+
+
+def test_the_web_session_channel_is_added_and_dropped_by_its_own_revision(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    url = _sqlite_url(tmp_path, "web-session-channel.db")
+    _upgrade(url, monkeypatch, to=_WEB_DRAFTS_REVISION)
+    before = _schema_of(url)
+
+    # Act
+    _upgrade(url, monkeypatch, to=_WEB_SESSION_CHANNEL_REVISION)
+    after = _schema_of(url)
+    _downgrade(url, monkeypatch, to=_WEB_DRAFTS_REVISION)
+    reverted = _schema_of(url)
+
+    # Assert
+    assert after["web_sessions"] == before["web_sessions"] | {"channel"}
+    assert after["web_sessions"] == {c.name for c in Base.metadata.tables["web_sessions"].columns}
     assert reverted == before
 
 

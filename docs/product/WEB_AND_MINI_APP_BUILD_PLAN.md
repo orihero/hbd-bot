@@ -831,5 +831,59 @@ edits on the web; the credit path (a buyer who edits after paying gets `draft_mo
 the web cannot spend); a limiter on sign-in, draft creation and checkout; pre-payment note
 moderation; FR-104 (revoke the share link on a delivered-order refund — there is no such refund
 path yet); `?ref=` attribution; a designed OG card; Terms/Privacy pages; drafts awaiting payment
-in the library; a native read of the uz_cyrl strings. M2 (Mini App) has not started.
+in the library; a native read of the uz_cyrl strings. M2 (Mini App) backend identity: §11.
 
+
+## 11. M2 status — Mini App identity (2026-11-30)
+
+**The Mini App's backend identity is built in the tree (`feat/web-app`), not deployed.** The
+runbook is `docs/deployment/13-webapi.md` §7.5. What is built:
+
+- **`initData` verification** (`src/bayram/webapi/telegram_webapp.py`, pure): Telegram's HMAC
+  under the derived `HMAC_SHA256("WebAppData", bot_token)` key (the web API still never holds
+  the token), constant time, signature before age, `auth_date` ≤ 24 h (+2 min skew), **any
+  repeated field refused** (a `dict(parse_qsl(...))` reader would verify one `user` and read
+  another), a 4 KiB bound, `user` JSON parsed only after the signature.
+- **`POST /api/auth/miniapp`** → a **one-hour bearer**. **Deviation from §4.4 "SHOULD":** not a
+  stateless HMAC token with a Redis `sessions_valid_after`, but a `web_sessions` row marked
+  `channel = miniapp` (revision **0045**, server default `web`). Reason: sign-out and `/forget`
+  already revoke and erase `web_sessions` rows, so the bearer is revocable with no second
+  revocation mechanism, and identity does not depend on Redis. A cookie is accepted only for a
+  `web` row, a bearer only for a `miniapp` row.
+- **The identity guard** accepts `Authorization: Bearer` beside the cookie: a request carrying it
+  is judged by the bearer alone (dead → 401 `session_expired`, never anonymous); bearer writes
+  need no CSRF token; `Origin` is still refused when present and foreign. The re-exchange of
+  the same `initData` inside its 24 h is how the SPA renews the bearer — accepted by design
+  (that is Telegram's model); a replay after 24 h is `login_expired`.
+- **The users row — decision:** `ensure_user(..., is_bot_chat=False)`. `initData` proves the
+  account and that the Mini App was opened for our bot, never that the customer pressed Start
+  (direct links and the menu button open it without a chat; `allows_write_to_pm` is a
+  permission, not a conversation). `users.bot_chat_started_at` stays fail-closed.
+- **Sale channel:** the checkout records the session's channel (`Caller.sale_channel`), so a
+  bearer purchase is `channel = miniapp` on the intent and the order, with
+  `return_url_for(MINIAPP)` = `https://t.me/bayram_uzbot/app?startapp=o_<ref>`.
+- **"The order also arrives in the chat":** after a delivered Mini App library run,
+  `deliver_to_library` queues the worker job `send_library_kit_to_chat`
+  (`runtime/render/chat_copy.py`; `kitchat:<order_id>`, `max_tries=1`), which sends the kit
+  when `users.bot_chat_started_at IS NOT NULL` and `blocked_bot_at IS NULL`
+  (`db/users_sql.has_bot_chat`). At most once per order by a durable Redis claim
+  (`kitchat:sent:<order_id>`, `SET NX`, 180 days) taken just before the send — the job id alone
+  dedupes only while arq keeps the job/result (about an hour). Best effort by construction: queued after settlement and the
+  stream end, never raises, never touches the order.
+- **`shareMessage`:** `POST /api/orders/{id}/share/prepared` (Mini App bearer, owner, live share
+  link required) → the worker job `prepare_share_message` (`runtime/share_job.py`) calls
+  `savePreparedInlineMessage` with the worker's bot; the web API waits ≤ 10 s
+  (`app/sharing/prepared.py`, the `QueuedLyricWriter` pattern). The prepared article is the
+  share page's eyebrow plus the `/g/` link; it names nobody.
+
+**Not done (M2 remainder):** the SPA's platform adapter (`webapp/src/platform/telegram.ts`:
+`initData` exchange, bearer in memory, `fetch`-streamed SSE since `EventSource` cannot send a
+header, MainButton/BackButton/theme, `openLink` for Rahmat, `shareMessage` / `shareToStory` /
+`downloadFile`); BotFather: the Mini App short name `app` (the return URL depends on it) and
+the menu button "Ilova"; routing the `startapp=o_<ref>` parameter (answered as `startParam`) to
+the order page; a `web_drafts.channel` column (the draft's surface is today only the intent's);
+recording `allows_write_to_pm` (unused); the Ed25519 third-party check that would drop the
+webapp key; recording a block when the chat copy is refused (`worker.chat_copy.send_failed` is a
+log line only); a rate limit on `/api/auth/miniapp` and on prepared shares; a one-payment-per-
+draft edge — a draft whose open intent was started on the website re-answers that intent (web
+channel and return URL) when paid from the Mini App.

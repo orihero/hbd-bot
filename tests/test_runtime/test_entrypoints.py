@@ -23,6 +23,7 @@ from bayram.runtime.container import build_container
 from bayram.runtime.jobs import (
     ACTIVITY_SNAPSHOT_JOB_NAME,
     BOT_CTX_KEY,
+    CHAT_COPY_JOB_NAME,
     CHECKOUTUZ_POLL_JOB_NAME,
     CHECKOUTUZ_RECONCILE_JOB_NAME,
     CONTAINER_CTX_KEY,
@@ -32,6 +33,7 @@ from bayram.runtime.jobs import (
     LIBRARY_JOB_NAME,
     PAYME_NOTIFY_JOB_NAME,
     PAYME_SWEEP_JOB_NAME,
+    PREPARE_SHARE_JOB_NAME,
     RETENTION_JOB_NAME,
     RHMT_POLL_JOB_NAME,
     SEND_JOB_NAME,
@@ -252,6 +254,11 @@ async def test_the_worker_registers_the_job_the_submitter_enqueues(settings: Set
         # The web lyric write (WEB_AND_MINI_APP_BUILD_PLAN §10, go-live item 1): the web API
         # holds no LLM key and enqueues this by NAME from ``bayram.app.lyrics.queued``.
         WEB_LYRICS_JOB_NAME,
+        # The Mini App (WEB_AND_MINI_APP_BUILD_PLAN §11): the chat copy of a delivered library
+        # order, queued by the library job; and ``savePreparedInlineMessage`` for
+        # ``shareMessage``, enqueued by NAME from ``bayram.app.sharing.prepared``.
+        CHAT_COPY_JOB_NAME,
+        PREPARE_SHARE_JOB_NAME,
     ]
     assert worker_settings.max_jobs == settings.worker_concurrency
     assert worker_settings.job_timeout == settings.queue_job_timeout_s

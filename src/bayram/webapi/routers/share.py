@@ -13,6 +13,14 @@ MA-7 "share-page sheet" and W-3.
   the sender line is empty unless chosen;
 * ``DELETE`` — revoke (204, idempotent). The code is dead at once: the public query cannot
   return a revoked row.
+* ``POST /api/orders/{id}/share/prepared {language?}`` — **the Mini App's** ``shareMessage``
+  (WEB_AND_MINI_APP_BUILD_PLAN §11): a Telegram-prepared inline message carrying the LIVE
+  link, answered as ``{preparedMessageId, expiresAt, url}``. Only a Mini App bearer may ask
+  (403 ``miniapp_required``): the id is usable only inside Telegram by the account it was
+  prepared for. It never turns sharing on — no live link is 409 ``share_unavailable`` with
+  ``reason: no_share_link`` — so the owner's choices stay the share sheet's. The Bot API call
+  is made by the WORKER (``prepare_share_message``), because this process holds no bot token;
+  a slow or absent worker is 503. The message names nobody (``bayram.runtime.share_job``).
 
 Another account's order is the unknown order's 404, as in the library.
 
@@ -59,7 +67,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
 from starlette.responses import HTMLResponse, Response
 
-from bayram.contracts import AssetKind, Err, OrderState
+from bayram.contracts import AssetKind, Err, Language, OrderState
 from bayram.db.models.share_link import SENDER_DISPLAY_LENGTH, SHORT_CODE_LENGTH
 from bayram.db.share_links import OwnerShareLink, PublicShare, SqlShareLinks
 from bayram.db.web_library import LibraryOrder, get_owned_order
@@ -89,6 +97,7 @@ from bayram.webapi.share_page import (
 
 __all__ = [
     "OWNER_SHARE_ROUTE",
+    "PREPARED_SHARE_ROUTE",
     "ROBOTS_HEADER",
     "SHARE_AUDIO_ROUTE",
     "SHARE_CODE",
@@ -101,6 +110,7 @@ __all__ = [
 _LOGGER: Final = get_logger(__name__)
 
 OWNER_SHARE_ROUTE: Final[str] = "/api/orders/{order_id}/share"
+PREPARED_SHARE_ROUTE: Final[str] = "/api/orders/{order_id}/share/prepared"
 SHARE_PAGE_ROUTE: Final[str] = "/g/{code}"
 SHARE_AUDIO_ROUTE: Final[str] = "/g/{code}/audio"
 SHARE_LYRICS_ROUTE: Final[str] = "/g/{code}/lyrics"
@@ -126,6 +136,12 @@ class ShareOptions(_Body):
     show_lyrics: bool = False
     #: Checked against :data:`SENDER_DISPLAY_LENGTH` after normalising, not here.
     sender_display: str | None = Field(default=None, max_length=4 * SENDER_DISPLAY_LENGTH)
+
+
+class PreparedShareBody(_Body):
+    """The language the prepared message is written in (the Mini App's interface language)."""
+
+    language: Language = Language.UZ_LATN
 
 
 def _invalid_sender(reason: str) -> WebApiProblemError:
@@ -341,6 +357,56 @@ def build_share_router(*, template: Callable[[WebApiSettings], Path | None]) -> 
             },
         )
         return {"link": _link_view(ensured.value, container.settings)}
+
+    @router.post(PREPARED_SHARE_ROUTE)
+    async def prepare_share(
+        request: Request, order_id: UUID, body: PreparedShareBody | None = None
+    ) -> dict[str, Any]:
+        container: WebApiContainer = request.app.state.container
+        caller = await guard_write(request, container)
+        tg = _signed_in(caller.telegram_user_id)
+        if not caller.is_bearer:
+            raise WebApiProblemError(
+                WebApiErrorCode.MINIAPP_REQUIRED, "sharing into Telegram needs the Mini App"
+            )
+        order = await _owned(container, order_id, tg)
+        if order.state is not OrderState.DELIVERED or not any(
+            item.kind is AssetKind.SONG for item in order.media
+        ):
+            raise _not_shareable()
+        found = await _share_links(container).for_owner(order_id=order_id, telegram_user_id=tg)
+        if isinstance(found, Err):
+            raise _unavailable()
+        if found.value is None:
+            raise WebApiProblemError(
+                WebApiErrorCode.SHARE_UNAVAILABLE,
+                "turn the share link on first",
+                details={"reason": "no_share_link"},
+            )
+        preparer = container.share_preparer
+        if preparer is None:
+            raise _unavailable()
+        url = _link_view(found.value, container.settings)["url"]
+        prepared = await preparer.prepare(
+            telegram_user_id=tg,
+            share_url=url,
+            language=(body or PreparedShareBody()).language,
+        )
+        if isinstance(prepared, Err):
+            _LOGGER.warning(
+                "a Mini App share message could not be prepared",
+                extra={"event": "webapi.share.prepare_failed", **prepared.error.to_log_dict()},
+            )
+            raise _unavailable()
+        _LOGGER.info(
+            "a Mini App share message was prepared",
+            extra={"event": "webapi.share.prepared", "order_id": str(order_id)},
+        )
+        return {
+            "preparedMessageId": prepared.value.prepared_message_id,
+            "expiresAt": prepared.value.expires_at.isoformat(),
+            "url": url,
+        }
 
     @router.delete(OWNER_SHARE_ROUTE, status_code=204)
     async def revoke_share(request: Request, order_id: UUID) -> Response:

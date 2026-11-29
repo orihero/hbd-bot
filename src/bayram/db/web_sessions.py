@@ -6,6 +6,11 @@ or expired session is a row :func:`get_live` cannot return), and **``now`` is al
 caller's**. The functions take a session and open no transaction; :class:`WebSessionEraser`
 is the ``/forget`` arm, which deletes — signing the customer out everywhere and removing the
 IPs and user agents recorded against them in one statement.
+
+**Two transports, one table** (revision 0045): a row's ``channel`` is ``web`` for the Login
+Widget's cookie and ``miniapp`` for an ``initData`` bearer. :func:`get_live` reads one channel
+at a time, so a bearer token presented as a cookie (or the reverse) finds nothing; revocation
+and erasure are per account and cover both.
 """
 
 from __future__ import annotations
@@ -17,7 +22,7 @@ from uuid import UUID, uuid4
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from bayram.contracts import Result
+from bayram.contracts import Result, SaleChannel
 from bayram.db.credit_sql import rowcount_of
 from bayram.db.guard import run_guarded
 from bayram.db.models.web_session import WebSessionRow
@@ -45,8 +50,11 @@ async def create(
     user_agent: str | None,
     now: datetime,
     expires_at: datetime,
+    channel: SaleChannel = SaleChannel.WEB,
 ) -> WebSessionRow:
     """Open a session for a proven Telegram account and return the flushed row."""
+    if channel is SaleChannel.BOT:
+        raise ValueError("a web session is opened by the website or the Mini App, never the bot")
     row = WebSessionRow(
         id=uuid4(),
         telegram_user_id=telegram_user_id,
@@ -58,6 +66,7 @@ async def create(
         created_ip=created_ip,
         last_ip=created_ip,
         user_agent=user_agent,
+        channel=channel,
     )
     session.add(row)
     await session.flush()
@@ -65,13 +74,19 @@ async def create(
 
 
 async def get_live(
-    session: AsyncSession, *, token_sha256: str, now: datetime
+    session: AsyncSession,
+    *,
+    token_sha256: str,
+    now: datetime,
+    channel: SaleChannel = SaleChannel.WEB,
 ) -> WebSessionRow | None:
-    """The session behind this digest, or ``None`` — unknown, revoked and expired alike."""
+    """The ``channel`` session behind this digest, or ``None`` — unknown, revoked, expired
+    and opened on the other transport alike."""
     return (
         await session.execute(
             sa.select(WebSessionRow).where(
                 WebSessionRow.token_sha256 == token_sha256,
+                WebSessionRow.channel == channel,
                 WebSessionRow.revoked_at.is_(None),
                 WebSessionRow.expires_at > now,
             )
