@@ -793,7 +793,9 @@ through `BAYRAM_WEBAPI_DATA_ROOT`. (All three processes run on wall time in the 
 host; a skewed clock between them is not exercised.) It also made the go-live blocker below
 plain: the test can only reach the pay step by injecting a lyric writer.
 
-**What remains for go-live** (the runbook is 13-webapi §9; none of it performed):
+**What remains for go-live** (the runbook is 13-webapi §9; none of it performed). *Superseded
+2026-11-30 by the single web + Mini App checklist in 13-webapi §9 (§12 below); this list is kept
+as the M1 record.*
 
 1. ~~**The lyric writer (code).**~~ **Built in the tree (2026-11-30), not deployed.** The worker
    registers a new arq job, `write_web_lyrics` (`runtime/lyric_job.py`; every existing job-name
@@ -971,3 +973,80 @@ the spec asks for while editing (MOCKUP_SPEC §A "Global behaviour"); `new_<occa
 tiles for MA-4b own lyrics and the MA-9 edit flow (not on this branch); BackButton is shown, not hidden, on MA-6 (it leads to the library; the render
 continues); MainButton keeps Telegram's colour on MA-5; sending the `ref_` code anywhere (M3);
 BotFather (`app` short name, "🎵 Ilova" menu button) and a live check on a real client.
+
+
+## 12. M2 status — end to end (2026-11-30)
+
+**The Mini App is built and proven end to end in the tree (`feat/web-app`). Nothing is
+deployed.** The M2 parts are §11 (identity, chat copy, `shareMessage`), "M2 bot entry" and "M2
+frontend" above; the runbook is `docs/deployment/13-webapi.md` §7.5–§7.6.
+
+**End-to-end test** — `tests/test_webapi/test_m2_end_to_end.py` (marked `integration`: Postgres,
+Redis, ffmpeg; skips without Postgres or Redis). The same three processes' real code as the M1
+test (§10), over one Postgres database, one archive directory and one Redis, with these
+differences:
+
+- **identity is `initData`**, signed as Telegram signs it under the key `derive_telegram_keys`
+  derives from the SAME test bot token the worker's `Bot` holds — so the web API's verification
+  key and the worker's bot agree the way the operator's derivation makes them agree on the host;
+- **the three queue-borne worker jobs run on a real arq `Worker`** built from the entries
+  `build_kit_worker_settings` registers (`write_web_lyrics`, `send_library_kit_to_chat`,
+  `prepare_share_message`), on the test's own queue, with a recording `Bot`; the web API's
+  `QueuedLyricWriter` and `QueuedSharePreparer` enqueue onto it over a real `ArqRedis`.
+  `notify_payment_settled` and `deliver_to_library` run inline (as in M1), the latter with the
+  worker's real arq pool as `ctx["redis"]`, so the progress stream is real and the chat-copy
+  enqueue is the production one;
+- **the buyer pressed Start in the bot earlier** (`ensure_user(..., is_bot_chat=True)`, as the
+  bot's gate writes it), so the delivered order must also arrive in the chat.
+
+It walks: `initData` → `POST /api/auth/miniapp` → bearer (no cookie; a forged `initData` under
+another bot's key is 401) → every later call carries only `Authorization: Bearer` — no CSRF
+token → draft owned by the account from the start → lyric written by the worker's job (no
+Turnstile for a signed-in caller) → approve → `POST /api/checkout` with Rahmat's return URL
+`https://t.me/bayram_uzbot/app?startapp=o_<ref>` → gateway `/rhmt/callback` settles once →
+poll paid → settlement queues the library job and tells the chat → library render → the arq
+worker sends the kit into the chat (`reason: sent`), and a replay of the delivered order sends
+nothing (`already_sent`, the durable claim) → SSE replays to `end: delivered` with the bearer
+header → a `miniapp` order and intent, DELIVERED, the account's `bot_chat_started_at` kept, one
+`miniapp` session, a zero balance, the song made from the approved lyric → library with a `/m/`
+link answering Range → share link → `shareMessage` prepared by the worker
+(`savePreparedInlineMessage` for this user, the article's text and button carry the `/g/` link
+and no name; the queued answer deleted on read) → `/g/<code>` and its audio name nobody →
+sign-out revokes the bearer (401). Every Redis key it writes is deleted afterwards. The M1 test
+still passes beside it.
+
+**What it revealed.** Nothing in the code needed fixing: the bearer, the `miniapp` channel on
+the intent and the order, the Mini App return URL, the queued lyric and share jobs, the chat copy
+and its once-only claim all agreed with their neighbours on the first run. Recorded, not
+changed:
+
+- **The Mini App return URL is a code constant** (`app.checkout.return_urls`:
+  `bayram_uzbot` and the short name `app`), not read from `BAYRAM_WEBAPI_TELEGRAM_BOT_USERNAME`.
+  Right for production; a staging bot's Mini App purchase would return into production's Mini
+  App. No earlier item tracks this (§4.2 R2 records the allow-list as built, and §4.5 R5 does not
+  mention return URLs); it is **new and open** here: read the username and short name from
+  settings before a staging bot sells through its Mini App. Until then BotFather's short name
+  `app` is load-bearing (13-webapi §9 item 9).
+- **A Mini App buyer with a bot chat gets two chat messages** — the settlement's "your song is
+  starting" sentence (best effort, sent after the render is queued) and later the kit itself.
+  As designed in §11; whether the first is wanted for Mini App orders is a product call.
+- **The chat copy is deduped twice**: within arq's `keep_result` hour by the job id (a replayed
+  enqueue answers `None`), after it by the `kitchat:sent:` claim — the test exercises the second
+  by deleting the job's result first.
+- The test does not exercise a skewed clock between processes, the library job travelling
+  through arq (it runs inline, as in M1), or a Mini App buyer with no bot chat (unit-tested in
+  `tests/test_runtime/test_miniapp_jobs.py`: `no_bot_chat`).
+
+**Go-live.** The single consolidated checklist for the website AND the Mini App is
+`docs/deployment/13-webapi.md` §9 — code on the host (worker with or before the web API,
+migrations to 0045), the `webapi.env` and unit install, Caddy, the Cloudflare Tunnel routes,
+Turnstile keys, BotFather `/setdomain`, the BotFather Mini App with short name `app`, the
+release, the `BAYRAM_MINIAPP_URL` menu-button flag, and a real-payment smoke test on each
+surface with the owner's yes, refunded by hand. **None of it has been performed.**
+
+**Still open** (recorded above in §10, §11, "M2 frontend" and this section): the Mini App
+return URL read from settings rather than the `bayram_uzbot`/`app` constant; the story card and Story
+button; "sent to the chat too ✓" on MA-7; the first-run language card; the CloudStorage draft
+mirror; MA-4's editable lyric; a `web_drafts.channel` column; the Ed25519 `initData` check;
+recording a block when the chat copy is refused; rate limits on `/api/auth/miniapp` and prepared
+shares; the one-payment-per-draft cross-surface edge; a live check on a real Telegram client.

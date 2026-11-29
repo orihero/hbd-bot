@@ -28,6 +28,17 @@ Mini App identity = initData) and `DECISIONS.md D30`.
 > built in the tree (`write_web_lyrics`, §7.1) and ships with the next release; it needs the
 > worker and the web API on the same release.
 
+> **M2 (the Mini App) is proven end to end in the tree, not on the host (2026-11-30).**
+> `tests/test_webapi/test_m2_end_to_end.py` signs `initData` the way Telegram does, under the key
+> derived from the same test bot token the worker's `Bot` holds, and walks: `initData` → bearer
+> (no cookie, no CSRF; a forged `initData` is 401) → draft → lyric written by the worker's
+> `write_web_lyrics` on a real arq worker → Rahmat checkout returning into
+> `t.me/bayram_uzbot/app?startapp=o_<ref>` → signed callback on the gateway → settlement →
+> library render → the kit also sent into the bot chat by `send_library_kit_to_chat` (once; a
+> replay answers `already_sent`) → SSE `end` read with the bearer → `/m/` playback → share link →
+> `shareMessage` prepared by the worker's `prepare_share_message` → `/g/` with no recipient name →
+> sign-out revokes the bearer. **The one go-live checklist for both surfaces is §9.**
+
 ---
 
 ## 1. What the process is
@@ -489,7 +500,7 @@ address serving — at least as a redirect to the new one — for as long as tho
 | --- | --- |
 | unit restarts in a loop | `journalctl -u bayram-webapi` — a `ConfigError` names the variable (§3) |
 | every web write is 403 `origin_refused` | `BAYRAM_WEBAPI_PUBLIC_ORIGIN` must be exactly the address bar's origin (§7.1) |
-| lyric writes answer 503 | `details.reason`: `lyrics_unavailable` (no writer yet), `turnstile_unavailable`, `limiter_unavailable` (Redis) — §7.1 |
+| lyric writes answer 503 | `details.reason`: `lyrics_unavailable` (the worker's `write_web_lyrics` did not answer in `BAYRAM_WEBAPI_LYRIC_WAIT_S` — worker down, on an older release, or every slot rendering), `turnstile_unavailable`, `limiter_unavailable` (Redis) — §7.1 |
 | `webapi.boot.foreign_env_present` WARNING (dev) / refusal (prod) | the variable is in the environment or `webapi.env`; remove it |
 | `/m/` links 404 right after a restart on a dev box | no media key configured → an ephemeral key per boot (`webapi.boot.ephemeral_media_key`) |
 | `/m/` 404 with `webapi.media.object_missing` | the row exists, the archive file does not (swept or never archived) |
@@ -503,41 +514,92 @@ address serving — at least as a redirect to the new one — for as long as tho
 | a Mini App order is in the library but not in the chat | `worker.chat_copy.done` `reason`: `no_bot_chat` is the designed answer for an account that never pressed Start (§7.5) |
 | a web buyer paid and no song started | the worker's `the settled payment's render was considered` line: `no_storage` = the intent names no draft (purged, or opened before 0044); `draft_moved` = the draft was edited after paying (§7.2) |
 
-## 9. M1 go-live — what remains (none of it done)
+## 9. Go-live — the website and the Mini App (none of it done)
 
-`[TREE 2026-11-30]` Every item below is **open**. Nothing was deployed, no host file was
-touched, no dashboard was changed. In order:
+`[TREE 2026-11-30]` **The single checklist for both surfaces.** It replaces the M1-only list
+that stood here; `WEB_AND_MINI_APP_BUILD_PLAN §10` and §12 point at it. Every item is **open**:
+nothing was deployed, no host file was touched, no dashboard or BotFather setting was changed.
+Do them in this order — each one needs the ones above it.
 
-1. **Code: the lyric writer — built in the tree 2026-11-30, ships with the next release.** The
-   worker's `write_web_lyrics` job and this process's queued writer (§7.1). On the host: release
-   the worker and the web API together (or the worker first), then check one guest lyric write
-   answers 200 and the worker log shows `worker.web_lyrics.written`. (`WEB_AND_MINI_APP_BUILD_PLAN
-   §10`, go-live item 1.)
-2. **Install the unit and its env** — §5: `/etc/bayram/webapi.env` with every secret of §2
-   (derive the two Telegram keys, §2), the mirrored `DomainSettings` of §2.1 (run the drift
-   check), `BAYRAM_WEBAPI_ENABLED=true`, the origins and `BAYRAM_WEBAPI_TRUSTED_PROXY_HOPS=2` of
-   §2.2; reinstall `sudoers.d/bayram-deploy` (`visudo -cf`), `daemon-reload`, enable. Settle the
-   `.env.rhmt` sandbox question of §3 first.
-3. **Turnstile keys.** Create a widget in the Cloudflare dashboard for `app.bayrambot.uz`
-   (Managed mode); put the site key in `BAYRAM_WEBAPI_TURNSTILE_SITE_KEY` and the secret in
-   `BAYRAM_WEBAPI_TURNSTILE_SECRET` (a test secret is refused at boot, §3). Then check the
-   widget really renders under this process's CSP on a phone — never checked.
-4. **Telegram login domain.** `/setdomain` for the production bot in BotFather to
-   `app.bayrambot.uz`, and `BAYRAM_WEBAPI_TELEGRAM_BOT_USERNAME` set; then walk one real
-   `oauth.telegram.org` → `/kirish#tgAuthResult` round trip — never checked.
-5. **Caddy** — append both site files and reload (§4).
-6. **Cloudflare Tunnel routes** for `app.bayrambot.uz` and `bayrambot.uz` (§4, dashboard only),
-   after checking the apex's existing DNS records.
-7. **Release** a wheel carrying the built SPA with `bayram-release deploy` (04-release); the
-   unit's restart, import, readiness and bundle beats must pass.
-8. **Smoke test, with the owner's yes for the one real payment it costs**: §4's three `curl`s,
-   then one purchase on the website end to end — sign in, pay the real soʻm price on Rahmat,
-   watch `/o/<ref>` turn paid, the song play, a share link open in a private window with no
-   name on it — then refund it from the Rahmat cabinet and correct the credit by hand (there is
-   no automatic delivered-order refund, and FR-104 — revoke the link on that refund — is open:
-   revoke it from the share sheet).
+**A. Code that must be on the host (one release carries all of it).**
+
+1. **Worker and web API on the same release, or the worker first.** The web API enqueues three
+   worker jobs by name — `write_web_lyrics` (§7.1), `send_library_kit_to_chat` and
+   `prepare_share_message` (§7.5) — and the gateway/worker settlement path renders a web or Mini
+   App order through `deliver_to_library`. Against an older worker every lyric write waits the
+   full `BAYRAM_WEBAPI_LYRIC_WAIT_S` and answers 503, and `shareMessage` answers 503.
+2. **Migrations through the branch head `0045`** (0040–0045, chained from production's 0030:
+   Rahmat invoices, sale channels and `users.bot_chat_started_at`, share links, web drafts and
+   sessions, the intent's draft, the session's `channel`). `bayram-release` migrates and asserts
+   the manifest's `migrations.head`; the run must end on `0045`.
+
+**B. The web API's host install.**
+
+3. **`/etc/bayram/webapi.env`** — §5. Every secret of §2: the session and media keys (two
+   different values), the two Telegram keys **derived** with `python -m
+   bayram.webapi.derive_keys` from the production bot's token (the webapp key is what verifies
+   the Mini App's `initData`; a key derived from any other token makes every Mini App sign-in
+   401 `login_invalid`), and the Turnstile secret (item 7). The mirrored `DomainSettings` of
+   §2.1, then the drift check. `BAYRAM_WEBAPI_ENABLED=true`,
+   `BAYRAM_WEBAPI_PUBLIC_ORIGIN=https://app.bayrambot.uz`,
+   `BAYRAM_WEBAPI_SHARE_ORIGIN=https://bayrambot.uz`, `BAYRAM_WEBAPI_TRUSTED_PROXY_HOPS=2`,
+   `BAYRAM_WEBAPI_TELEGRAM_BOT_USERNAME`, a probe token. Settle the `.env.rhmt` sandbox question
+   of §3 first.
+4. **The unit** — copy, `daemon-reload`, enable; reinstall `sudoers.d/bayram-deploy` and pass
+   `visudo -cf` (§5). Expect `webapi.boot.ok` with `environment: prod` and `/readyz` with the
+   probe token answering `database: true, redis: true`.
+
+**C. Ingress.**
+
+5. **Caddy** — append `app.bayrambot.uz.caddy` and `bayrambot.uz.caddy` (the apex block with
+   `/assets/*`), `caddy validate`, reload (§4).
+6. **Cloudflare Tunnel routes** — `app.bayrambot.uz` and `bayrambot.uz` to
+   `http://127.0.0.1:80`, dashboard only, after checking the apex's existing DNS records (§4).
+   Then §4's three `curl`s, and check the CSP's `frame-ancestors` lists `web.telegram.org`
+   (and `webk.`/`webz.`) and `t.me` on `https://app.bayrambot.uz/`.
+
+**D. Vendor and Telegram settings.**
+
+7. **Turnstile keys** — a production widget for `app.bayrambot.uz` (Managed); site key in
+   `BAYRAM_WEBAPI_TURNSTILE_SITE_KEY`, secret in `BAYRAM_WEBAPI_TURNSTILE_SECRET` (a test secret
+   is refused at boot, §3); restart; check the widget renders under the CSP on a phone (only
+   guests see it — a Mini App caller is signed in and never does).
+8. **BotFather `/setdomain`** → `app.bayrambot.uz`, for the website's Login Widget; then one real
+   `oauth.telegram.org` → `/kirish#tgAuthResult` round trip.
+9. **BotFather Mini App** (§7.6 steps 1–3): enable the bot's main Mini App at
+   `https://app.bayrambot.uz/`, and `/newapp` with the **short name `app`** — the Mini App's
+   Rahmat return URL `https://t.me/bayram_uzbot/app?startapp=o_<ref>` is written into the code
+   with that bot username and that short name (`app.checkout.return_urls`), so either one
+   differing sends every paying Mini App customer to a dead link. Do **not** set a menu button
+   in BotFather. Open `t.me/bayram_uzbot/app` on a phone: the app must open signed in (no Login
+   Widget, a MainButton at the bottom).
+
+**E. Release and switch on.**
+
+10. **Release** the wheel carrying the built SPA with `bayram-release deploy` (04-release); the
+    unit's restart, import, readiness and bundle beats must pass.
+11. **The menu-button flag** — only after item 9 and a working item 10: put
+    `BAYRAM_MINIAPP_URL=https://app.bayrambot.uz/` in the **bot's** env file and restart
+    `bayram-bot` (§7.6 step 4). Check `mini app menu button published`, the button reads "Ilova"
+    and opens the app; change the language in Settings and check the label follows. Read §7.6
+    "Turning it off" before switching it on: per-chat buttons cannot be bulk-reset.
+
+**F. Smoke test — with the owner's explicit yes for each real payment it costs.**
+
+12. **Website**: sign in, pay the real soʻm price on Rahmat, watch `/o/<ref>` turn paid, the
+    song render and play, a share link open in a private window with no name on it.
+13. **Mini App**: from the menu button (or `t.me/bayram_uzbot/app`), make a song, pay on Rahmat,
+    and check Rahmat returns **into the Mini App** on the order page; the progress screen ends
+    "ready"; the song is in the library **and** arrives in the bot chat (worker log
+    `worker.chat_copy.done reason=sent`); "Send" opens Telegram's chat picker with the prepared
+    message (worker log `a share message was prepared`) and the recipient's chat shows a link
+    to `bayrambot.uz/g/…` naming nobody.
+14. **Refund both by hand** from the Rahmat cabinet and correct the credits by hand — there is
+    no automatic delivered-order refund — and revoke each share link from the share sheet
+    (FR-104, revoke-on-refund, is open).
 
 **Kill switch**: `BAYRAM_WEBAPI_ENABLED=false` and a restart makes the unit refuse to boot;
-removing the two tunnel routes takes the site off the internet without touching the bot, the
-gateway or the worker. The bot is unaffected by either.
-
+removing the two tunnel routes takes the website and the Mini App off the internet without
+touching the bot, the gateway or the worker. If item 11 was done, empty `BAYRAM_MINIAPP_URL` too
+and reset the default menu button (§7.6 "Turning it off") — but chats with a per-chat button keep
+opening the app's address, so prefer leaving the SPA served over removing the routes.
