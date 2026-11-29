@@ -16,7 +16,16 @@ Mini App identity = initData) and `DECISIONS.md D30`.
 > **M0 shipped probes and media; M1 adds the API** — auth, catalog, drafts and lyrics (§7.1),
 > checkout, payments and the library with SSE progress (§7.2), and the `/g/` share pages with the
 > owner's `/api/orders/{id}/share` switch (§7.3). With no built SPA, production answers the shell
-> and `/g/<code>` with 404 until a release ships one.
+> and `/g/<code>` with 404 until a release ships one. Every route is listed in §7.4.
+
+> **M1 is proven end to end in the tree, not on the host (2026-11-30).**
+> `tests/test_webapi/test_m1_end_to_end.py` drives the real web API app, the real payme gateway's
+> `/rhmt/callback` and the real worker jobs over one Postgres database, one archive and one Redis:
+> anonymous draft → lyric → Telegram sign-in → Rahmat checkout → signed callback → settlement →
+> library render → SSE `end` → `/m/` playback → share link → `/g/` page with no recipient name →
+> revoke → 410. Only Rahmat's HTTP client, Telegram, Turnstile and the vendors are fakes. **Before
+> the website can take a real order, §9 must be done — and its first item is code, not host
+> work: production cannot write a lyric yet.**
 
 ---
 
@@ -322,6 +331,30 @@ They are separate keys so that each is a separate decision.
 - Views and plays are counted in `share_link_stats` (a play is a first-byte audio GET). Neither
   the stats nor any log line carries a person.
 
+## 7.4 Routes at a glance
+
+`[TREE 2026-11-30]`. "Host" is the Caddy site that proxies it (§4); `app.` = `app.bayrambot.uz`,
+apex = `bayrambot.uz`. **W** = a write: needs our `Origin`, plus `X-CSRF-Token` once signed in.
+
+| Route | Host | Who | What |
+| --- | --- | --- | --- |
+| `GET /healthz`, `GET /readyz` | loopback only | `bayram-release` | probes (§6) |
+| `GET /`, `/yangi`, `/tolov`, `/kirish`, `/o/<ref>`, `/qoshiq/<id>`, `/qoshiqlarim`, `/assets/*` | `app.` (`/assets/*` also apex) | anyone | the SPA shell (nonce-injected) and its hashed bundle |
+| `GET /api/catalog` | `app.` | anyone | occasions, genres, voices, languages, the soʻm price, Rahmat, the Turnstile site key |
+| `GET /api/auth/session` | `app.` | anyone | who is signed in, the CSRF token |
+| `GET /api/auth/telegram/start` | `app.` | anyone | Telegram's hosted login URL, `return_to=<origin>/kirish` |
+| `POST /api/auth/telegram` · `POST /api/auth/logout` | `app.` | anyone · signed in | **W** sign in (claims anonymous drafts) · sign out |
+| `POST /api/drafts` · `GET\|PATCH /api/drafts/{id}` | `app.` | owner (visitor cookie or session) | **W** the wizard's answers, optimistic `version` |
+| `POST /api/drafts/{id}/lyrics` | `app.` | owner | **W** one lyric write: Turnstile (anonymous), limiter, budget — **503 in production today** (§7.1) |
+| `POST /api/checkout` | `app.` | signed in | **W** `Idempotency-Key`; Rahmat `checkoutUrl` |
+| `GET /api/payments/{ref}` | `app.` | signed in, owner | the return page's poll |
+| `GET /api/orders` · `GET /api/orders/{id}` | `app.` | signed in, owner | the library, with one-hour `/m/` links |
+| `GET /api/orders/{id}/events` | `app.` | signed in, owner | SSE progress (`Last-Event-ID` resumes) |
+| `GET\|POST\|DELETE /api/orders/{id}/share` | `app.` | signed in, owner | **W** (POST/DELETE) the share switch |
+| `GET\|HEAD /m/{exp}/{sig}/{key}` | `app.` | the signed link | song / lyric card bytes (§7) |
+| `GET /g/<code>` · `GET\|HEAD /g/<code>/audio` · `GET /g/<code>/lyrics` | apex | anyone with the code | the share page and its media (§7.3) |
+| `POST /rhmt/callback` | `pay.bayrambot.uz` — **the payme gateway, not this process** | Rahmat | signature-verified settlement (08-payme, §7.2) |
+
 ## 8. Troubleshooting
 
 | Symptom | Look at |
@@ -336,3 +369,44 @@ They are separate keys so that each is a separate decision.
 | `webapi.boot.bundle_missing` | no SPA built into the wheel yet — expected in M0 |
 | checkout answers 503 `checkout_unavailable` with `reason: no_rail` | no Rahmat credentials resolved (`webapi.boot.rhmt_unset` at boot) — `.env.rhmt` not readable by this unit (§7.2) |
 | a web buyer paid and no song started | the worker's `the settled payment's render was considered` line: `no_storage` = the intent names no draft (purged, or opened before 0044); `draft_moved` = the draft was edited after paying (§7.2) |
+
+## 9. M1 go-live — what remains (none of it done)
+
+`[TREE 2026-11-30]` Every item below is **open**. Nothing was deployed, no host file was
+touched, no dashboard was changed. In order:
+
+1. **Code: the lyric writer.** `lyric_writer` is `None` in `build_webapi_container`, so
+   `POST /api/drafts/{id}/lyrics` answers 503 `lyrics_unavailable` and no web buyer can reach the
+   pay step. It needs an arq job in the worker (which holds the LLM key) and a queued writer in
+   this process that enqueues it and waits for the answer, with a timeout that answers 503. Adding
+   the job changes the worker's pinned function list (`tests/test_runtime/test_entrypoints.py`).
+   The end-to-end test stands in the worker's own `LlmContentWriter` over the fake LLM; replace it
+   with the queued writer when it exists. (`WEB_AND_MINI_APP_BUILD_PLAN §4.4`, M1 status.)
+2. **Install the unit and its env** — §5: `/etc/bayram/webapi.env` with every secret of §2
+   (derive the two Telegram keys, §2), the mirrored `DomainSettings` of §2.1 (run the drift
+   check), `BAYRAM_WEBAPI_ENABLED=true`, the origins and `BAYRAM_WEBAPI_TRUSTED_PROXY_HOPS=2` of
+   §2.2; reinstall `sudoers.d/bayram-deploy` (`visudo -cf`), `daemon-reload`, enable. Settle the
+   `.env.rhmt` sandbox question of §3 first.
+3. **Turnstile keys.** Create a widget in the Cloudflare dashboard for `app.bayrambot.uz`
+   (Managed mode); put the site key in `BAYRAM_WEBAPI_TURNSTILE_SITE_KEY` and the secret in
+   `BAYRAM_WEBAPI_TURNSTILE_SECRET` (a test secret is refused at boot, §3). Then check the
+   widget really renders under this process's CSP on a phone — never checked.
+4. **Telegram login domain.** `/setdomain` for the production bot in BotFather to
+   `app.bayrambot.uz`, and `BAYRAM_WEBAPI_TELEGRAM_BOT_USERNAME` set; then walk one real
+   `oauth.telegram.org` → `/kirish#tgAuthResult` round trip — never checked.
+5. **Caddy** — append both site files and reload (§4).
+6. **Cloudflare Tunnel routes** for `app.bayrambot.uz` and `bayrambot.uz` (§4, dashboard only),
+   after checking the apex's existing DNS records.
+7. **Release** a wheel carrying the built SPA with `bayram-release deploy` (04-release); the
+   unit's restart, import, readiness and bundle beats must pass.
+8. **Smoke test, with the owner's yes for the one real payment it costs**: §4's three `curl`s,
+   then one purchase on the website end to end — sign in, pay the real soʻm price on Rahmat,
+   watch `/o/<ref>` turn paid, the song play, a share link open in a private window with no
+   name on it — then refund it from the Rahmat cabinet and correct the credit by hand (there is
+   no automatic delivered-order refund, and FR-104 — revoke the link on that refund — is open:
+   revoke it from the share sheet).
+
+**Kill switch**: `BAYRAM_WEBAPI_ENABLED=false` and a restart makes the unit refuse to boot;
+removing the two tunnel routes takes the site off the internet without touching the bot, the
+gateway or the worker. The bot is unaffected by either.
+

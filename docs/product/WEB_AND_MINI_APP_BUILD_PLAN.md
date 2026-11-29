@@ -498,7 +498,7 @@ import `bayram.app`), over the account-scoped `get_for_account` / `save_for_acco
   Mini App `startapp=ref_<code>` CTA variant (M2); the share sheet in the SPA (MA-7) — the page
   (W-3) is built, ~~the owner's UI is not~~ (done, "M1 frontend" below).
 
-**M1 frontend status (2026-11-29, `feat/web-app`, uncommitted).** The website screens of
+**M1 frontend status (2026-11-29, `feat/web-app`, committed `af1313f`).** The website screens of
 WEB_AND_MINI_APP_MOCKUP_SPEC W-1, W-2, W-4 (W-3 was built with part 3) in `webapp/src/`:
 - **Routes** (a small history router, `app/router.tsx` — no new dependency): `/` landing,
   `/yangi?step=1..4` wizard, `/tolov` checkout, `/kirish` Telegram sign-in return, `/o/<ref>`
@@ -756,3 +756,68 @@ unchanged.
   Tashkent wall-clock `YYYY-mm-dd HH:MM:SS`. This is exactly what `read_invoice` and the F5
   poll assume. Untested: an invoice whose commission is `up` (payer-borne), where
   `total_amount` would exceed `amount`; the poll reads `payment_amount`, the principal.
+
+## 10. M1 status (2026-11-30)
+
+**The M1 website is built and proven end to end in the tree. Nothing is deployed.** Branch
+`feat/web-app`; the four M1 parts are in §4.4 (backend parts 1–3, frontend).
+
+**End-to-end test** — `tests/test_webapi/test_m1_end_to_end.py` (marked `integration`: Postgres,
+Redis, ffmpeg; skips without Postgres or Redis). It wires the three processes' real code over one
+Postgres database, one archive directory and one Redis, as the host does:
+
+- the **web API**: the real ASGI app, its container from `build_webapi_container` on Postgres,
+  the real Rahmat rail with only its HTTP client faked;
+- the **payme gateway**: the real ASGI app; `/rhmt/callback` verifies a legacy `success`-scheme
+  md5 signature pinned to the store (§4.0 F4) and settles; its queue handle records the notify
+  job;
+- the **worker**: `build_container` with `use_fake_providers=True` (real orchestrator, real
+  ffmpeg, no vendor), running `notify_payment_settled` and then the `deliver_to_library` job it
+  queued, writing the real Redis progress stream.
+
+It walks: anonymous draft → lyric (guest, Turnstile) → approve → Telegram sign-in claims the
+draft → `POST /api/checkout` (return URL `/o/<ref>`, the SPA shell answers it) → payment poll
+unpaid → gateway callback settles (a replay writes and queues nothing) → poll paid → the worker
+queues the library job under the order's job id, Telegram's "chat not found" is stamped →
+library render → SSE replays every stage and ends `delivered` (and `Last-Event-ID` resumes after
+the last entry) → a WEB order, DELIVERED, the buyer with no bot chat and a zero balance, the song
+made from the lyric approved on the web → library entry with a signed `/m/` link that answers
+Range → share link → `/g/<code>`, its audio, its lyric card 404 while hidden, with the
+recipient's name in no body or header → showing the lyric keeps the same code and serves the card
+→ revoke → 410.
+
+**What it revealed.** Nothing in the code needed fixing: every seam R2 and M0–M1 cut agreed
+with its neighbour on the first run, including the bytes-vs-text Redis stream between the
+worker's ARQ connection and the web API's decoding client, and one archive root shared
+through `BAYRAM_WEBAPI_DATA_ROOT`. (All three processes run on wall time in the test, as on the
+host; a skewed clock between them is not exercised.) It also made the go-live blocker below
+plain: the test can only reach the pay step by injecting a lyric writer.
+
+**What remains for go-live** (the runbook is 13-webapi §9; none of it performed):
+
+1. **The lyric writer (code; blocks everything else).** Production's `lyric_writer` is `None`, so
+   `POST /api/drafts/{id}/lyrics` is 503 `lyrics_unavailable` and no buyer reaches the pay step.
+   Needed: an arq job in the worker (which holds the LLM key) and a queued writer in the web
+   API that enqueues it and awaits its answer with a bounded timeout. It changes the worker's
+   pinned function list (`tests/test_runtime/test_entrypoints.py`). The end-to-end test then
+   swaps its stand-in for the queued writer.
+2. **Host install** — `/etc/bayram/webapi.env` (secrets, derived Telegram keys, the mirrored
+   `DomainSettings`, origins, `TRUSTED_PROXY_HOPS=2`), the unit, the reinstalled sudoers file,
+   and the `.env.rhmt` sandbox check (13-webapi §2, §3, §5).
+3. **Turnstile keys** — a production widget for `app.bayrambot.uz`, site key and secret in
+   `webapi.env`; check that the widget renders under the CSP.
+4. **Telegram login domain** — BotFather `/setdomain` to `app.bayrambot.uz`; one live
+   `tgAuthResult` round trip.
+5. **Caddy** — append `app.bayrambot.uz.caddy` and `bayrambot.uz.caddy` (with `/assets/*`).
+6. **Cloudflare Tunnel routes** — `app.bayrambot.uz` and the apex to Caddy, after checking the
+   apex's existing DNS records.
+7. **Release and smoke test** — a wheel with the built SPA through `bayram-release deploy`; one
+   real purchase on the website, with the owner's yes, refunded by hand afterwards.
+
+**Still open but not blocking a first launch** (each recorded in §4.4): own lyrics and lyric
+edits on the web; the credit path (a buyer who edits after paying gets `draft_moved` and a credit
+the web cannot spend); a limiter on sign-in, draft creation and checkout; pre-payment note
+moderation; FR-104 (revoke the share link on a delivered-order refund — there is no such refund
+path yet); `?ref=` attribution; a designed OG card; Terms/Privacy pages; drafts awaiting payment
+in the library; a native read of the uz_cyrl strings. M2 (Mini App) has not started.
+
