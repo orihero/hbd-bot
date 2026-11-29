@@ -51,6 +51,7 @@ import os
 from collections.abc import Mapping
 from functools import lru_cache
 from typing import Annotated, Any, Final, Literal
+from urllib.parse import urlsplit
 
 from pydantic import Field, field_validator
 from pydantic import ValidationError as PydanticValidationError
@@ -895,6 +896,22 @@ class Settings(DomainSettings):
         ),
     )
 
+    #: The Mini App's address, for the chat's menu button "Ilova" (WEB_AND_MINI_APP_BUILD_PLAN
+    #: §11, M2). **Empty is the default and means the bot makes no menu-button call at all**
+    #: — the live bot behaves exactly as it did before this setting existed, and whatever
+    #: menu button Telegram already shows is left alone. Set, the bot publishes a ``web_app``
+    #: menu button at start and re-labels it per chat when a customer picks a language
+    #: (:mod:`bayram.bot.miniapp_menu`). Telegram accepts only an ``https://`` address here,
+    #: so anything else is refused at settings-build time rather than as a 400 at start.
+    miniapp_url: str = Field(
+        default="",
+        max_length=512,
+        description=(
+            "https:// address of the Mini App for the chat menu button 'Ilova'. "
+            "Empty publishes no menu button (the default)."
+        ),
+    )
+
     # -- languages ----------------------------------------------------------
     default_ui_language: Language = Field(default=Language.UZ_LATN)
     supported_languages: Annotated[tuple[Language, ...], NoDecode] = Field(
@@ -1145,6 +1162,21 @@ class Settings(DomainSettings):
     def _languages_must_be_unique(cls, value: tuple[Language, ...]) -> tuple[Language, ...]:
         if len(set(value)) != len(value):
             raise ValueError(f"duplicate entries in supported_languages: {value}")
+        return value
+
+    @field_validator("miniapp_url")
+    @classmethod
+    def _miniapp_url_must_be_https(cls, value: str) -> str:
+        """Empty, or an absolute ``https://`` address — the only kind Telegram takes."""
+        value = value.strip()
+        if not value:
+            return ""
+        parsed = urlsplit(value)
+        if parsed.scheme != "https" or not parsed.hostname:
+            raise ValueError(
+                "must be empty or an absolute https:// address — Telegram refuses a web_app "
+                "menu button on any other scheme"
+            )
         return value
 
     @field_validator("payme_return_url")

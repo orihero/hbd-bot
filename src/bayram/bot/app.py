@@ -25,6 +25,7 @@ from bayram.bot.gate import InboundGateMiddleware
 from bayram.bot.handlers import build_router
 from bayram.bot.handlers.commands import commands_for
 from bayram.bot.middleware import ErrorGuardMiddleware
+from bayram.bot.miniapp_menu import publish_menu_button
 from bayram.config import Settings
 from bayram.contracts import Language
 from bayram.db.retention import DEFAULT_RETENTION_POLICY
@@ -259,8 +260,18 @@ async def publish_commands(bot: Bot) -> None:
 
 
 async def run_polling(bot: Bot, dispatcher: Dispatcher) -> None:  # pragma: no cover - live I/O
-    """Long polling. Webhook mode is a deployment concern and is not built here."""
+    """Long polling. Webhook mode is a deployment concern and is not built here.
+
+    The Mini App menu button is published from the settings the dispatcher already carries
+    (``dispatcher[DEPS_KEY]``); ``miniapp_url`` empty, the default, publishes none — see
+    :mod:`bayram.bot.miniapp_menu`.
+    """
     _LOG.info("bot polling started")
     await publish_commands(bot)
+    deps = dispatcher.get(DEPS_KEY)
+    if isinstance(deps, BotDeps):
+        await publish_menu_button(
+            bot, url=deps.settings.miniapp_url, language=deps.settings.default_ui_language
+        )
     await bot.delete_webhook(drop_pending_updates=True)
     await dispatcher.start_polling(bot)

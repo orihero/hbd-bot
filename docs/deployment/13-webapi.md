@@ -410,6 +410,79 @@ apex = `bayrambot.uz`. **W** = a write: needs our `Origin`, plus `X-CSRF-Token` 
   re-checks when the customer comes back. `startapp`: `o_<ref>` → the order page, `new_<occasion>`
   → the wizard, `ref_<code>` is kept in the tab only (nothing records it yet).
 
+## 7.6 The bot's menu button "Ilova" (M2)
+
+`[TREE 2026-11-30]` Built in the tree, **off**, not deployed; none of the BotFather steps below
+has been performed (`WEB_AND_MINI_APP_BUILD_PLAN §11`).
+
+This is a **bot** setting, not a web API one: it goes in the bot's env file
+(`/etc/bayram/bayram.env`, read by `bayram-bot`), never in `webapi.env`.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `BAYRAM_MINIAPP_URL` | empty | The Mini App's `https://` address, e.g. `https://app.bayrambot.uz/`. **Empty = the bot makes no `setChatMenuButton` call at all** — the live bot behaves exactly as before. Anything but an absolute `https://` URL is refused at start (`Settings` validation). |
+
+**What it does when set** (`bayram.bot.miniapp_menu`):
+
+- **At start**, after the command menu is published, the bot sets the **default** menu button
+  to a `web_app` button opening `BAYRAM_MINIAPP_URL`, labelled in
+  `BAYRAM_DEFAULT_UI_LANGUAGE` (`uz_latn` → "Ilova"). Log `mini app menu button published`, or
+  `could not publish the mini app menu button` (ERROR, swallowed — the bot still polls).
+- **On a language tap** (onboarding's first question and Settings → language), the bot sets
+  **that chat's** button in the chosen language: "Ilova" / "Илова" / "Приложение" / "App"
+  (catalogue key `miniapp.menu_button`). Telegram's menu button has no `language_code` (unlike
+  `setMyCommands`), so a per-chat button is the only way to localise it. A customer who picks
+  the **default** language (`BAYRAM_DEFAULT_UI_LANGUAGE`) gets no override: the chat is reset
+  to `{"type":"default"}`, which inherits the bot-wide button and clears any override an
+  earlier tap wrote. So only chats reading another language carry a per-chat button. A refusal
+  is a WARNING and the tap still completes.
+- **`/start` is untouched.** No `startapp`/`ref` payload reaches the bot: a Mini App opened from
+  the menu button or from `t.me/bayram_uzbot/app?startapp=…` receives the parameter inside the
+  Mini App as `start_param` (§7.5, "The SPA side"); the bot gets no update for it.
+- **What the customer sees change:** the chat's left-hand "Menu" button now opens the Mini App
+  instead of the command list. The commands still appear when the customer types `/`.
+
+**BotFather setup — do this before setting the variable (NOT performed):**
+
+1. `/mybots` → the production bot → **Bot Settings → Configure Mini App → Enable Mini App**, URL
+   `https://app.bayrambot.uz/` (the address the SPA is served at, §4). This is the bot's *main*
+   Mini App.
+2. `/newapp` → the production bot → title "Bayram", a short description, a 640×360 photo, **short
+   name `app`**, URL `https://app.bayrambot.uz/`. The short name is load-bearing: the Rahmat
+   return URL for a Mini App purchase is `https://t.me/bayram_uzbot/app?startapp=o_<ref>` (§7.5).
+   Check the link opens the Mini App on a phone before going on.
+3. **Do not** set a menu button in BotFather (*Bot Settings → Menu Button*): the bot overwrites
+   the default one at every start, and two sources for one button is how it drifts.
+4. Put `BAYRAM_MINIAPP_URL=https://app.bayrambot.uz/` in the bot's env file and restart
+   `bayram-bot`. Check the start log for `mini app menu button published`, then open the chat on
+   a phone: the button reads "Ilova" and opens the Mini App signed in (§7.5). Change the language
+   in Settings and check the label follows.
+
+Steps 1–2 need the web API, the tunnel routes and the SPA live first (§9) — a menu button that
+opens a dead page is worse than none.
+
+**Turning it off.** Empty the variable and restart: the bot stops making the calls, **but
+Telegram keeps the buttons already set** — the default one and every per-chat one written by a
+language tap. Reset the default by hand (the bot's token stays on the host, never in a shell
+history you share):
+
+```bash
+curl -s "https://api.telegram.org/bot$TOKEN/setChatMenuButton" \
+  -H 'content-type: application/json' -d '{"menu_button":{"type":"default"}}'
+```
+
+Per-chat buttons outrank the default and are **not** reset by that call; there is no bulk
+reset, so a chat that picked its language while the button was on keeps opening the Mini App
+until it is overwritten per `chat_id`. Keep the web API serving the SPA (even signed-out) for as
+long as those buttons exist. The kill switch of §9 therefore leaves those chats with a button
+that opens an error page — prefer leaving the SPA up.
+
+**Changing the address has the same problem.** A new `BAYRAM_MINIAPP_URL` plus a restart
+republishes only the **default** button. Every per-chat button (a ru / en / uz_cyrl chat that
+tapped a language while the button was on) still carries the **old** `web_app` URL until that
+customer taps a language again. Before moving the Mini App to another host, keep the old
+address serving — at least as a redirect to the new one — for as long as those chats exist.
+
 ## 8. Troubleshooting
 
 | Symptom | Look at |
@@ -425,6 +498,8 @@ apex = `bayrambot.uz`. **W** = a write: needs our `Origin`, plus `X-CSRF-Token` 
 | `webapi.boot.bundle_missing` | no SPA built into the wheel yet — expected in M0 |
 | checkout answers 503 `checkout_unavailable` with `reason: no_rail` | no Rahmat credentials resolved (`webapi.boot.rhmt_unset` at boot) — `.env.rhmt` not readable by this unit (§7.2) |
 | Mini App calls all `401 session_expired` | the bearer outlived its hour — the SPA must re-post `initData`; if that is `login_expired`, the Mini App was open > 24 h (§7.5) |
+| a chat's menu button opens an old Mini App address after `BAYRAM_MINIAPP_URL` changed | a per-chat button from an earlier language tap — only the default one is republished at start; keep the old address redirecting (§7.6) |
+| the chat's menu button is not "Ilova" after a restart | `BAYRAM_MINIAPP_URL` empty or not in the bot's env file; else the bot's start log `could not publish the mini app menu button` (§7.6) |
 | a Mini App order is in the library but not in the chat | `worker.chat_copy.done` `reason`: `no_bot_chat` is the designed answer for an account that never pressed Start (§7.5) |
 | a web buyer paid and no song started | the worker's `the settled payment's render was considered` line: `no_storage` = the intent names no draft (purged, or opened before 0044); `draft_moved` = the draft was edited after paying (§7.2) |
 

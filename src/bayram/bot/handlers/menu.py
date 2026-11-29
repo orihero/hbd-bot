@@ -57,6 +57,7 @@ from bayram.bot.keyboards import (
     RETIRED_MENU_LABELS,
     back_to_settings_keyboard,
 )
+from bayram.bot.miniapp_menu import relabel_menu_button_for_chat
 from bayram.bot.screens import Screen, menu_screen, settings_language_screen, settings_screen
 from bayram.bot.states import Wizard
 from bayram.contracts import Err
@@ -251,6 +252,14 @@ async def handle_settings_language_chosen(
         menu_screen(
             language,
         ),
+    )
+    # A no-op with no Telegram call unless BAYRAM_MINIAPP_URL is set (bot.miniapp_menu).
+    await relabel_menu_button_for_chat(
+        callback.bot,
+        chat_id=callback.message.chat.id if callback.message is not None else None,
+        url=deps.settings.miniapp_url,
+        language=language,
+        default_language=deps.settings.default_ui_language,
     )
 
 

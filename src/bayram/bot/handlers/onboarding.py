@@ -63,6 +63,7 @@ from bayram.bot.handlers.common import (
 from bayram.bot.i18n import translate
 from bayram.bot.keyboards import contact_request_keyboard
 from bayram.bot.middleware import resolve_language
+from bayram.bot.miniapp_menu import relabel_menu_button_for_chat
 from bayram.bot.screens import (
     Screen,
     menu_screen,
@@ -296,6 +297,14 @@ async def handle_language_chosen(
             language,
             is_first_time=True,
         ),
+    )
+    # A no-op with no Telegram call unless BAYRAM_MINIAPP_URL is set (bot.miniapp_menu).
+    await relabel_menu_button_for_chat(
+        bot,
+        chat_id=callback.message.chat.id if callback.message is not None else None,
+        url=deps.settings.miniapp_url,
+        language=language,
+        default_language=deps.settings.default_ui_language,
     )
     if user is not None:
         await fetch_and_store_avatar(bot, telegram_user_id=user.id, profiles=deps.profiles)

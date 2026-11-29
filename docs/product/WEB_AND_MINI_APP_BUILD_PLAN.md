@@ -882,13 +882,36 @@ runbook is `docs/deployment/13-webapi.md` §7.5. What is built:
 `initData` exchange, bearer in memory, `fetch`-streamed SSE since `EventSource` cannot send a
 header, MainButton/BackButton/theme, `openLink` for Rahmat, `shareMessage` / `shareToStory` /
 `downloadFile`)~~ (built, "M2 frontend" below); BotFather: the Mini App short name `app` (the
-return URL depends on it) and the menu button "Ilova"; ~~routing the `startapp=o_<ref>`
+return URL depends on it); ~~the menu button "Ilova"~~ (built behind `BAYRAM_MINIAPP_URL`,
+default empty = off, below — the BotFather half and switching it on are not done); ~~routing the `startapp=o_<ref>`
 parameter (answered as `startParam`) to the order page~~ (built, below); a `web_drafts.channel` column (the draft's surface is today only the intent's);
 recording `allows_write_to_pm` (unused); the Ed25519 third-party check that would drop the
 webapp key; recording a block when the chat copy is refused (`worker.chat_copy.send_failed` is a
 log line only); a rate limit on `/api/auth/miniapp` and on prepared shares; a one-payment-per-
 draft edge — a draft whose open intent was started on the website re-answers that intent (web
 channel and return URL) when paid from the Mini App.
+
+### M2 bot entry — the menu button "Ilova" (2026-11-30)
+
+**Built in the tree (`feat/web-app`), off by default, not deployed.** Runbook: `13-webapi.md`
+§7.6.
+
+- **The gate.** `Settings.miniapp_url` (`BAYRAM_MINIAPP_URL`), empty by default; empty means
+  the bot makes no `setChatMenuButton` call anywhere, so the live bot is unchanged until the
+  owner sets it. A non-`https://` value is refused at settings-build time.
+- **Default button at start** (`bot.miniapp_menu.publish_menu_button`, from `run_polling` after
+  `publish_commands`): a `web_app` button labelled in `default_ui_language` ("Ilova").
+- **Per-chat label on a language tap** (onboarding and Settings → language, after the menu is
+  drawn): `setChatMenuButton` has no `language_code`, so the localised label ("Ilova" /
+  "Илова" / "Приложение" / "App", key `miniapp.menu_button`) is a per-chat button. Best effort,
+  never raises, never blocks the tap.
+- **No `/start` change.** `startapp` parameters go to the Mini App as `start_param`, never to
+  the bot, so no `/start` payload handling was needed; `ref_<code>` stays in the tab (M3).
+
+**Not done:** BotFather (`app` short name, main Mini App URL) and setting the variable on the
+host; a bulk reset of per-chat buttons if the feature is switched off again (there is no such
+Telegram call — runbook §7.6 "Turning it off"); re-labelling chats whose language was chosen
+before the switch is turned on (they see the default "Ilova" until they change language).
 
 ### M2 frontend — the Mini App SPA (2026-11-30)
 
