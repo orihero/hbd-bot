@@ -19,10 +19,17 @@ so a Redis outage degrades ``/readyz`` instead of stopping the boot.
 visitor-cookie signer (under the session key — an ephemeral one outside production when it is
 blank, as for the media key), the Redis limiter's counters, the per-account lyric budget, the
 Turnstile verifier (``None`` when no secret is configured: every anonymous lyric write is then
-refused) and the lyric writer. **The writer is ``None`` in production for now**: this process
-holds no LLM key (boot-refused), so a lyric is written by the worker, and the worker job the
-web API would enqueue is not built yet — ``POST /api/drafts/{id}/lyrics`` answers 503 until it
-is. Tests inject a fake.
+refused) and the lyric writer. This process holds no LLM key (boot-refused), so the writer is
+:class:`bayram.app.lyrics.queued.QueuedLyricWriter`: it enqueues the worker's
+``write_web_lyrics`` job on :attr:`WebApiContainer.queue` and waits at most
+``BAYRAM_WEBAPI_LYRIC_WAIT_S`` for the answer (WEB_AND_MINI_APP_BUILD_PLAN §10, go-live item 1).
+A timeout or a Redis fault is a 503 from the route, never an uncharged write. Tests inject a
+fake writer.
+
+**The queue is its own Redis client.** :attr:`WebApiContainer.redis` decodes responses to text
+(the limiter, the SSE reader); arq pickles its jobs and results, so it needs a bytes client. It
+is built from a lazy connection pool as the Payme gateway's is, so Redis being down at boot
+degrades the lyric route instead of stopping the process.
 
 **The render gate** mirrors ``AppContainer``: the credit ledger over the plain no-op provider.
 ``render_gate_is_free`` is true only when no ledger is wired, and the lifespan hands it to
@@ -38,9 +45,11 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Final
 
 import httpx
-from redis.asyncio import Redis
+from arq import ArqRedis
+from redis.asyncio import ConnectionPool, Redis
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
+from bayram.app.lyrics.queued import QueuedLyricWriter
 from bayram.contracts import PaymentProvider, Storage
 from bayram.db.base import utc_now
 from bayram.db.credits import SqlCreditLedger
@@ -108,6 +117,9 @@ class WebApiContainer:
     #: The Rahmat rail (``bayram.webapi.checkout_rail``); ``None`` without credentials, which
     #: production refuses at boot — ``POST /api/checkout`` then answers 503.
     rahmat: WebRahmatRail | None = None
+    # -- go-live: the lyric writer's queue --
+    #: The arq handle :class:`QueuedLyricWriter` enqueues on (bytes, unlike :attr:`redis`).
+    queue: ArqRedis | None = None
 
     @property
     def limiter(self) -> WebLimiter | None:
@@ -135,6 +147,14 @@ class WebApiContainer:
                 _LOGGER.warning(
                     "the Rahmat client did not close cleanly",
                     extra={"event": "webapi.container.rhmt_close_failed", "detail": repr(exc)},
+                )
+        if self.queue is not None:
+            try:
+                await self.queue.aclose()  # type: ignore[attr-defined]
+            except Exception as exc:
+                _LOGGER.warning(
+                    "the web API job queue did not close cleanly",
+                    extra={"event": "webapi.container.queue_close_failed", "detail": repr(exc)},
                 )
         if self.http_client is not None:
             try:
@@ -225,6 +245,7 @@ async def build_webapi_container(
         else None
     )
     http_client = httpx.AsyncClient(timeout=_TURNSTILE_TIMEOUT_S)
+    queue = ArqRedis(ConnectionPool.from_url(settings.redis_url))
     return WebApiContainer(
         settings=settings,
         engine=engine,
@@ -240,9 +261,10 @@ async def build_webapi_container(
         counters=RedisCounterStore(redis),
         lyric_budget=SqlLyricBudget(session_factory, policy=resolve_lyric_budget_policy(settings)),
         turnstile=_turnstile(settings, http_client),
-        lyric_writer=None,
+        lyric_writer=QueuedLyricWriter(queue, wait_s=settings.webapi_lyric_wait_s),
         http_client=http_client,
         rahmat=build_web_rahmat_rail(
             settings, session_factory=session_factory, redis=redis, rhmt_settings=rhmt_settings
         ),
+        queue=queue,
     )

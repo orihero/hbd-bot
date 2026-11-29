@@ -50,6 +50,7 @@ from pydantic import ValidationError as PydanticValidationError
 from pydantic_settings import SettingsConfigDict
 from pydantic_settings.exceptions import SettingsError
 
+from bayram.app.lyrics.queued import DEFAULT_LYRIC_WAIT_S
 from bayram.config import ENV_PREFIX, DomainSettings, LogLevel, resolve_env_file
 from bayram.errors import ConfigError
 
@@ -198,6 +199,10 @@ class WebApiSettings(DomainSettings):
     #: The share page's origin — ``https://bayrambot.uz`` (the apex) in production. Blank means
     #: the public origin, which is what a single-host dev box wants.
     webapi_share_origin: str = Field(default="")
+    #: How long ``POST /api/drafts/{id}/lyrics`` waits for the worker's ``write_web_lyrics``
+    #: job (seconds) before answering 503. Under Cloudflare's 100-second proxy read timeout
+    #: (WEB_AND_MINI_APP_BUILD_PLAN §10, go-live item 1).
+    webapi_lyric_wait_s: float = Field(default=DEFAULT_LYRIC_WAIT_S, gt=0, le=95)
 
     # -- secrets (each a SecretStr; see WEBAPI_SECRET_FIELDS) -----------------
     #: Signs the web session cookie and the Mini App bearer. Never the media key.

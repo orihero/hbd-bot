@@ -21,8 +21,12 @@ order, cheapest and least spendable first:
    version the caller read (the service's ``on_admitted`` hook). Of several writes racing on one
    draft only one wins it; the rest are 409 ``version_conflict`` without a vendor call, so a
    burst of parallel requests cannot spend the per-draft cap more than once per write;
-7. the writer. A failed write still counted (the attempt is already charged on the draft and on
-   every budget) and answers 502 ``lyrics_failed``; a written lyric is stored on the draft, which
+7. the writer — in production the worker's ``write_web_lyrics`` job, enqueued and awaited with a
+   bounded wait (:class:`bayram.app.lyrics.queued.QueuedLyricWriter`). A failed write still
+   counted (the attempt is already charged on the draft and on every budget) and answers 502
+   ``lyrics_failed``; a queue that refused the job or a worker that did not answer in time is
+   the same charged attempt answered **503** (``lyrics_unavailable``, with the draft's
+   ``version``); a written lyric is stored on the draft, which
    moves to the lyric step for approval (``PATCH`` with ``step: confirm``).
 
 The write takes seconds, so another tab may have written the draft meanwhile. The charge is
@@ -55,6 +59,7 @@ from bayram.app.lyrics import (
     OwnLyricsDraft,
     Written,
 )
+from bayram.app.lyrics.queued import LyricQueueUnavailableError
 from bayram.contracts import Err, LyricDraft
 from bayram.db.web_drafts import DraftOwner, WebDraft
 from bayram.logging import get_logger
@@ -289,6 +294,14 @@ def build_lyrics_router() -> APIRouter:
                 raise _unavailable("limiter_unavailable")
             case Written(draft=charged, lyrics=written):
                 held_row, held = reserved[0]
+                if isinstance(written, Err) and isinstance(
+                    written.error, LyricQueueUnavailableError
+                ):
+                    raise _problem(
+                        WebApiErrorCode.SERVICE_UNAVAILABLE,
+                        "lyrics cannot be written right now",
+                        details={"reason": "lyrics_unavailable", "version": held_row.version},
+                    )
                 if isinstance(written, Err):
                     _LOGGER.warning(
                         "the lyric writer failed for a web draft",

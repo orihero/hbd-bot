@@ -15,9 +15,11 @@ over ONE Postgres database, ONE archive directory and ONE Redis, the way the hos
   the ``deliver_to_library`` job it queued, with the real Redis as the job's ``ctx["redis"]``
   so the progress stream the web API's SSE replays is a real one.
 
-The lyric is written by the worker's fake LLM through the same ``LlmContentWriter`` the
-pipeline uses, standing in for the queued worker writer that is not built yet (the
-production web API answers 503 there; see the build plan's M1 status).
+The lyric is written the production way (WEB_AND_MINI_APP_BUILD_PLAN §10, go-live item 1): the
+web API's ``QueuedLyricWriter`` enqueues ``write_web_lyrics`` on the real Redis and a real arq
+``Worker`` — running the very entry ``build_kit_worker_settings`` registers, over the worker
+container and its fake LLM — writes it and hands the answer back. The queue is one of this
+test's own (``_LYRIC_QUEUE``), so nothing else in database 14 is picked up or left behind.
 
 Marked ``integration``: it needs Postgres (``BAYRAM_TEST_POSTGRES_URL``), Redis
 (``BAYRAM_TEST_REDIS_URL``, default database 14 of a local server; only this order's own
@@ -27,6 +29,7 @@ skips it.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import html
 import json
@@ -45,9 +48,12 @@ from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.methods import SendMessage
+from arq import ArqRedis
+from arq.worker import Worker
 from fastapi import FastAPI
-from redis.asyncio import Redis
+from redis.asyncio import ConnectionPool, Redis
 
+from bayram.app.lyrics.queued import WEB_LYRICS_JOB_NAME, QueuedLyricWriter
 from bayram.config import Settings
 from bayram.contracts import Ok, OrderState, SaleChannel
 from bayram.db.base import utc_now
@@ -61,12 +67,11 @@ from bayram.payme.container import (
     notify_job_id,
 )
 from bayram.payme.settings import build_payme_settings
-from bayram.pipeline.content import LlmContentWriter
 from bayram.pipeline.worker import LIBRARY_JOB_NAME, job_id_for
 from bayram.progress_stream import progress_stream_key
 from bayram.rhmt.settings import RHMT_ENV_FILE_VAR
 from bayram.runtime.container import AppContainer, build_container
-from bayram.runtime.jobs import CONTAINER_CTX_KEY, deliver_to_library
+from bayram.runtime.jobs import CONTAINER_CTX_KEY, build_kit_worker_settings, deliver_to_library
 from bayram.runtime.payme_jobs import notify_payment_settled
 from bayram.webapi.app import create_app
 from bayram.webapi.container import WebApiContainer, build_webapi_container
@@ -104,6 +109,8 @@ _SENDER: Final[str] = "Aziz"
 _STORE_ID: Final[int] = 42
 _RHMT_SECRET: Final[str] = "issued-rahmat-secret-value"
 _KEY: Final[str] = "press-e2e-0001"
+#: This test's own arq queue for the lyric job, so its worker picks up nothing else.
+_LYRIC_QUEUE: Final[str] = f"arq:test-web-lyrics:{os.getpid()}"
 _FAST_SSE: Final[SseTiming] = SseTiming(
     block_s=0.05, heartbeat_s=0.2, max_duration_s=5.0, retry_ms=1000
 )
@@ -180,6 +187,29 @@ async def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AsyncIterato
     # -- the worker -------------------------------------------------------------
     worker = await build_container(_worker_settings(tmp_path), data_root=data_root)
 
+    # -- the worker's lyric job, on a real arq Worker over its own queue ---------
+    async def _no_dependencies() -> dict[str, Any]:
+        return {}
+
+    registered = build_kit_worker_settings(
+        settings=worker.settings, build_dependencies=_no_dependencies
+    )
+    [lyric_entry] = [
+        entry
+        for entry in registered.functions
+        if getattr(entry, "name", None) == WEB_LYRICS_JOB_NAME
+    ]
+    lyric_worker = Worker(
+        functions=[lyric_entry],
+        queue_name=_LYRIC_QUEUE,
+        redis_pool=ArqRedis(ConnectionPool.from_url(_REDIS_URL), default_queue_name=_LYRIC_QUEUE),
+        ctx={CONTAINER_CTX_KEY: worker},
+        handle_signals=False,
+        poll_delay=0.05,
+    )
+    lyric_worker_task = asyncio.create_task(lyric_worker.async_run())
+    lyric_queue = ArqRedis(ConnectionPool.from_url(_REDIS_URL), default_queue_name=_LYRIC_QUEUE)
+
     # -- the web API ----------------------------------------------------------
     web_settings = make_settings(
         tmp_path,
@@ -203,7 +233,7 @@ async def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AsyncIterato
         built,
         counters=FakeCounters(),
         turnstile=FakeTurnstile(),
-        lyric_writer=LlmContentWriter(worker.require_providers().llm, worker.settings),
+        lyric_writer=QueuedLyricWriter(lyric_queue, wait_s=30.0, poll_delay_s=0.05),
         rahmat=replace(real_rail, client=rhmt),
     )
     web_app = create_app(container=web_container)
@@ -257,6 +287,11 @@ async def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AsyncIterato
                     rhmt=rhmt,
                 )
     finally:
+        await lyric_worker.close()
+        lyric_worker_task.cancel()
+        await asyncio.gather(lyric_worker_task, return_exceptions=True)
+        await lyric_queue.delete(_LYRIC_QUEUE)
+        await lyric_queue.aclose()  # type: ignore[attr-defined]
         await gateway_container.engine.dispose()
         await built.aclose()
         await worker.aclose()
@@ -332,6 +367,8 @@ async def test_a_web_buyer_goes_from_an_anonymous_draft_to_a_public_share_page(
     )
     assert written.status_code == 200, written.text
     assert written.json()["lyrics"]["sections"]
+    # Written by the worker's job, whose answer (a lyric with a name in it) was deleted on read.
+    assert [key async for key in world.redis.scan_iter(match="arq:result:weblyr:*")] == []
     approved = await web.patch(
         f"/api/drafts/{draft_id}", json={"version": written.json()["version"], "step": "confirm"}
     )

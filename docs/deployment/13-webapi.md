@@ -24,8 +24,9 @@ Mini App identity = initData) and `DECISIONS.md D30`.
 > anonymous draft → lyric → Telegram sign-in → Rahmat checkout → signed callback → settlement →
 > library render → SSE `end` → `/m/` playback → share link → `/g/` page with no recipient name →
 > revoke → 410. Only Rahmat's HTTP client, Telegram, Turnstile and the vendors are fakes. **Before
-> the website can take a real order, §9 must be done — and its first item is code, not host
-> work: production cannot write a lyric yet.**
+> the website can take a real order, §9 must be done.** Its first item, the lyric writer, is now
+> built in the tree (`write_web_lyrics`, §7.1) and ships with the next release; it needs the
+> worker and the web API on the same release.
 
 ---
 
@@ -125,6 +126,7 @@ diff <(sudo grep -oE '^BAYRAM_[A-Z_]+=' <bot env> | sort) \
 | `BAYRAM_WEBAPI_PUBLIC_ORIGIN` | `http://127.0.0.1:8092` | `https://app.bayrambot.uz` |
 | `BAYRAM_WEBAPI_SHARE_ORIGIN` | blank = public origin | `https://bayrambot.uz` |
 | `BAYRAM_WEBAPI_TRUSTED_PROXY_HOPS` | `0` | `2` (Cloudflare, then Caddy). Read by the lyric limiter's per-IP buckets, Turnstile's `remoteip` and the session's recorded IP (§7.1). At `0` every caller is Caddy's loopback address and shares one per-IP bucket; a production boot with `0` logs `webapi.boot.no_proxy_hops`. |
+| `BAYRAM_WEBAPI_LYRIC_WAIT_S` | `90` | `90`. How long a lyric write waits for the worker's `write_web_lyrics` job before answering **503** (§7.1); at most `95`, under Cloudflare's 100-second proxy timeout. |
 | `BAYRAM_WEBAPI_DATA_ROOT` | `var` | `var` (resolves under `/var/lib/bayram`) |
 | `BAYRAM_WEBAPI_PROBE_TOKEN` | blank | a random word, for `bayram-release` |
 | `BAYRAM_WEBAPI_TELEGRAM_BOT_ID`, `_BOT_USERNAME`, `BAYRAM_WEBAPI_TURNSTILE_SITE_KEY` | blank | public values. The bot username and the site key are handed to the SPA by `/api/catalog` and `/api/auth/session`; the bot id is read by the Mini App's `initData` check (M2). |
@@ -274,10 +276,16 @@ They are separate keys so that each is a separate decision.
   shared per-IP buckets; over a ceiling is **429** with `Retry-After`, and **Redis down is 503**
   `limiter_unavailable`, never an uncounted write. A signed-in write is also charged to the
   account's durable daily budget, as in the bot.
-- **The writer is not wired yet.** This process holds no LLM key, and the worker job it would
-  enqueue does not exist yet, so `POST /api/drafts/{id}/lyrics` answers **503**
-  `lyrics_unavailable` in every deployment until it does (WEB_AND_MINI_APP_BUILD_PLAN §4.4 M1
-  status).
+- **The writer runs in the worker.** This process holds no LLM key, so it enqueues the worker's
+  arq job `write_web_lyrics` (`bayram.runtime.lyric_job`, the bot's `LlmContentWriter` over the
+  worker's primary LLM provider, `max_tries=1`, result kept 120 s and deleted on read) on its own
+  bytes Redis client and waits `BAYRAM_WEBAPI_LYRIC_WAIT_S`. The job is enqueued with the same
+  expiry, so a worker that reaches it after the caller left drops it unrun. Redis refusing the
+  enqueue, or no answer in time, is **503** `lyrics_unavailable` with the draft's `version` — the
+  per-draft charge was already stored, so it is never an uncharged write. **Deploy order:** the
+  worker must run a release that registers `write_web_lyrics` before (or with) the web API;
+  against an older worker every write waits the full timeout and answers 503. All worker slots
+  busy with renders means a lyric waits in the same queue (WEB_AND_MINI_APP_BUILD_PLAN §10).
 
 ## 7.2 Checkout, payments and the library (M1)
 
@@ -345,7 +353,7 @@ apex = `bayrambot.uz`. **W** = a write: needs our `Origin`, plus `X-CSRF-Token` 
 | `GET /api/auth/telegram/start` | `app.` | anyone | Telegram's hosted login URL, `return_to=<origin>/kirish` |
 | `POST /api/auth/telegram` · `POST /api/auth/logout` | `app.` | anyone · signed in | **W** sign in (claims anonymous drafts) · sign out |
 | `POST /api/drafts` · `GET\|PATCH /api/drafts/{id}` | `app.` | owner (visitor cookie or session) | **W** the wizard's answers, optimistic `version` |
-| `POST /api/drafts/{id}/lyrics` | `app.` | owner | **W** one lyric write: Turnstile (anonymous), limiter, budget — **503 in production today** (§7.1) |
+| `POST /api/drafts/{id}/lyrics` | `app.` | owner | **W** one lyric write: Turnstile (anonymous), limiter, budget, then the worker's `write_web_lyrics` job; **503** on a queue timeout (§7.1) |
 | `POST /api/checkout` | `app.` | signed in | **W** `Idempotency-Key`; Rahmat `checkoutUrl` |
 | `GET /api/payments/{ref}` | `app.` | signed in, owner | the return page's poll |
 | `GET /api/orders` · `GET /api/orders/{id}` | `app.` | signed in, owner | the library, with one-hour `/m/` links |
@@ -375,13 +383,11 @@ apex = `bayrambot.uz`. **W** = a write: needs our `Origin`, plus `X-CSRF-Token` 
 `[TREE 2026-11-30]` Every item below is **open**. Nothing was deployed, no host file was
 touched, no dashboard was changed. In order:
 
-1. **Code: the lyric writer.** `lyric_writer` is `None` in `build_webapi_container`, so
-   `POST /api/drafts/{id}/lyrics` answers 503 `lyrics_unavailable` and no web buyer can reach the
-   pay step. It needs an arq job in the worker (which holds the LLM key) and a queued writer in
-   this process that enqueues it and waits for the answer, with a timeout that answers 503. Adding
-   the job changes the worker's pinned function list (`tests/test_runtime/test_entrypoints.py`).
-   The end-to-end test stands in the worker's own `LlmContentWriter` over the fake LLM; replace it
-   with the queued writer when it exists. (`WEB_AND_MINI_APP_BUILD_PLAN §4.4`, M1 status.)
+1. **Code: the lyric writer — built in the tree 2026-11-30, ships with the next release.** The
+   worker's `write_web_lyrics` job and this process's queued writer (§7.1). On the host: release
+   the worker and the web API together (or the worker first), then check one guest lyric write
+   answers 200 and the worker log shows `worker.web_lyrics.written`. (`WEB_AND_MINI_APP_BUILD_PLAN
+   §10`, go-live item 1.)
 2. **Install the unit and its env** — §5: `/etc/bayram/webapi.env` with every secret of §2
    (derive the two Telegram keys, §2), the mirrored `DomainSettings` of §2.1 (run the drift
    check), `BAYRAM_WEBAPI_ENABLED=true`, the origins and `BAYRAM_WEBAPI_TRUSTED_PROXY_HOPS=2` of

@@ -12,8 +12,10 @@ from typing import Any
 import pytest
 import sqlalchemy as sa
 
+from bayram.app.lyrics.queued import LyricQueueUnavailableError, QueuedLyricWriter
 from bayram.db.models import LyricBudgetRow
 from bayram.errors import ProviderUnavailableError
+from bayram.webapi.container import build_webapi_container
 from bayram.webapi.identity import CSRF_HEADER
 from bayram.webapi.routers import lyrics as lyrics_router
 from bayram.webapi.turnstile import TurnstileOutcome
@@ -354,3 +356,33 @@ async def test_a_lost_charge_race_after_the_cap_check_calls_no_writer(
     assert wizard.writer.calls == []
     after = (await wizard.client.get(f"/api/drafts/{draft_id}")).json()
     assert after["lyricWritesLeft"] == 5
+
+
+async def test_a_queue_timeout_is_503_and_keeps_the_charge(wizard: Wizard) -> None:
+    # The worker did not answer in time (or Redis refused the enqueue): the per-draft charge was
+    # stored before the writer ran, so it stays spent — never an uncharged write — and the
+    # caller is told the service is unavailable, not that the vendor failed.
+    wizard.writer.failure = LyricQueueUnavailableError("the worker did not answer in time")
+    draft_id = await _draft(wizard)
+
+    response = await _write(wizard, draft_id, version=1)
+
+    assert response.status_code == 503
+    error = response.json()["error"]
+    assert error["details"]["reason"] == "lyrics_unavailable"
+    after = (await wizard.client.get(f"/api/drafts/{draft_id}")).json()
+    assert error["details"]["version"] == after["version"]
+    assert after["lyricWritesLeft"] == 4
+    assert after["lyrics"] is None
+
+
+async def test_the_production_container_wires_the_queued_writer(wizard: Wizard) -> None:
+    # ``wizard.container`` replaced the writer with a fake; ``build_webapi_container`` itself
+    # wires the queued one over its own bytes Redis client.
+    built = await build_webapi_container(wizard.container.settings, clock=wizard.clock)
+    try:
+        assert isinstance(built.lyric_writer, QueuedLyricWriter)
+        assert built.lyric_writer.wait_s == wizard.container.settings.webapi_lyric_wait_s
+        assert built.queue is not None
+    finally:
+        await built.aclose()

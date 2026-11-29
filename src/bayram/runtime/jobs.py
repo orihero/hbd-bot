@@ -15,7 +15,7 @@ functions, the context keys and the job-name strings, which are unchanged becaus
 panel and the Payme gateway enqueue by name. The private helpers are re-exported too, so the
 many docstrings that cite ``runtime.jobs._settle`` and friends still point at real objects.
 
-It also assembles ``WorkerSettings``, which is where every OTHER job lives. There are eleven
+It also assembles ``WorkerSettings``, which is where every OTHER job lives. There are twelve
 of them now, each in its own module and each registered here:
 
 * the hourly retention sweep (:mod:`bayram.runtime.retention_job`). Until it was added,
@@ -96,6 +96,12 @@ from bayram.runtime.broadcast_job import (
     send_broadcast_chunk,
     send_broadcast_test,
     sweep_due_broadcasts,
+)
+from bayram.runtime.lyric_job import (
+    WEB_LYRICS_JOB_NAME,
+    WEB_LYRICS_KEEP_RESULT_S,
+    web_lyrics_job_timeout_s,
+    write_web_lyrics,
 )
 from bayram.runtime.payme_jobs import (
     PAYME_NOTIFY_JOB_NAME,
@@ -190,6 +196,8 @@ __all__ = [
     "CHECKOUTUZ_RECONCILE_JOB_NAME",
     "CHECKOUTUZ_POLL_JOB_NAME",
     "RHMT_POLL_JOB_NAME",
+    "WEB_LYRICS_JOB_NAME",
+    "write_web_lyrics",
     "CONTAINER_CTX_KEY",
     "BOT_CTX_KEY",
     "STORAGE_CTX_KEY",
@@ -486,6 +494,20 @@ def build_kit_worker_settings(
             # and the queue-wide ``job_timeout`` a render is sized for. Its name is asserted
             # against ``LIBRARY_JOB_NAME`` in its module, because the submitter enqueues by it.
             deliver_to_library,
+            # THE WEB LYRIC WRITE (WEB_AND_MINI_APP_BUILD_PLAN §10, go-live item 1). The web API
+            # holds no LLM key, so it enqueues this by NAME (``bayram.app.lyrics.queued``) and
+            # waits for the answer with a bounded wait. ``max_tries=1``: the attempt was charged
+            # once before it was enqueued, and a retry would be a second vendor call nobody is
+            # waiting for. ``timeout`` is the writer's own worst case, not ``queue_job_timeout_s``
+            # (sized for a render). ``keep_result`` is short and the caller deletes it on read,
+            # because the answer is a lyric with the recipient's name in it.
+            func(
+                write_web_lyrics,
+                name=WEB_LYRICS_JOB_NAME,
+                max_tries=1,
+                timeout=web_lyrics_job_timeout_s(settings),
+                keep_result=WEB_LYRICS_KEEP_RESULT_S,
+            ),
         ]
         # The FIL-7 retention schedule, on a clock at last. Hourly rather than nightly for
         # two reasons: every sweep is bounded by ``batch_size``, so a backlog is worked off

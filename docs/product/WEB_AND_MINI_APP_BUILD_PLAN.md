@@ -420,10 +420,8 @@ payload in `web_drafts` is `app/drafts/web_document.py`'s document — the `Wiza
 `render_resume` is `app/drafts/web_store.py` (application layer, because `bayram.db` does not
 import `bayram.app`), over the account-scoped `get_for_account` / `save_for_account` pair added to
 `db/web_drafts.py`; its park is a compare-and-set on `version`. Still open:
-- **The lyric writer.** This process holds no LLM key (boot-refused), so the write must run in the
-  worker. The arq job and the queued writer are not built; `lyric_writer` is `None` and the route
-  answers 503 `lyrics_unavailable` until they are. Adding the job changes the worker's pinned
-  function list (`tests/test_runtime/test_entrypoints.py`).
+- ~~The lyric writer~~ — built after M1 (§10, go-live item 1): the worker's `write_web_lyrics`
+  job and the web API's `QueuedLyricWriter`.
 - ~~The settlement does not build the `WebDraftStore` yet~~ — done in M1 part 2 (below).
 - Bring-your-own lyrics on the web (its parser loads `bayram.pipeline`), the name candidate order
   (the web uses `DEFAULT_NAME_CANDIDATE_ORDER`, not the bot's `BAYRAM_NAME_CANDIDATE_ORDER`), a
@@ -795,12 +793,26 @@ plain: the test can only reach the pay step by injecting a lyric writer.
 
 **What remains for go-live** (the runbook is 13-webapi §9; none of it performed):
 
-1. **The lyric writer (code; blocks everything else).** Production's `lyric_writer` is `None`, so
-   `POST /api/drafts/{id}/lyrics` is 503 `lyrics_unavailable` and no buyer reaches the pay step.
-   Needed: an arq job in the worker (which holds the LLM key) and a queued writer in the web
-   API that enqueues it and awaits its answer with a bounded timeout. It changes the worker's
-   pinned function list (`tests/test_runtime/test_entrypoints.py`). The end-to-end test then
-   swaps its stand-in for the queued writer.
+1. ~~**The lyric writer (code).**~~ **Built in the tree (2026-11-30), not deployed.** The worker
+   registers a new arq job, `write_web_lyrics` (`runtime/lyric_job.py`; every existing job-name
+   string unchanged): it decodes the brief, refuses one with no recipient or an approved lyric,
+   and writes with the bot's `LlmContentWriter` over the worker's primary LLM provider under a
+   `LYRICS_PREVIEW` usage scope; it never raises (a failure crosses as its error code only),
+   `max_tries=1`, `timeout` = `llm_timeout_s × llm_parse_max_attempts + 15 s` (not the render's
+   900 s), `keep_result` 120 s. The web API's `lyric_writer` is `app/lyrics/queued.py`'s
+   `QueuedLyricWriter` over its own lazy bytes `ArqRedis` (`WebApiContainer.queue`): one job per
+   write (`weblyr:<uuid4>`), enqueued with `_expires` = the wait so a job nobody waits for is
+   dropped unrun, the whole call bounded by `BAYRAM_WEBAPI_LYRIC_WAIT_S` (default 90, at most 95,
+   under Cloudflare's 100 s), the result deleted once read. The M1 sequence is unchanged — the
+   writer is still called only after the per-draft charge's compare-and-set — so a timeout, a
+   Redis fault on the enqueue or an unreadable answer is **503** `lyrics_unavailable` (with the
+   draft's `version`) on an already-charged attempt, never an uncharged write; a writer failure
+   in the worker is still 502 `lyrics_failed`. The pinned worker list in
+   `tests/test_runtime/test_entrypoints.py` gained `WEB_LYRICS_JOB_NAME`; the end-to-end test now
+   writes the lyric through the queued writer and a real arq `Worker` on its own queue. **Deploy
+   order:** the worker must run a release with the job before (or with) the web API. Open:
+   lyric jobs share the render queue, so a worker whose slots are all rendering makes a lyric wait
+   (and possibly time out); a job already running when the wait ends still spends its call.
 2. **Host install** — `/etc/bayram/webapi.env` (secrets, derived Telegram keys, the mirrored
    `DomainSettings`, origins, `TRUSTED_PROXY_HOPS=2`), the unit, the reinstalled sudoers file,
    and the `.env.rhmt` sandbox check (13-webapi §2, §3, §5).
