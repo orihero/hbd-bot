@@ -6,16 +6,19 @@
 # in the Zero Trust dashboard — docs/deployment/13-webapi.md section 4), and `http://` on the site
 # address is load-bearing for the reason those files give.
 #
-# WHAT IS PUBLIC HERE: /g/<code> (the share page, server-filled share.html, no recipient name)
-# and /g/<code>/audio, both served by bayram-webapi, plus a robots.txt answered by Caddy itself.
-# EVERYTHING ELSE IS 404 — no SPA, no /api, no /m/, no probes — so the apex can never become a
-# second origin for the app's cookies or API.
-#
-# The share routes themselves land in M1; until then the web API answers /g/* with a JSON 404,
-# which is what this file would answer anyway.
+# WHAT IS PUBLIC HERE: /g/<code> (the share page, server-filled share.html, no recipient name),
+# /g/<code>/audio and /g/<code>/lyrics, all served by bayram-webapi; /assets/* — the built
+# bundle's content-hashed JS/CSS/fonts the share page loads (script-src 'self' on the apex) and
+# the generic og:image card; plus a robots.txt answered by Caddy itself. EVERYTHING ELSE IS 404
+# — no SPA shell, no /api, no /m/, no probes — so the apex can never become a second origin for
+# the app's cookies or API. /assets/* carries no data: it is the same public bundle app. serves.
 
 http://bayrambot.uz {
 	handle /g/* {
+		reverse_proxy 127.0.0.1:8092
+	}
+
+	handle /assets/* {
 		reverse_proxy 127.0.0.1:8092
 	}
 

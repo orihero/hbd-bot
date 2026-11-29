@@ -39,7 +39,13 @@ from bayram.media_urls import MEDIA_PATH_PREFIX, MediaPurpose, MediaVerdict
 from bayram.webapi.container import WebApiContainer
 from bayram.webapi.errors import WebApiErrorCode, WebApiProblemError
 
-__all__ = ["DOWNLOAD_QUERY", "MEDIA_ROUTE", "build_media_router", "download_filename"]
+__all__ = [
+    "DOWNLOAD_QUERY",
+    "MEDIA_ROUTE",
+    "build_media_router",
+    "download_filename",
+    "serve_archived_media",
+]
 
 _LOGGER: Final = get_logger(__name__)
 
@@ -70,6 +76,77 @@ def _not_found() -> WebApiProblemError:
     return WebApiProblemError(WebApiErrorCode.NOT_FOUND, "not found")
 
 
+async def serve_archived_media(
+    request: Request, container: WebApiContainer, media: ArchivedMedia, *, is_download: bool
+) -> Response:
+    """Steps 3 and 4 above for an asset already authorised and found: ETag, then the range.
+
+    Shared with the public share page's ``/g/{code}/audio`` (:mod:`.share`), whose
+    authorisation is the live link rather than a signature — the bytes are served identically.
+    """
+    headers: dict[str, str] = {"Accept-Ranges": "bytes"}
+    try:
+        etag: str | None = etag_for(media.sha256)
+    except ValueError:
+        # A stored digest that is not one. Served without a validator rather than refused:
+        # the bytes are fine, only the cache key is unusable.
+        _LOGGER.warning(
+            "an archived asset carries a sha256 that is not a digest",
+            extra={"event": "webapi.media.bad_digest", "asset_id": str(media.asset_id)},
+        )
+        etag = None
+    if etag is not None:
+        headers["ETag"] = etag
+        if etag_matches(request.headers.get("if-none-match"), etag):
+            return Response(status_code=304, headers=headers)
+
+    disposition = "attachment" if is_download else "inline"
+    headers["Content-Disposition"] = f'{disposition}; filename="{download_filename(media)}"'
+
+    size = await container.storage.size(media.key)
+    if is_err(size):
+        # The row exists and the object does not (swept, or never archived). 404, and the
+        # storage layer's message — which may carry a path — goes to the log only.
+        _LOGGER.warning(
+            "an archived asset's object is missing",
+            extra={"event": "webapi.media.object_missing", "asset_id": str(media.asset_id)},
+        )
+        raise _not_found()
+    total = size.value
+
+    wanted = parse_range(request.headers.get("range"), total=total)
+    if wanted.outcome is RangeOutcome.UNSATISFIABLE:
+        raise WebApiProblemError(
+            WebApiErrorCode.RANGE_NOT_SATISFIABLE,
+            "that byte range is past the end of this object",
+            headers={"Content-Range": f"bytes */{total}", "Accept-Ranges": "bytes"},
+        )
+    is_partial = wanted.outcome is RangeOutcome.SATISFIABLE
+    if not is_partial and total == 0:
+        headers["Content-Length"] = "0"
+        return Response(content=b"", media_type=media.mime, headers=headers)
+    served = wanted if is_partial else parse_range(f"bytes=0-{total - 1}", total=total)
+    headers["Content-Length"] = str(served.length)
+    if is_partial:
+        headers["Content-Range"] = served.content_range(total=total)
+    status = 206 if is_partial else 200
+    if request.method == "HEAD":
+        return Response(status_code=status, media_type=media.mime, headers=headers)
+
+    chunks = await container.storage.open_range(media.key, start=served.start, end=served.last)
+    if is_err(chunks):
+        _LOGGER.warning(
+            "an archived asset could not be opened",
+            extra={"event": "webapi.media.open_failed", "asset_id": str(media.asset_id)},
+        )
+        raise WebApiProblemError(
+            WebApiErrorCode.SERVICE_UNAVAILABLE, "the media store is unavailable"
+        )
+    return StreamingResponse(
+        chunks.value, status_code=status, media_type=media.mime, headers=headers
+    )
+
+
 def build_media_router() -> APIRouter:
     router = APIRouter(tags=["media"])
 
@@ -91,66 +168,6 @@ def build_media_router() -> APIRouter:
         if media is None:
             raise _not_found()
 
-        headers: dict[str, str] = {"Accept-Ranges": "bytes"}
-        try:
-            etag: str | None = etag_for(media.sha256)
-        except ValueError:
-            # A stored digest that is not one. Served without a validator rather than refused:
-            # the bytes are fine, only the cache key is unusable.
-            _LOGGER.warning(
-                "an archived asset carries a sha256 that is not a digest",
-                extra={"event": "webapi.media.bad_digest", "asset_id": str(media.asset_id)},
-            )
-            etag = None
-        if etag is not None:
-            headers["ETag"] = etag
-            if etag_matches(request.headers.get("if-none-match"), etag):
-                return Response(status_code=304, headers=headers)
-
-        disposition = "attachment" if is_download else "inline"
-        headers["Content-Disposition"] = f'{disposition}; filename="{download_filename(media)}"'
-
-        size = await container.storage.size(media.key)
-        if is_err(size):
-            # The row exists and the object does not (swept, or never archived). 404, and the
-            # storage layer's message — which may carry a path — goes to the log only.
-            _LOGGER.warning(
-                "an archived asset's object is missing",
-                extra={"event": "webapi.media.object_missing", "asset_id": str(media.asset_id)},
-            )
-            raise _not_found()
-        total = size.value
-
-        wanted = parse_range(request.headers.get("range"), total=total)
-        if wanted.outcome is RangeOutcome.UNSATISFIABLE:
-            raise WebApiProblemError(
-                WebApiErrorCode.RANGE_NOT_SATISFIABLE,
-                "that byte range is past the end of this object",
-                headers={"Content-Range": f"bytes */{total}", "Accept-Ranges": "bytes"},
-            )
-        is_partial = wanted.outcome is RangeOutcome.SATISFIABLE
-        if not is_partial and total == 0:
-            headers["Content-Length"] = "0"
-            return Response(content=b"", media_type=media.mime, headers=headers)
-        served = wanted if is_partial else parse_range(f"bytes=0-{total - 1}", total=total)
-        headers["Content-Length"] = str(served.length)
-        if is_partial:
-            headers["Content-Range"] = served.content_range(total=total)
-        status = 206 if is_partial else 200
-        if request.method == "HEAD":
-            return Response(status_code=status, media_type=media.mime, headers=headers)
-
-        chunks = await container.storage.open_range(media.key, start=served.start, end=served.last)
-        if is_err(chunks):
-            _LOGGER.warning(
-                "an archived asset could not be opened",
-                extra={"event": "webapi.media.open_failed", "asset_id": str(media.asset_id)},
-            )
-            raise WebApiProblemError(
-                WebApiErrorCode.SERVICE_UNAVAILABLE, "the media store is unavailable"
-            )
-        return StreamingResponse(
-            chunks.value, status_code=status, media_type=media.mime, headers=headers
-        )
+        return await serve_archived_media(request, container, media, is_download=is_download)
 
     return router

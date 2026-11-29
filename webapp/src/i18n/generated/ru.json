@@ -41,5 +41,13 @@
   "web.landing.cta": "Создать песню",
   "web.landing.price_from": "От {price} сум",
   "web.landing.subtitle": "Расскажите, для кого и по какому поводу, — мы напишем и споём её за несколько минут.",
-  "web.landing.title": "Персональная песня для близких"
+  "web.landing.title": "Персональная песня для близких",
+  "web.share.about": "О Bayram",
+  "web.share.cta": "🎂 Создайте песню для близкого человека",
+  "web.share.eyebrow": "Песня, созданная специально для вас",
+  "web.share.footer": "Эту страницу видят только те, у кого есть ссылка.",
+  "web.share.from": "От: {name}",
+  "web.share.lyrics_alt": "Слова песни",
+  "web.share.player_label": "Слушать песню",
+  "web.share.show_lyrics": "Показать слова"
 }

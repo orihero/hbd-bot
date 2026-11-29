@@ -18,6 +18,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from bayram.contracts import AssetKind, OrderState, is_ok
+from bayram.db import share_links as share_links_module
 from bayram.db.credit_settlement import refund
 from bayram.db.credits import SqlCreditLedger
 from bayram.db.enums import CreditReason, ShareLinkRevokeReason
@@ -224,6 +225,106 @@ async def test_a_view_is_counted_against_a_live_link(
     async with sessions() as session:
         stats = (await session.execute(sa.select(ShareLinkStatsRow))).scalar_one()
     assert (stats.views, stats.plays, stats.last_viewed_at) == (1, 1, clock.now)
+
+
+async def test_ensure_keeps_the_live_code_and_updates_its_options_in_place(
+    repository: SqlKitRepository, sessions: async_sessionmaker[AsyncSession], clock: MovableClock
+) -> None:
+    # Arrange
+    order_id = await _order_with_song(repository, sessions, clock)
+    store = SqlShareLinks(sessions, clock=clock)
+
+    # Act
+    first = await store.ensure(
+        order_id=order_id, telegram_user_id=_USER, show_lyrics=False, sender_display=None
+    )
+    second = await store.ensure(
+        order_id=order_id, telegram_user_id=_USER, show_lyrics=True, sender_display="Aziz"
+    )
+    foreign = await store.for_owner(order_id=order_id, telegram_user_id=_USER + 1)
+
+    # Assert — one code, the new options, and nothing for another account.
+    assert is_ok(first) and first.value is not None
+    assert is_ok(second) and second.value is not None
+    assert second.value.short_code == first.value.short_code
+    assert (second.value.show_lyrics, second.value.sender_display) == (True, "Aziz")
+    assert (second.value.views, second.value.plays) == (0, 0)
+    assert is_ok(foreign) and foreign.value is None
+    async with sessions() as session:
+        rows = (await session.scalars(sa.select(ShareLinkRow))).all()
+    assert len(rows) == 1
+
+
+async def test_ensure_mints_a_new_code_once_the_old_link_has_expired(
+    repository: SqlKitRepository, sessions: async_sessionmaker[AsyncSession], clock: MovableClock
+) -> None:
+    # Arrange — a link minted a year ago whose clock ran out, while the song was re-archived.
+    order_id = await _order_with_song(repository, sessions, clock)
+    store = SqlShareLinks(sessions, clock=clock)
+    old = await store.ensure(
+        order_id=order_id, telegram_user_id=_USER, show_lyrics=False, sender_display=None
+    )
+    assert is_ok(old) and old.value is not None
+    async with sessions.begin() as session:
+        await session.execute(
+            sa.update(ShareLinkRow).values(expires_at=clock.now + timedelta(seconds=1))
+        )
+    clock.advance(seconds=2)
+
+    # Act
+    new = await store.ensure(
+        order_id=order_id, telegram_user_id=_USER, show_lyrics=False, sender_display=None
+    )
+
+    # Assert — the stale row is revoked, not reused; one live row remains.
+    assert is_ok(new) and new.value is not None
+    assert new.value.short_code != old.value.short_code
+    async with sessions() as session:
+        live = (
+            await session.scalars(sa.select(ShareLinkRow).where(ShareLinkRow.revoked_at.is_(None)))
+        ).all()
+    assert [row.short_code for row in live] == [new.value.short_code]
+
+
+async def test_ensure_retries_once_when_it_loses_the_insert_race(
+    repository: SqlKitRepository,
+    sessions: async_sessionmaker[AsyncSession],
+    clock: MovableClock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange — the first insert is refused by the live-link index, as a concurrent press's is.
+    order_id = await _order_with_song(repository, sessions, clock)
+    store = SqlShareLinks(sessions, clock=clock)
+    real = share_links_module.create_link
+    calls: list[int] = []
+
+    async def racing(*args: object, **kwargs: object) -> object:
+        calls.append(1)
+        if len(calls) == 1:
+            raise IntegrityError("INSERT INTO share_links", None, Exception("unique"))
+        return await real(*args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(share_links_module, "create_link", racing)
+
+    # Act
+    answer = await store.ensure(
+        order_id=order_id, telegram_user_id=_USER, show_lyrics=False, sender_display=None
+    )
+
+    # Assert
+    assert is_ok(answer) and answer.value is not None
+    assert len(calls) == 2
+
+
+async def test_ensure_refuses_an_order_without_a_song(
+    repository: SqlKitRepository, sessions: async_sessionmaker[AsyncSession], clock: MovableClock
+) -> None:
+    order = new_order(state=OrderState.DELIVERED, telegram_user_id=_USER)
+    assert is_ok(await repository.create_order(order))
+    answer = await SqlShareLinks(sessions, clock=clock).ensure(
+        order_id=order.id, telegram_user_id=_USER, show_lyrics=False, sender_display=None
+    )
+    assert is_ok(answer) and answer.value is None
 
 
 async def test_a_refund_revokes_the_link_in_the_same_transaction(

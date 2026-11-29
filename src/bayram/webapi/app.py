@@ -9,6 +9,9 @@ WEB_AND_MINI_APP_BUILD_PLAN §2, §4.5, §4.6. ``uvicorn bayram.webapi.app:app``
 * M1: ``POST /api/checkout`` (Rahmat only), ``GET /api/payments/{ref}`` (the return page's
   poll), ``GET /api/orders[/{id}[/events]]`` (the library and its SSE progress) —
   :mod:`bayram.webapi.routers.checkout`, ``.payments`` and ``.orders``;
+* M1: ``/api/orders/{id}/share`` (the owner's switch) and the public ``/g/{code}`` page with
+  its ``/audio`` and ``/lyrics`` — :mod:`bayram.webapi.routers.share`, filling
+  ``static/share.html`` (or, outside production with no bundle, ``placeholder/share.html``);
 * ``/m/{exp}/{sig}/{key}`` — :mod:`bayram.webapi.routers.media`;
 * ``/assets/*`` and the shell everywhere else — the built SPA from ``static/`` (gitignored,
   built by the release), with the per-response style nonce. With no bundle built, a
@@ -70,6 +73,7 @@ from bayram.webapi.routers.lyrics import build_lyrics_router
 from bayram.webapi.routers.media import build_media_router
 from bayram.webapi.routers.orders import build_orders_router
 from bayram.webapi.routers.payments import build_payments_router
+from bayram.webapi.routers.share import build_share_router
 from bayram.webapi.settings import (
     DEFAULT_PUBLIC_ORIGIN,
     WebApiSettings,
@@ -81,6 +85,7 @@ __all__ = [
     "API_PREFIX",
     "NON_SPA_PREFIXES",
     "PLACEHOLDER_INDEX",
+    "PLACEHOLDER_SHARE",
     "SHARE_PATH_PREFIX",
     "STATIC_DIR",
     "app",
@@ -100,6 +105,8 @@ NON_SPA_PREFIXES: Final[tuple[str, ...]] = (MEDIA_PATH_PREFIX, SHARE_PATH_PREFIX
 STATIC_DIR: Final[Path] = Path(__file__).resolve().parent / "static"
 #: The development shell, served only outside production when no bundle is built.
 PLACEHOLDER_INDEX: Final[Path] = Path(__file__).resolve().parent / "placeholder" / "index.html"
+#: The development share page, on the same terms as :data:`PLACEHOLDER_INDEX`.
+PLACEHOLDER_SHARE: Final[Path] = Path(__file__).resolve().parent / "placeholder" / "share.html"
 
 _REQUEST_EVENT: Final[str] = "webapi.request"
 _MISSING_NONCE_EVENT: Final[str] = "webapi.shell.nonce_placeholder_missing"
@@ -154,6 +161,19 @@ def _index_for(application: FastAPI) -> Callable[[], Path]:
         return built
 
     return index
+
+
+def _share_template(settings: WebApiSettings) -> Path | None:
+    """``share.html`` to fill: the built bundle's, else the placeholder outside production.
+
+    Reads :data:`STATIC_DIR` at call time, so a test that points it elsewhere is honoured.
+    """
+    built = STATIC_DIR / "share.html"
+    if built.is_file():
+        return built
+    if not settings.is_production:
+        return PLACEHOLDER_SHARE
+    return None
 
 
 def _spa_endpoint(application: FastAPI) -> Callable[[Request], Awaitable[Response]]:
@@ -279,6 +299,7 @@ def create_app(
     application.include_router(build_checkout_router())
     application.include_router(build_payments_router())
     application.include_router(build_orders_router())
+    application.include_router(build_share_router(template=_share_template))
     return application
 
 

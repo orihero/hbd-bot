@@ -41,5 +41,13 @@
   "web.landing.cta": "Qoʻshiq yaratish",
   "web.landing.price_from": "{price} soʻmdan",
   "web.landing.subtitle": "Kim uchun va qanday munosabat bilan ekanini ayting — bir necha daqiqada yozib, kuylab beramiz.",
-  "web.landing.title": "Yaqinlaringiz uchun shaxsiy qoʻshiq"
+  "web.landing.title": "Yaqinlaringiz uchun shaxsiy qoʻshiq",
+  "web.share.about": "Bayram haqida",
+  "web.share.cta": "🎂 Siz ham kimgadir yarating",
+  "web.share.eyebrow": "Siz uchun maxsus qoʻshiq",
+  "web.share.footer": "Bu sahifani faqat havola egalari koʻradi.",
+  "web.share.from": "Kimdan: {name}",
+  "web.share.lyrics_alt": "Qoʻshiq soʻzlari",
+  "web.share.player_label": "Qoʻshiqni tinglash",
+  "web.share.show_lyrics": "Soʻzlarni koʻrish"
 }

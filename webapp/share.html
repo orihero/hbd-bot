@@ -1,24 +1,33 @@
 <!doctype html>
 <!--
-  The /g/<code> share page (WEB_AND_MINI_APP_BUILD_PLAN §4.7). The web API fills the
-  __BAYRAM_*__ placeholders with ESCAPED values and the nonce before serving; it never carries
-  the recipient's name. Until the M1 share route exists, nothing serves this file.
+  The /g/<code> share page (WEB_AND_MINI_APP_BUILD_PLAN §4.7, MOCKUP_SPEC W-3). The web API
+  (bayram.webapi.share_page) fills the __BAYRAM_*__ tokens with ESCAPED values and the CSP nonce
+  before serving. The OG tags are constants and og:image is one generic card: nothing here ever
+  carries the recipient's name. The page's data is the JSON island below — data, not code, so
+  script-src stays 'self'.
 -->
 <html lang="uz">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="referrer" content="no-referrer" />
+    <meta name="robots" content="noindex, nofollow" />
     <meta name="theme-color" content="#00163A" />
     <meta name="csp-nonce" content="__BAYRAM_CSP_NONCE__" />
     <meta property="og:type" content="music.song" />
+    <meta property="og:site_name" content="Bayram" />
     <meta property="og:title" content="__BAYRAM_OG_TITLE__" />
     <meta property="og:description" content="__BAYRAM_OG_DESCRIPTION__" />
     <meta property="og:url" content="__BAYRAM_OG_URL__" />
+    <meta property="og:image" content="__BAYRAM_OG_IMAGE__" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
     <title>__BAYRAM_OG_TITLE__</title>
   </head>
   <body>
     <div id="root"></div>
+    <script id="bayram-share" type="application/json">__BAYRAM_SHARE_DATA__</script>
     <script type="module" src="/src/share.tsx"></script>
   </body>
 </html>

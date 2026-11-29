@@ -458,8 +458,45 @@ import `bayram.app`), over the account-scoped `get_for_account` / `save_for_acco
   the leaf `bayram/progress_stream.py` (re-exported by `progress_bus`) so the web API can read it.
 - Still open: a buyer who edits the draft after paying gets `draft_moved` and a credit on the
   balance, which the web cannot spend yet (no "credits ≥ 1 → order" path); a checkout limiter;
-  the Mini App channel (initData, M2); the share page; refund-revokes-link (FR-104) on a
-  delivered-order refund path.
+  the Mini App channel (initData, M2); ~~the share page~~ (M1 part 3, below); refund-revokes-link
+  (FR-104) on a delivered-order refund path.
+
+**M1 backend part 3 status (2026-11-29, `feat/web-app`): share links.**
+`src/bayram/webapi/routers/share.py` and `share_page.py`:
+- **Owner side** (signed in, `guard_write` on writes; another account's order is the 404):
+  `GET /api/orders/{id}/share` → `{link: null | {code, url, showLyrics, senderDisplay, expiresAt,
+  createdAt, views, plays}}`; `POST` `{showLyrics, senderDisplay}` turns sharing on — the live
+  link is answered with its options updated **in place** (the code already sent keeps working),
+  otherwise one is minted (`db/share_links.ensure_link`; a lost insert race against the live-link
+  index is retried once in a fresh transaction and answers the winner's link). Only a DELIVERED
+  order with an archived song (409 `share_unavailable`). The sender line is NFC, whitespace
+  collapsed, ≤ 64 characters, no control/format/private-use characters (422); markup characters
+  are allowed because every value is escaped where printed. `DELETE` revokes (204, idempotent).
+- **Public side**: `GET /g/{code}` fills `share.html` (the built `webapp/share.html`, or
+  `placeholder/share.html` outside production with no bundle; production without one is 404) from
+  `public_share` — the narrow recipient-free DTO — only: constant `og:title`/`og:description`,
+  `og:image` = the one generic card `/assets/og/share-card-v1.png`, escaped `og:url`, the page
+  data as a `<script type="application/json">` island with `<`, `>`, `&`, U+2028/9 escaped, and
+  the CSP nonce through `render_shell`. One view counted. `GET|HEAD /g/{code}/audio` and
+  `GET /g/{code}/lyrics` (only when the sender showed the lyric) serve the archived bytes through
+  the `/m/` route's own code path (`media.serve_archived_media`: ETag/304, Range/206) with the
+  live link as the authorisation; a first-byte GET counts one play. A malformed code is a JSON 404
+  with no database read; any well-formed code without a live link (revoked, expired, refunded,
+  purged, never minted) is one generic **410** page. Every `/g/` response is
+  `X-Robots-Tag: noindex, nofollow`.
+- **Rate limit**: per IP, 60/min and 600/h on the page, 300/min on its media, charged before the
+  lookup; 429 with `Retry-After`. It **fails open** (logged `webapi.share.limiter_unavailable`):
+  a lookup spends nothing and a Redis outage must not take every shared song offline.
+- **Privacy test**: `tests/test_webapi/test_share.py` seeds a recipient with a name found in no
+  other fixture and asserts it appears in no body or header of the page, audio, lyric card or
+  the 410 page.
+- **Apex**: `deploy/caddy/bayrambot.uz.caddy` now also proxies `/assets/*` (the hashed bundle the
+  share page loads, and the OG card) — not yet applied on the host.
+- **Still open**: FR-104 on a delivered-order refund path (above); the `?ref=<code>` attribution
+  (`channel_attributions.share_link_id`, FR-60) — the CTA carries the code but nothing records it
+  yet; a designed OG card (the committed one is a text-free placeholder in the brand colours); the
+  Mini App `startapp=ref_<code>` CTA variant (M2); the share sheet in the SPA (MA-7) — the page
+  (W-3) is built, the owner's UI is not.
 
 **SHOULD**
 - `web_drafts` in Postgres, not Redis, so the draft can be claimed atomically at sign-in:
@@ -544,8 +581,9 @@ admin keeps its own copy for now). `webapp/` is a Vite + React + TS skeleton wit
 `share.html` entries, `outDir ../src/bayram/webapi/static`, dev server `:5175` proxying `/api`, `/g`,
 `/m` and the probes to `:8092`, the `src/platform/{telegram,web}.ts` adapters, the robot-brand tokens
 (Nunito) and a landing placeholder. `python -m bayram.i18n.export` exports `web.`, `common.`,
-`language.`, `occasion.`, `genre.` and `voice.` keys. **Not yet:** the share page's server-side fill
-(M1), moving admin onto the shared packages, the Telegram SDK script (M2).
+`language.`, `occasion.`, `genre.` and `voice.` keys. **Not yet:** ~~the share page's server-side
+fill (M1)~~ (done, §4.4 "M1 backend part 3"), moving admin onto the shared packages, the Telegram SDK
+script (M2).
 
 ### 4.8 Deploy and CI wiring (M)
 

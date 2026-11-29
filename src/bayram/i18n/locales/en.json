@@ -117,5 +117,14 @@
   "web.landing.title": "A personal song for the people you love",
   "web.landing.subtitle": "Tell us who it is for and what you are celebrating — we write and sing it in a few minutes.",
   "web.landing.cta": "Make a song",
-  "web.landing.price_from": "From {price} soʻm"
+  "web.landing.price_from": "From {price} soʻm",
+
+  "web.share.eyebrow": "A song made just for you",
+  "web.share.from": "From: {name}",
+  "web.share.player_label": "Play the song",
+  "web.share.show_lyrics": "See the lyrics",
+  "web.share.lyrics_alt": "The song's lyrics",
+  "web.share.cta": "🎂 Make one for someone too",
+  "web.share.about": "About Bayram",
+  "web.share.footer": "Only people with the link can see this page."
 }

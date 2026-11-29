@@ -4,7 +4,7 @@
 shape; the CODES are this process's own (each process keeps its own taxonomy, §4.6), and the
 SPA branches on ``code``, never on ``message``.
 
-M0's codes plus M1's routes (auth, catalog, drafts, lyrics, checkout, payments, orders —
+M0's codes plus M1's routes (auth, catalog, drafts, lyrics, checkout, payments, orders, share —
 WEB_AND_MINI_APP_BUILD_PLAN §2).
 """
 
@@ -73,6 +73,10 @@ class WebApiErrorCode(StrEnum):
     CHECKOUT_PAUSED = "checkout_paused"
     #: Rahmat refused or could not be reached; nothing was charged.
     CHECKOUT_FAILED = "checkout_failed"
+    #: The order cannot be shared: it is not delivered, or its song is no longer archived.
+    SHARE_UNAVAILABLE = "share_unavailable"
+    #: A public share link that is revoked, expired, refunded or unknown — one answer for all.
+    SHARE_GONE = "share_gone"
     RANGE_NOT_SATISFIABLE = "range_not_satisfiable"
     METHOD_NOT_ALLOWED = "method_not_allowed"
     VALIDATION_FAILED = "validation_failed"
@@ -100,6 +104,8 @@ STATUS_BY_CODE: Final[dict[WebApiErrorCode, int]] = {
     WebApiErrorCode.CHECKOUT_UNAVAILABLE: 503,
     WebApiErrorCode.CHECKOUT_PAUSED: 503,
     WebApiErrorCode.CHECKOUT_FAILED: 502,
+    WebApiErrorCode.SHARE_UNAVAILABLE: 409,
+    WebApiErrorCode.SHARE_GONE: 410,
     WebApiErrorCode.RANGE_NOT_SATISFIABLE: 416,
     WebApiErrorCode.METHOD_NOT_ALLOWED: 405,
     WebApiErrorCode.VALIDATION_FAILED: 422,

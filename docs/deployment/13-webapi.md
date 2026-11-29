@@ -14,8 +14,9 @@ Mini App identity = initData) and `DECISIONS.md D30`.
 > only once somebody has checked them on `aizu`.
 
 > **M0 shipped probes and media; M1 adds the API** — auth, catalog, drafts and lyrics (§7.1),
-> checkout, payments and the library with SSE progress (§7.2). There are no `/g/` share pages yet
-> and no built SPA — in production the shell answers 404 until a release ships one.
+> checkout, payments and the library with SSE progress (§7.2), and the `/g/` share pages with the
+> owner's `/api/orders/{id}/share` switch (§7.3). With no built SPA, production answers the shell
+> and `/g/<code>` with 404 until a release ships one.
 
 ---
 
@@ -24,7 +25,7 @@ Mini App identity = initData) and `DECISIONS.md D30`.
 ```
 Cloudflare Tunnel (aizu-vds)  ─►  Caddy http://127.0.0.1:80  (Host split)
     app.bayrambot.uz   ──►  everything except /healthz /readyz /g/*  ─┐
-    bayrambot.uz       ──►  /g/* only (+ robots.txt from Caddy)      ─┤
+    bayrambot.uz       ──►  /g/* and /assets/* only (+ robots.txt)   ─┤
                                                                       ▼
                                           bayram-webapi  127.0.0.1:8092
                                             │  Postgres (app role, pool 3+2)
@@ -158,8 +159,10 @@ production host — the same precedence the bot uses. `[UNPROVEN]` which of the 
 `pay.bayrambot.uz.caddy`'s last comment — then `sudo systemctl reload caddy`. Both sites are
 `http://` on purpose (the tunnel speaks plain HTTP; a bare hostname answers 308 to itself, §4.3 of
 08-payme). `app.` proxies everything except `/healthz`, `/readyz` and `/g/*` (404), with
-`flush_interval -1` for SSE. The apex proxies `/g/*`, answers `robots.txt` (`Disallow: /`) itself,
-and 404s everything else.
+`flush_interval -1` for SSE. The apex proxies `/g/*` and `/assets/*` (the hashed bundle the share
+page loads, and the generic OG card — no data), answers `robots.txt` (`Disallow: /`) itself, and
+404s everything else. **A host whose apex block predates M1 part 3 proxies `/g/*` only: re-append
+the file, or every share page loads without its script and styles and previews show no image.**
 
 **Cloudflare Tunnel — dashboard only, nothing in this repository changes it.** In Zero Trust →
 Networks → Tunnels → `aizu-vds` → Public hostnames, add two routes, each to `http://127.0.0.1:80`
@@ -298,6 +301,26 @@ They are separate keys so that each is a separate decision.
   `event: progress` / `event: end`, a `: ping` every 15 s of silence, at most ten minutes per
   response; an order that is already over with nothing left on its stream gets one `end`
   (`source: "order"`) and the response closes.
+
+## 7.3 Share links and the public `/g/` page (M1)
+
+`[TREE 2026-11-29]` `bayram.webapi.routers.share`, `bayram.webapi.share_page`,
+`bayram.db.share_links`:
+
+- **`GET|POST|DELETE /api/orders/{id}/share`** — signed in; writes need the `Origin` and CSRF
+  token. `POST {showLyrics, senderDisplay}` answers the live link (options updated in place, same
+  code) or mints one; only a delivered order with an archived song (**409**
+  `share_unavailable`). `DELETE` revokes at once (**204**).
+- **`GET /g/<code>`** — the built `share.html`, filled server-side: constant OG tags, the generic
+  card `/assets/og/share-card-v1.png`, the CSP nonce, and the page data from the recipient-free
+  query only. **`GET|HEAD /g/<code>/audio`**, **`GET /g/<code>/lyrics`** — the archived bytes
+  (Range/206, ETag/304). A malformed code is a JSON **404**; any code without a live link —
+  revoked, expired, refunded, purged or unknown — is the same HTML **410** page.
+- **Limits** — per client IP (so `BAYRAM_WEBAPI_TRUSTED_PROXY_HOPS` matters here too): 60/min and
+  600/h on pages, 300/min on their media; **429** with `Retry-After`. Redis down **fails open**
+  (`webapi.share.limiter_unavailable` at WARNING): the songs stay reachable.
+- Views and plays are counted in `share_link_stats` (a play is a first-byte audio GET). Neither
+  the stats nor any log line carries a person.
 
 ## 8. Troubleshooting
 

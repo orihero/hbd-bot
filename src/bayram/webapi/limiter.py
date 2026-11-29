@@ -42,6 +42,8 @@ from bayram.lyric_budget import LyricBudgetStore, LyricBudgetVerdict
 __all__ = [
     "LYRIC_RULES_BY_CALLER",
     "LYRIC_RULES_BY_IP",
+    "SHARE_MEDIA_RULES_BY_IP",
+    "SHARE_PAGE_RULES_BY_IP",
     "CounterStore",
     "LimitRule",
     "LimitVerdict",
@@ -49,6 +51,7 @@ __all__ = [
     "WebLimiter",
     "WebLyricBudget",
     "lyric_subjects",
+    "share_subjects",
 ]
 
 _KEY_PREFIX: Final[str] = "bayram:webapi:limit"
@@ -193,6 +196,27 @@ def lyric_subjects(
     # No address at all is one shared bucket, which is the safe direction.
     pairs.extend((f"ip:{ip or 'unknown'}", rule) for rule in LYRIC_RULES_BY_IP)
     return tuple(pairs)
+
+
+#: The public share page's lookups, per IP address (``GET /g/{code}``). A code is ≥ 59 bits,
+#: so this is not what makes codes unguessable — it is the brake on one machine walking them
+#: or hammering the database, generous enough for a family chat behind one CGNAT address.
+SHARE_PAGE_RULES_BY_IP: Final[tuple[LimitRule, ...]] = (
+    LimitRule(name="share-ip-min", limit=60, window=timedelta(minutes=1)),
+    LimitRule(name="share-ip-hour", limit=600, window=timedelta(hours=1)),
+)
+#: The share page's audio and lyric card (``/g/{code}/audio``, ``/g/{code}/lyrics``). An
+#: ``<audio>`` element makes several range requests per play, so the ceiling is higher.
+SHARE_MEDIA_RULES_BY_IP: Final[tuple[LimitRule, ...]] = (
+    LimitRule(name="share-media-ip-min", limit=300, window=timedelta(minutes=1)),
+)
+
+
+def share_subjects(
+    rules: Sequence[LimitRule], *, ip: str | None
+) -> tuple[tuple[str, LimitRule], ...]:
+    """The pairs one share lookup is charged against: the address only (nobody is signed in)."""
+    return tuple((f"ip:{ip or 'unknown'}", rule) for rule in rules)
 
 
 class WebLyricBudget:

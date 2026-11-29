@@ -117,5 +117,14 @@
   "web.landing.title": "Яқинларингиз учун шахсий қўшиқ",
   "web.landing.subtitle": "Ким учун ва қандай муносабат билан эканини айтинг — бир неча дақиқада ёзиб, куйлаб берамиз.",
   "web.landing.cta": "Қўшиқ яратиш",
-  "web.landing.price_from": "{price} сўмдан"
+  "web.landing.price_from": "{price} сўмдан",
+
+  "web.share.eyebrow": "Сиз учун махсус қўшиқ",
+  "web.share.from": "Кимдан: {name}",
+  "web.share.player_label": "Қўшиқни тинглаш",
+  "web.share.show_lyrics": "Сўзларни кўриш",
+  "web.share.lyrics_alt": "Қўшиқ сўзлари",
+  "web.share.cta": "🎂 Сиз ҳам кимгадир яратинг",
+  "web.share.about": "Байрам ҳақида",
+  "web.share.footer": "Бу саҳифани фақат ҳавола эгалари кўради."
 }
