@@ -1,0 +1,27 @@
+<!doctype html>
+<!--
+  The web API's DEVELOPMENT shell, served only when src/bayram/webapi/static/ holds no built
+  SPA and BAYRAM_ENVIRONMENT is not prod (bayram.webapi.app). Production serves the built
+  bundle or a 404, never this file. It carries the CSP nonce placeholder so the shell path is
+  exercised exactly as the real bundle's is.
+-->
+<html lang="uz">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="csp-nonce" content="__BAYRAM_CSP_NONCE__" />
+    <title>Bayram</title>
+    <style nonce="__BAYRAM_CSP_NONCE__">
+      body { margin: 0; font-family: system-ui, sans-serif; background: #0f1b33; color: #f4f1e8; }
+      main { max-width: 32rem; margin: 20vh auto; padding: 0 16px; }
+      code { color: #f2c14e; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Bayram web API</h1>
+      <p>No SPA bundle is built yet. Build <code>webapp/</code> into
+        <code>src/bayram/webapi/static/</code>, or call <code>/healthz</code>.</p>
+    </main>
+  </body>
+</html>

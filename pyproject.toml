@@ -33,16 +33,18 @@ dependencies = [
     # security check must not rest on another package's transitive graph.
     "python-dotenv>=1.0,<2",
     "httpx>=0.27,<0.29",
-    # The TWO ASGI applications: the admin panel (src/bayram/admin) and the Payme Merchant API
-    # gateway (src/bayram/payme). They are separate processes with separate unit files and
-    # separate dotenvs — one holds operator sessions and an audit HMAC key, the other holds
-    # the inbound cashbox key and nothing else — but they share one FastAPI and one uvicorn
-    # pin, because a second web framework in the tree would be two sets of middleware
-    # semantics to reason about for no benefit. FastAPI reuses the pins above.
+    # The THREE ASGI applications: the admin panel (src/bayram/admin), the Payme Merchant API
+    # gateway (src/bayram/payme) and the web + Mini App API (src/bayram/webapi). They are
+    # separate processes with separate unit files and separate dotenvs — the panel holds
+    # operator sessions and an audit HMAC key, the gateway the inbound cashbox key, the web API
+    # its session/media keys and Telegram verification keys — but they share one FastAPI and
+    # one uvicorn pin, because a second web framework in the tree would be two sets of
+    # middleware semantics to reason about for no benefit. FastAPI reuses the pins above.
     #
-    # Neither speaks anything but JSON: the panel's login form posts JSON and the gateway
-    # parses the raw body itself (Payme's documented Content-Type is `text/json`, which no
-    # framework parser recognises), so python-multipart is deliberately absent from both.
+    # None speaks anything but JSON: the panel's login form posts JSON, the gateway parses
+    # the raw body itself (Payme's documented Content-Type is `text/json`, which no framework
+    # parser recognises) and the web API takes JSON bodies only, so python-multipart is
+    # deliberately absent from all three.
     # argon2-cffi is the panel's alone and is the only C extension in the tree.
     "fastapi>=0.115,<1",
     "uvicorn[standard]>=0.32,<1",
@@ -106,7 +108,12 @@ packages = ["src/bayram"]
 # break mypy's `files = ["src","tests"]` walk and ruff's `src` setting, which is why Node lives
 # outside `src/` in the first place (plan §11.1). Written to by
 # `admin-dashboard/vite.config.ts`'s `build.outDir`; changing one means changing both.
-artifacts = ["src/bayram/admin/static/**"]
+#
+# The web + Mini App SPA's bundle (`webapp/` -> `src/bayram/webapi/static/`, gitignored, written
+# by `webapp/vite.config.ts`'s `build.outDir`) ships the same way, for the same reason: one
+# wheel, one version, one rollback (WEB_AND_MINI_APP_BUILD_PLAN §4.7). Without the second line
+# the web API boots with no shell and production answers 404 on every page.
+artifacts = ["src/bayram/admin/static/**", "src/bayram/webapi/static/**"]
 
 # ---------------------------------------------------------------------------
 # ruff

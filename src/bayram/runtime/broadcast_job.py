@@ -332,7 +332,7 @@ async def _enqueue(
     Every enqueue in this module is an OPTIMISATION on latency and never the only path: the
     campaign's state is in Postgres, and the five-minutely sweep re-enqueues anything that
     stopped moving. So an unreachable Redis is logged and counted, exactly as
-    :func:`bayram.runtime.payme_jobs.run_payme_sweep`'s delivery arm treats it, rather than
+    :func:`bayram.runtime.payme_jobs.run_payment_sweep`'s delivery arm treats it, rather than
     taking down the job that has just done real work.
     """
     redis = ctx.get(REDIS_CTX_KEY)

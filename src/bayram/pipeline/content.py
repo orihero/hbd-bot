@@ -46,6 +46,7 @@ from bayram.pipeline.lyric_shape import (
     build_lyric_draft,
     clean_label,
     clean_lines,
+    in_uzbek_cyrillic,
 )
 from bayram.pipeline.prompts import (
     lyrics_system_prompt,
@@ -177,9 +178,17 @@ class LlmContentWriter:
         )
 
     async def write_lyrics(self, brief: Brief) -> Result[LyricDraft]:
-        request = self._request(
-            lyrics_system_prompt(brief.output_language), lyrics_user_prompt(brief)
-        )
+        """Write the lyric. An Uzbek Cyrillic lyric is WRITTEN in Latin and transliterated.
+
+        The writer model was told to write Cyrillic and answered in Latin often enough to
+        reach customers, and its Latin is where the orthography rules are tuned. So it is
+        asked for Uzbek Latin — ``vendor_language`` — and the customer is shown the
+        deterministic Cyrillic of it. The music vendor is sent Latin again by
+        ``plan_builder.vendor_text``, so the song is never re-written for the composer.
+        """
+        writing = brief.output_language.vendor_language
+        prompt_brief = brief.model_copy(update={"output_language": writing})
+        request = self._request(lyrics_system_prompt(writing), lyrics_user_prompt(prompt_brief))
         result = await self._llm.generate_json(
             request, LyricsPayload, timeout_s=self._settings.llm_timeout_s
         )
@@ -202,16 +211,23 @@ class LlmContentWriter:
         # ``orchestrator._lyrics_for``. ``None`` here would build a hookless draft and the
         # next line, which requires a hook, would raise.
         recipient = brief.recipient
-        assert recipient is not None
+        name_display = recipient.display if recipient is not None else None
+        title = payload.title
+        if writing is not brief.output_language:
+            sections = tuple(
+                (label, tuple(in_uzbek_cyrillic(line, keep=name_display) for line in lines), hook)
+                for label, lines, hook in sections
+            )
+            title = in_uzbek_cyrillic(title, keep=name_display)
         draft = build_lyric_draft(
             sections,
-            title=payload.title,
+            title=title,
             language=brief.output_language,
-            name_display=recipient.display,
+            name_display=name_display,
         )
-        # ``build_sections`` flags exactly one hook, so this never comes up empty.
         hook_index = next(
-            index for index, section in enumerate(draft.sections) if section.is_name_hook
+            (index for index, section in enumerate(draft.sections) if section.is_name_hook),
+            None,
         )
         _LOGGER.info(
             "lyrics written",

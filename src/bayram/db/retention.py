@@ -51,6 +51,18 @@ class RetentionClass(StrEnum):
 
     The class is decided when the asset is written, because only the writer knows whether
     the order was paid; the purge job must not have to re-derive it.
+
+    **``EPHEMERAL`` is never stamped on an ``assets`` row, and that is not an oversight.** The
+    data it names — voice input and intermediate renders — is not a row at all: it is the
+    order's working directory, ``var/workspace/{order_id}``, which holds the raw vendor
+    download, the normalised and branded intermediates and a working copy of every delivered
+    file. Its clock is kept by :mod:`bayram.runtime.workspace_sweep`, which deletes that
+    directory once the order has been terminal for :meth:`RetentionPolicy.days_for`
+    ``(EPHEMERAL)`` days and every delivered file in it is in the archive
+    (``WEB_AND_MINI_APP_BUILD_PLAN §4.0 F7``). Before that sweep existed this member was the
+    one promise in the table that nothing kept. The member stays in the enum because it is
+    a value the ``assets.retention_class`` column has always admitted; removing it would be a
+    schema change bought for nothing.
     """
 
     PAID_AUDIO = "paid_audio"
@@ -66,7 +78,8 @@ class RetentionPolicy:
     paid_audio_days: int = _DAYS_PER_YEAR
     #: Free-tier and sample-adjacent output.
     free_output_days: int = 30
-    #: User voice input and intermediate renders.
+    #: User voice input and intermediate renders — the per-order workspace directory, swept
+    #: this long after the order last changed state (:mod:`bayram.runtime.workspace_sweep`).
     ephemeral_days: int = 7
     #: Draft orders the user never completed.
     abandoned_draft_days: int = 14

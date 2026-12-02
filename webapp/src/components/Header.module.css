@@ -1,0 +1,113 @@
+.skip:focus {
+  position: fixed !important;
+  top: var(--space-2);
+  left: var(--space-2);
+  width: auto;
+  height: auto;
+  clip: auto;
+  z-index: 10;
+  padding: var(--space-2) var(--space-3);
+  background: var(--color-surface);
+  color: var(--color-text);
+  border-radius: var(--radius-field);
+}
+
+.banner {
+  margin: 0;
+  padding: var(--space-2) var(--gutter);
+  background: var(--color-mark-bg);
+  color: var(--color-mark-text);
+  font-size: 0.8125rem;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.header {
+  background: var(--band-bg);
+  color: var(--band-text);
+  border-bottom: 1px solid var(--band-line);
+  backdrop-filter: saturate(1.4) blur(8px);
+}
+
+.inner {
+  max-width: var(--page-max);
+  margin: 0 auto;
+  padding: var(--space-3) var(--gutter);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: center;
+  justify-content: space-between;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: inherit;
+  text-decoration: none;
+  min-height: 44px;
+}
+
+.logo {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 2px solid var(--band-glow);
+}
+
+.wordmark {
+  font-size: 1.25rem;
+  font-weight: 900;
+  letter-spacing: -0.3px;
+}
+
+.wordmarkGold {
+  color: var(--band-accent);
+}
+
+.nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  font-size: 0.9375rem;
+  font-weight: 700;
+}
+
+.switcher {
+  display: flex;
+  gap: 2px;
+}
+
+.lang {
+  min-width: 40px;
+  min-height: 40px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--band-text-faint);
+  font-weight: 800;
+}
+
+.lang[aria-pressed="true"] {
+  color: var(--band-text);
+  background: var(--band-bg-raised);
+}
+
+.navLink {
+  color: var(--band-text);
+  text-decoration: none;
+  min-height: 40px;
+  display: inline-flex;
+  align-items: center;
+}
+
+.navLink:hover {
+  text-decoration: underline;
+}
+
+.trailing {
+  color: var(--band-text-muted);
+}

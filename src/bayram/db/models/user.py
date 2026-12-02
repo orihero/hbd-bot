@@ -107,3 +107,16 @@ class UserRow(TimestampMixin, Base):
     #: clause would clear a customer's block on their next inbound message, which is the
     #: identical defect ``touch``'s own docstring records for ``is_blocked``.
     blocked_bot_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True, index=True)
+    #: When this account first had a REAL chat with the bot (revision 0041,
+    #: WEB_AND_MINI_APP_BUILD_PLAN §4.4). A broadcast can only reach someone who has pressed
+    #: Start, and a web-only account — signed in with Telegram on the website, never opened
+    #: the bot — has not. ``NULL`` is that account and nothing else.
+    #:
+    #: **Fails closed: no default.** A writer that does not say otherwise creates an account
+    #: with NO bot chat, which keeps it out of broadcasts — the safe mistake. The writers that
+    #: really are a bot conversation stamp it explicitly: ``credits.touch`` (every inbound bot
+    #: update, which also fills a ``NULL`` in on an account's first message to the bot) and
+    #: ``users_sql.ensure_user(is_bot_chat=True)``. Existing rows were backfilled from
+    #: ``created_at`` by revision 0041. Not personal data: one instant, kept through ``/forget``
+    #: like ``last_seen_at``.
+    bot_chat_started_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)

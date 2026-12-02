@@ -23,19 +23,26 @@ from bayram.runtime.container import build_container
 from bayram.runtime.jobs import (
     ACTIVITY_SNAPSHOT_JOB_NAME,
     BOT_CTX_KEY,
+    CHAT_COPY_JOB_NAME,
+    CHECKOUTUZ_POLL_JOB_NAME,
+    CHECKOUTUZ_RECONCILE_JOB_NAME,
     CONTAINER_CTX_KEY,
     DUE_JOB_NAME,
     EXPAND_JOB_NAME,
     KIT_JOB_NAME,
+    LIBRARY_JOB_NAME,
     PAYME_NOTIFY_JOB_NAME,
     PAYME_SWEEP_JOB_NAME,
+    PREPARE_SHARE_JOB_NAME,
     RETENTION_JOB_NAME,
+    RHMT_POLL_JOB_NAME,
     SEND_JOB_NAME,
     SUPPORT_CARD_JOB_NAME,
     SUPPORT_RELAY_JOB_NAME,
     SUPPORT_VERIFY_JOB_NAME,
     TEST_SEND_JOB_NAME,
     VENDOR_BALANCE_JOB_NAME,
+    WEB_LYRICS_JOB_NAME,
     build_kit_worker_settings,
     generate_and_deliver,
 )
@@ -234,6 +241,24 @@ async def test_the_worker_registers_the_job_the_submitter_enqueues(settings: Set
         # bot was already sitting in; a rename that silently unregistered this job would leave
         # every such selection on "checking…" for ever.
         SUPPORT_VERIFY_JOB_NAME,
+        # checkout.uz (DECISIONS.md D28): the reconcile is enqueued by the payment GATEWAY,
+        # by string, from the unsigned webhook; the poll is the rail's source of truth.
+        CHECKOUTUZ_RECONCILE_JOB_NAME,
+        CHECKOUTUZ_POLL_JOB_NAME,
+        # The Rahmat reconcile poll (§4.0 F5): the backstop for a lost Rahmat callback,
+        # registered whether or not its cron is switched on.
+        RHMT_POLL_JOB_NAME,
+        # The library render (WEB_AND_MINI_APP_BUILD_PLAN §4.3 item 1): the web and Mini App
+        # twin of the kit job, enqueued by name under the same deterministic job id.
+        LIBRARY_JOB_NAME,
+        # The web lyric write (WEB_AND_MINI_APP_BUILD_PLAN §10, go-live item 1): the web API
+        # holds no LLM key and enqueues this by NAME from ``bayram.app.lyrics.queued``.
+        WEB_LYRICS_JOB_NAME,
+        # The Mini App (WEB_AND_MINI_APP_BUILD_PLAN §11): the chat copy of a delivered library
+        # order, queued by the library job; and ``savePreparedInlineMessage`` for
+        # ``shareMessage``, enqueued by NAME from ``bayram.app.sharing.prepared``.
+        CHAT_COPY_JOB_NAME,
+        PREPARE_SHARE_JOB_NAME,
     ]
     assert worker_settings.max_jobs == settings.worker_concurrency
     assert worker_settings.job_timeout == settings.queue_job_timeout_s

@@ -42,7 +42,7 @@ from bayram.db.credit_sql import upsert_statement
 from bayram.db.models.user import UserRow
 from bayram.errors import ValidationError
 
-__all__ = ["ensure_user", "DEFAULT_UI_LANGUAGE"]
+__all__ = ["ensure_user", "has_bot_chat", "DEFAULT_UI_LANGUAGE"]
 
 #: The language a ``users`` row is born with when the update that created it said nothing
 #: about a language. It MUST equal ``UserRow.ui_language``'s column default
@@ -64,6 +64,7 @@ async def ensure_user(
     ui_language: Language | None,
     now: datetime,
     is_language_authoritative: bool,
+    is_bot_chat: bool,
 ) -> UUID:
     """Find or create this account's ``users`` row, stamp its liveness, return its id.
 
@@ -107,6 +108,9 @@ async def ensure_user(
             context={"telegram_user_id": telegram_user_id},
         )
     set_: dict[str, Any] = {"last_seen_at": now, "updated_at": now}
+    if is_bot_chat:
+        # Fills the NULL of an account that was web-only until now; keeps the first instant.
+        set_["bot_chat_started_at"] = sa.func.coalesce(UserRow.bot_chat_started_at, now)
     if is_language_authoritative and ui_language is not None:
         set_["ui_language"] = ui_language
     await session.execute(
@@ -122,6 +126,9 @@ async def ensure_user(
                 "last_seen_at": now,
                 "created_at": now,
                 "updated_at": now,
+                # Required, not defaulted: an account the web creates must never be counted
+                # as reachable by a broadcast (WEB_AND_MINI_APP_BUILD_PLAN §4.4).
+                "bot_chat_started_at": now if is_bot_chat else None,
             },
             index_elements=["telegram_user_id"],
             set_=set_,
@@ -136,3 +143,23 @@ async def ensure_user(
             context={"telegram_user_id": telegram_user_id},
         )
     return user_id
+
+
+async def has_bot_chat(session: AsyncSession, *, telegram_user_id: int) -> bool:
+    """Whether the bot has really talked with this account, and they have not blocked it since.
+
+    ``users.bot_chat_started_at`` fails closed (revision 0041): NULL for an account only the
+    website or the Mini App has seen. ``blocked_bot_at`` is the customer's own block; a send to
+    them would only be refused. A missing row is ``False``. Read-only; never commits.
+    """
+    row = (
+        await session.execute(
+            sa.select(UserRow.bot_chat_started_at, UserRow.blocked_bot_at).where(
+                UserRow.telegram_user_id == telegram_user_id
+            )
+        )
+    ).one_or_none()
+    if row is None:
+        return False
+    started_at, blocked_at = row
+    return started_at is not None and blocked_at is None

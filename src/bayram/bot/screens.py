@@ -4,10 +4,11 @@ Rendering is kept apart from handling on purpose. A screen is a pure function of
 so Back is implemented once — "render the previous step" — instead of once per handler,
 and every screen is assertable in a test without a Bot, an Update or an event loop.
 
-``resolve_step`` is the safety net: a step the draft cannot render (a name confirmation
-with no name in it, or a lyric preview with no lyric in it, because storage was cleared
-under us) is downgraded to the nearest step that *can* be rendered, rather than producing a
-screen with a hole in it.
+``resolve_step`` is the safety net: a step the draft cannot render (a note asked about a
+person whose name is not in the draft, or a lyric preview with no lyric in it, because
+storage was cleared under us) is downgraded to the nearest step that *can* be rendered,
+rather than producing a screen with a hole in it. It is pure navigation, so it now lives in
+``bayram.app.drafts.flow`` (WEB_AND_MINI_APP_BUILD_PLAN §4.1) and is re-exported here.
 
 Two rules the screens themselves hold, both of them learnt the hard way:
 
@@ -32,11 +33,13 @@ back for fourteen days) and is explicit that neither of them is a customer being
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Final
 
 from aiogram.types import InlineKeyboardMarkup, ReplyKeyboardMarkup
 
+from bayram.app.drafts.flow import resolve_step
 from bayram.bot.callbacks import LanguageSlot, NavAction
 from bayram.bot.draft import MAX_NOTE_CHARS, WizardDraft
 from bayram.bot.i18n import (
@@ -56,7 +59,6 @@ from bayram.bot.keyboards import (
     language_keyboard,
     lyrics_keyboard,
     main_menu_keyboard,
-    name_confirm_keyboard,
     name_prompt_keyboard,
     note_keyboard,
     occasion_keyboard,
@@ -122,42 +124,6 @@ class Screen:
     is_text_expected: bool = False
 
 
-def resolve_step(step: WizardStep, draft: WizardDraft) -> WizardStep:
-    """Downgrade ``step`` to one this draft can actually render.
-
-    LYRICS is checked before CONFIRM because it is now the only route to it: a draft that
-    has every answer but no approved lyric belongs on the preview screen, not on a summary
-    of a song whose words have not been written yet.
-
-    A lyric-less LYRICS is downgraded ONLY on the writer's path. On the bring-your-own path
-    an empty lyric is not a hole in the draft, it is the question the screen is asking —
-    the step prompts for the customer's words — so downgrading it would bounce them back to
-    a step that comes AFTER it in that order, and the pair would loop.
-
-    Every downgrade below must land on a step that exists in this draft's order, or the FSM
-    is parked in a state whose screen the path never draws and whose buttons are filtered to
-    a different one. That is why the own-lyrics path resolves to LYRICS and never to NAME:
-    it has no NAME.
-    """
-    if draft.is_own_lyrics:
-        if step is WizardStep.CONFIRM and not draft.is_complete:
-            # LYRICS is second in this order, so it is the earliest thing that can be
-            # missing and the only one the customer can act on from a stale Confirm.
-            return WizardStep.LYRICS if draft.lyrics is None else WizardStep.OUTPUT_LANGUAGE
-        return step
-    if step is WizardStep.NAME_CONFIRM and draft.recipient is None:
-        return WizardStep.NAME
-    if step is WizardStep.LYRICS and draft.lyrics is None:
-        return WizardStep.OUTPUT_LANGUAGE
-    if step is WizardStep.CONFIRM and not draft.is_complete:
-        if draft.recipient is None:
-            return WizardStep.NAME
-        if draft.missing_answers:
-            return WizardStep.OUTPUT_LANGUAGE
-        return WizardStep.LYRICS
-    return step
-
-
 def menu_screen(language: Language, *, is_first_time: bool = False) -> Screen:
     """The home screen: one question and the persistent keyboard under it.
 
@@ -179,7 +145,14 @@ def menu_screen(language: Language, *, is_first_time: bool = False) -> Screen:
     return Screen(body, main_menu_keyboard(language))
 
 
-def checkout_link_screen(language: Language, *, url: str, amount_minor: int) -> Screen:
+def checkout_link_screen(
+    language: Language,
+    *,
+    url: str,
+    amount_minor: int,
+    provider: str | None = None,
+    pay_options: Sequence[tuple[str, str]] = (),
+) -> Screen:
     """A payment that has STARTED at a redirect rail. Not a receipt, and not a failure.
 
     Drawn by ``handlers.checkout._settle``'s pending branch, which is reached when the rail
@@ -217,15 +190,27 @@ def checkout_link_screen(language: Language, *, url: str, amount_minor: int) -> 
     ``present`` call in ``handlers.checkout._settle``'s pending branch and of
     ``common._edit_or_send`` declining to clone a message that already reads the way it was
     about to be drawn — see the comment on that branch for the shape of the bug it fixes.
+
+    **``provider`` picks the hint, and only the hint.** checkout.uz's payment page lives one
+    hour, not the twelve the other rails' intents do, so its link screen must not promise
+    twelve (``checkout.pending_hint_checkoutuz``, ``DECISIONS.md D28``). Every other value —
+    including ``None`` — keeps ``checkout.pending_hint``, byte-identical to before.
+
+    **``pay_options`` are the rail's per-method pages** (checkout.uz's ``_pay_via``), drawn by
+    :func:`checkout_link_keyboard` as one button each. Empty — every other rail — leaves the
+    keyboard exactly as it was.
     """
+    hint_key = (
+        "checkout.pending_hint_checkoutuz" if provider == "checkoutuz" else "checkout.pending_hint"
+    )
     return Screen(
         "\n\n".join(
             (
                 translate("checkout.pending", language, amount=format_amount(amount_minor)),
-                translate("checkout.pending_hint", language),
+                translate(hint_key, language),
             )
         ),
-        checkout_link_keyboard(language, url),
+        checkout_link_keyboard(language, url, options=pay_options),
     )
 
 
@@ -395,7 +380,12 @@ def render_step(
         case WizardStep.NAME:
             return _name_screen(draft)
         case WizardStep.NAME_CONFIRM:
-            return _name_confirm_screen(draft)
+            # ``resolve_step`` returns the bring-your-own draft unchanged, and that path never
+            # had this step; recursing on NAME_CONFIRM would never end.
+            forward = resolve_step(step, draft)
+            if forward is WizardStep.NAME_CONFIRM:
+                forward = WizardStep.OUTPUT_LANGUAGE
+            return render_step(forward, draft)
         case WizardStep.OUTPUT_LANGUAGE:
             return _output_language_screen(draft)
         case WizardStep.LYRICS:
@@ -430,10 +420,20 @@ def _note_screen(draft: WizardDraft) -> Screen:
     """
     language = draft.ui_language
     note = draft.note.strip()
-    parts = [translate("wizard.note.prompt", language, limit=MAX_NOTE_CHARS)]
+    recipient = draft.recipient
+    if recipient is not None:
+        # The name is asked first on the writer's path, so the note can be about somebody.
+        prompt = translate(
+            "wizard.note.prompt_named", language, limit=MAX_NOTE_CHARS, name=recipient.display
+        )
+    else:
+        prompt = translate("wizard.note.prompt", language, limit=MAX_NOTE_CHARS)
+    parts = [prompt]
     if note:
         parts.append(_quoted(note))
-    parts.append(translate("wizard.note.privacy_line", language))
+    privacy = translate("wizard.note.privacy_line", language).strip()
+    if privacy:
+        parts.append(privacy)
     return Screen(
         "\n\n".join(parts),
         note_keyboard(language, is_note_present=bool(note)),
@@ -444,10 +444,12 @@ def _note_screen(draft: WizardDraft) -> Screen:
 def _name_screen(draft: WizardDraft) -> Screen:
     """Ask for the name, echoing the one already resolved when there is one.
 
-    Only reachable with a name in hand via Back from the confirmation — Retype clears the
-    recipient before it sends the user here — and that is precisely the case worth fixing:
-    somebody who stepped back to check the spelling should be able to READ it rather than
-    reproduce it from memory, since the spelling is what decides the pronunciation.
+    Reachable with a name in hand via Back from the note, or from ✏️ Edit → Name on a
+    finished song, and that is precisely the case worth fixing: somebody who stepped back
+    to check the spelling should be able to READ it rather than reproduce it from memory,
+    since the spelling is what decides the pronunciation. There is no separate confirmation
+    screen any more, so this echo is the one place the resolved spelling is shown before
+    the lyric preview.
 
     The display form is the only spelling that ever reaches a screen; the vendor-facing
     candidates beside it in :class:`RecipientName` are never shown, here or anywhere.
@@ -477,21 +479,6 @@ def _output_language_screen(draft: WizardDraft) -> Screen:
     return Screen(
         text,
         language_keyboard(LanguageSlot.OUTPUT, language, is_back_enabled=True),
-    )
-
-
-def _name_confirm_screen(draft: WizardDraft) -> Screen:
-    """Echo the canonical DISPLAY spelling — the ``ʻ`` intact — for confirmation.
-
-    What goes to the vendor is a different string entirely and is never shown here.
-    """
-    language = draft.ui_language
-    recipient = draft.recipient
-    if recipient is None:
-        return render_step(WizardStep.NAME, draft)
-    return Screen(
-        translate("wizard.name.confirm", language, name=recipient.display),
-        name_confirm_keyboard(language),
     )
 
 
@@ -545,10 +532,8 @@ def _lyrics_screen(draft: WizardDraft) -> Screen:
 
     This is the screen that answers the objection the rest of the flow cannot: the customer
     is not buying a promise, they are reading the exact words and nothing has been recorded
-    yet. The template puts the lyric in a ``<blockquote expandable>`` and says so in the
-    line underneath — the quote makes the words visibly theirs and keeps the bot's voice
-    outside them, and expandable is what lets a long lyric be read in place rather than
-    pushing the three answers off the screen.
+    yet. The template puts the lyric in bold ordinary text and says so in the
+    line underneath — keeping the words clear and readable outside quote styling.
 
     On the bring-your-own path it wears two other faces. With no lyric yet it is the prompt
     that asks for one; with the customer's own words in it, it says they are the customer's
@@ -643,6 +628,11 @@ def _paywall_screen(language: Language, offer: CheckoutOffer) -> Screen:
         text = translate("checkout.paywall_topup", language, single_amount=pricing.single_amount)
     else:
         text = translate("checkout.paywall_single", language, single_amount=pricing.single_amount)
+    if not offer.rails:
+        # Every rail is switched off by the owner (``DECISIONS.md D28``): the price stays on
+        # screen — it is still the price — but there is no button to pay it with, and the
+        # customer is told so rather than left looking for one. Back still leads to the lyric.
+        text = f"{text}\n\n{translate('checkout.unavailable', language)}"
     return Screen(text, checkout_keyboard(language, offer))
 
 

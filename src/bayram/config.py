@@ -23,6 +23,12 @@ declares them optional and :class:`_VendorBoundSettings` — the class
 ``load_settings`` calls — re-declares them as required. Nothing about the bot's or the
 worker's boot changes.
 
+**The channel-neutral half is its own class.** :class:`DomainSettings` holds pricing,
+currency, the credit policy, the lyric budget and the rail switches, and :class:`Settings`
+extends it (WEB_AND_MINI_APP_BUILD_PLAN §4.5). It declares no credential, so a selling
+process that is neither the bot nor the worker can load it — :func:`build_domain_settings` —
+without being handed an ElevenLabs key it has no use for.
+
 **Two tuples, because there are two different claims.** ``VENDOR_SECRET_FIELDS`` is every
 credential the admin host must never hold — the admin lifespan derives its refusal list
 from it — while ``REQUIRED_VENDOR_SECRET_FIELDS`` is the narrower set the bot and the
@@ -45,6 +51,7 @@ import os
 from collections.abc import Mapping
 from functools import lru_cache
 from typing import Annotated, Any, Final, Literal
+from urllib.parse import urlsplit
 
 from pydantic import Field, field_validator
 from pydantic import ValidationError as PydanticValidationError
@@ -55,7 +62,9 @@ from bayram.contracts import Language, NameStrategy
 from bayram.errors import ConfigError
 
 __all__ = [
+    "DomainSettings",
     "Settings",
+    "build_domain_settings",
     "build_settings",
     "load_settings",
     "get_settings",
@@ -81,7 +90,7 @@ ENV_FILE: Final[str] = ".env"
 
 #: The variable that selects a different one — ``BAYRAM_ENV_FILE=.env.prod``, which is how
 #: ``ENV=prod make dev`` exercises a production configuration from a development machine, and
-#: how a systemd unit points at ``/etc/bayram/bot.env`` outside the checkout.
+#: how a systemd unit points at ``/etc/bayram/bayram.env`` outside the checkout.
 #:
 #: **Read from the process environment ONLY**, and it has to be: a dotenv file cannot name
 #: the dotenv file that is about to be read. Writing ``BAYRAM_ENV_FILE`` *into* ``.env`` is
@@ -122,7 +131,7 @@ type LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR"]
 #: package anyway (``bayram.checkout`` is a leaf ``bayram.db`` depends on; ``bayram.payme`` is a
 #: rail). ``tests/test_runtime/test_wiring.py`` asserts the three spellings agree, so the
 #: duplication is pinned rather than merely noticed.
-type CheckoutRail = Literal["stub", "payme"]
+type CheckoutRail = Literal["stub", "payme", "rhmt", "both"]
 
 #: The credentials the admin process must never hold (ADMIN_PANEL_PLAN §4.2, D10). The admin
 #: lifespan derives ``FORBIDDEN_ENV_VARS`` from this tuple, so a credential missing here is a
@@ -136,6 +145,12 @@ VENDOR_SECRET_FIELDS: Final[tuple[str, ...]] = (
     "llm_api_key",
     "llm_fallback_api_key",
     "openrouter_management_key",
+    "gemini_api_key",
+    # checkout.uz's Bearer key (DECISIONS.md D28). Held by the bot, which creates payments,
+    # and the worker, which polls them — both read ``/etc/bayram/bayram.env``. The admin process
+    # and the Payme gateway need neither half of that, so a production admin or gateway holding
+    # it is refused.
+    "checkoutuz_api_key",
 )
 
 #: The subset the bot and the worker cannot run without — the ones
@@ -168,7 +183,10 @@ REQUIRED_VENDOR_SECRET_FIELDS: Final[tuple[str, ...]] = (
 #: :class:`Settings`, so a name with no field behind it would fail a test whose whole purpose
 #: is to stop the NEXT credential being forgotten. Consumers that refuse an environment — the
 #: admin lifespan, and ``bayram.main``'s prod boot check — read both.
-FOREIGN_SECRET_ENV_VARS: Final[tuple[str, ...]] = (f"{ENV_PREFIX}PAYME_MERCHANT_KEY",)
+FOREIGN_SECRET_ENV_VARS: Final[tuple[str, ...]] = (
+    f"{ENV_PREFIX}PAYME_MERCHANT_KEY",
+    f"{ENV_PREFIX}RHMT_SECRET",
+)
 
 #: The bake-off's winning arm is not yet fed back in, so this is a starting order,
 #: not a finding. Override with BAYRAM_NAME_CANDIDATE_ORDER without touching code.
@@ -194,12 +212,19 @@ def _split_csv(value: Any) -> Any:
     return [item.strip().strip("\"'") for item in stripped.split(",") if item.strip()]
 
 
-class Settings(BaseSettings):
-    """Every knob in the system. Immutable once loaded.
+class DomainSettings(BaseSettings):
+    """The channel-neutral half of :class:`Settings`: what is sold, and on what terms.
 
-    Build one with :func:`build_settings`, never with ``Settings()`` in application code:
-    only ``build_settings`` decides whether the vendor credentials are required, and only
-    it converts a validation failure into a ``ConfigError`` that names the variable.
+    Pricing, currency, the credit policy, the lyric budget and the rail switches — the
+    knobs every surface that SELLS must agree on, whatever channel the customer came in
+    through (WEB_AND_MINI_APP_BUILD_PLAN §4.5). :class:`Settings` (bot + worker) extends it,
+    and so will the web API's settings, each adding its own vendor-key requirements on top:
+    nothing here is a credential, so a process can load this class with no vendor key in
+    its environment at all.
+
+    Same prefix, same dotenv file, same defaults and same validation as when these fields
+    lived on ``Settings`` — an inherited field is read from the identical
+    ``BAYRAM_<NAME>`` variable, so nothing observable moved for the bot or the worker.
     """
 
     model_config = SettingsConfigDict(
@@ -212,6 +237,266 @@ class Settings(BaseSettings):
 
     # -- runtime ------------------------------------------------------------
     environment: str = Field(default="dev", description="dev | staging | prod")
+
+    # -- pricing (payment is out of scope; the seam is not) ------------------
+    kit_price_amount_minor: int = Field(
+        default=0, ge=0, description="Minor units. 0 until a real payment rail lands."
+    )
+    kit_currency: str = Field(default="UZS", min_length=3, max_length=3)
+
+    #: What the CHECKOUT quotes, as distinct from ``kit_price_amount_minor``, which is what
+    #: the RENDER gate is quoted at. They are the same number today and are allowed to
+    #: diverge — the render gate's amount is what a future ``PaymentProvider`` authorises per
+    #: order, while these are what a customer sees on a button before any order exists.
+    #:
+    #: Minor units throughout (UZS tiyin, exponent 2), because that is already what
+    #: ``PaymentAuthorization.amount_minor`` carries and already what Payme quotes. Storing
+    #: 7000 here and multiplying by 100 at the rail is how a rounding bug becomes a pricing
+    #: bug, and a pricing bug is invisible until somebody has been charged the wrong amount.
+    #: ``bayram.bot.pricing.format_amount`` divides back down for display; nothing else does.
+    single_song_price_minor: int = Field(
+        default=1_500_000,
+        ge=0,
+        description="One render, in minor units (UZS tiyin). 1_500_000 == 15 000 soʻm.",
+    )
+    #: The plan's price is KEPT even though the plan is not offered — see
+    #: :attr:`is_starter_plan_offered`. Zeroing it to express "not for sale" would make a plan
+    #: FREE to anyone holding a checkout link minted before the switch, which is the one
+    #: failure a price field must not have; the offer is withdrawn by the boolean instead.
+    starter_plan_price_minor: int = Field(
+        default=4_900_000,
+        ge=0,
+        description="The starter plan, in minor units. 4_900_000 == 49 000 soʻm.",
+    )
+    #: Whether the twelve-song starter plan is part of the catalogue at all.
+    #:
+    #: **Ships False: the owner withdrew the plan on 2026-09-14, leaving the single song as
+    #: the only product.** This is a catalogue decision, not a rail one — the plan's code
+    #: path, its price, its fulfiller and its `plan_purchases` rows all remain, because
+    #: customers who already bought one still have a running plan that must keep minting and
+    #: a receipt that must keep reading back. What this turns off is the BUTTON.
+    #:
+    #: `False` therefore means "sell no new plans", never "forget the plans that exist".
+    #: :func:`bayram.bot.handlers.balance` ANDs it with "no plan is already running", so the
+    #: two reasons a plan is not offered stay distinguishable in the code that decides it.
+    is_starter_plan_offered: bool = Field(
+        default=False,
+        description="Draw the starter-plan button. False sells single songs only.",
+    )
+    #: The plan is "twelve songs within thirty days", and both halves are configuration
+    #: because both are quoted on the button and in the paywall copy. They are bounded rather
+    #: than open: a plan of 0 songs is a product that cannot be delivered, and a plan longer
+    #: than a year outlives the retention window its receipt is kept under.
+    starter_plan_songs: int = Field(
+        default=12,
+        ge=1,
+        le=1_000,
+        description="Songs the starter plan mints, lazily, one per render.",
+    )
+    starter_plan_days: int = Field(
+        default=30,
+        ge=1,
+        le=365,
+        description="How long the starter plan keeps minting, from the instant it is bought.",
+    )
+
+    # -- entitlements -------------------------------------------------------
+    #: Whether the credit balance is actually *enforced* at the render gate.
+    #:
+    #: Ships **False** on purpose, and the default is the shipped configuration. The merge
+    #: that lands the meter must not also be the merge that starts turning paying-intent
+    #: customers away, because there is no top-up path in this build (ADMIN_PANEL_PLAN D9
+    #: forbids a payment rail) and the only way back for a refused customer is the calendar.
+    #:
+    #: This flag covers the BALANCE CHECK only, and it covers it as narrowly as one branch:
+    #: ``bayram.db.credits.charge`` still opens the account, mints the rolling allowance, runs
+    #: the block gate and the in-flight cap, writes the debit and is settled — the ONE thing
+    #: it does differently is that a customer who has run out is covered by a
+    #: ``CreditReason.UNENFORCED_RENDER`` grant instead of refused.
+    #:
+    #: It used to be read one level up, by ``CreditGatedPaymentProvider``, which skipped the
+    #: store entirely. That looked more cautious and was strictly worse: the in-flight cap
+    #: counts unsettled DEBIT rows, so with no charge there were no debits, the cap refused
+    #: nobody, and an account blocked after its job was queued still rendered and shipped.
+    #: The account block, the in-flight cap and the inbound throttle refuse *abuse*, not
+    #: customers, so they are never behind this flag — and now they genuinely are not.
+    credits_enforced: bool = Field(
+        default=False,
+        description="Enforce the credit balance at the render gate. False ships the meter dark.",
+    )
+
+    #: Songs given away per rolling 30-day window, before anybody pays for anything.
+    #:
+    #: **Ships 0, and the 0 is the product decision, not a conservative default.** The free
+    #: half of this product is the LYRIC: the wizard writes it, shows it and lets the customer
+    #: keep it without charging. The recording is what is sold. A non-zero allowance here
+    #: means the pay and subscribe buttons do not appear at all until the allowance is spent,
+    #: so the first customers of a paywalled deployment would meet a screen that says nothing
+    #: about price and then, three songs later, a screen that does — which is not the product
+    #: and is not something a customer can be told in advance.
+    #:
+    #: It moved out of ``EntitlementPolicy``'s dataclass default (still 3) rather than
+    #: changing it, because ``DEFAULT_ENTITLEMENT_POLICY`` is what every caller with no
+    #: settings object in hand uses — the data layer's own tests and the sweep's fallback.
+    #: Only ``resolve_entitlement_policy`` reads this field, so only a deployment that
+    #: actually has ``Settings`` is repriced.
+    #:
+    #: **That last sentence cost the admin panel a bug, so read it precisely.** The panel
+    #: cannot import :mod:`bayram.config` at all, and it used to be listed here as a caller that
+    #: legitimately took the dataclass default. It is not one: it projects a balance a
+    #: customer is shown, so it must arrive at the SAME number this setting resolves to, and
+    #: while it defaulted the allowance it added 3 credits to every account forever — a
+    #: permanent overstatement, because a 0 allowance never stamps an allowance period and so
+    #: never stops being due. It now mirrors this value as ``admin_free_allowance_credits``
+    #: (:mod:`bayram.admin.settings`) and must be moved with it.
+    #:
+    #: 0 is a valid policy and not a degenerate one: ``EntitlementPolicy.__post_init__``
+    #: refuses only negatives, and 0 makes ``bayram.db.credits._mint_due_allowance`` return
+    #: immediately, which is exactly "every song is sold".
+    free_allowance_credits: int = Field(
+        default=0,
+        ge=0,
+        le=100,
+        description=(
+            "Free songs granted per rolling window. 0 since the paywall shipped: the lyric "
+            "is the free half of the product."
+        ),
+    )
+
+    #: How long a debit may sit unsettled before the in-flight cap stops counting it and the
+    #: stale-debit sweep may close it.
+    #:
+    #: ``None`` — the shipped value — means DERIVE it from this deployment's own queue
+    #: ladder: ``queue_job_timeout_s * queue_max_tries`` plus every ``provider_backoff_base_s``
+    #: deferral in between (see ``bayram.entitlements.derive_settlement_grace_s``). That is
+    #: deliberately not a fixed number: a fixed hour is shorter than the 4500s of job
+    #: timeouts arq alone will spend on one order under the shipped defaults, and a grace
+    #: under the ladder makes the sweep refund orders that are still rendering — the customer
+    #: keeps the credit AND gets the song. Raising ``BAYRAM_QUEUE_JOB_TIMEOUT_S`` therefore moves
+    #: this with it, and an operator who wants a different number has to say so on purpose.
+    settlement_grace_s: int | None = Field(
+        default=None,
+        ge=1,
+        description=(
+            "Seconds a debit may stay unsettled before the sweep closes it. Unset derives "
+            "it from the queue ladder, which is almost always what you want."
+        ),
+    )
+
+    # -- the queue ladder the settlement grace is derived from ---------------
+    #: Domain fields because ``bayram.entitlements.resolve_entitlement_policy`` DERIVES the
+    #: settlement grace from them when ``settlement_grace_s`` is unset. A process that
+    #: resolved the credit policy without them would fall back to the dataclass default and
+    #: project a balance the worker's ledger then disagrees with — so they travel with the
+    #: credit policy rather than with the queue section they are otherwise read from.
+    queue_job_timeout_s: float = Field(default=900.0, gt=0)
+    queue_max_tries: int = Field(
+        default=5,
+        ge=1,
+        le=20,
+        description=(
+            "How many attempts one order gets before the queue abandons it. Set on the "
+            "worker AND read by the job, which stops raising Retry on its last attempt so "
+            "the customer is told and the wizard session is released. ARQ abandons an "
+            "exhausted job inside its own runner and never re-enters the job function, so "
+            "a job that leaves this to the queue leaves the customer parked for the life "
+            "of the FSM state."
+        ),
+    )
+    provider_backoff_base_s: float = Field(default=5.0, gt=0)
+
+    # -- lyric budget (the daily ceiling on vendor spend before any gate) ----
+    #: Lyric writes one account may be billed for per UTC day.
+    #:
+    #: **Never behind ``credits_enforced``**, for the same reason the throttle and the block
+    #: gate are not: this refuses abuse, not customers. The lyric write is the FIRST vendor
+    #: spend in the product and it happens before every gate that guards the worker, so a
+    #: person who never presses Confirm meets none of them — and ``MAX_LYRIC_WRITES`` counts
+    #: per DRAFT, which ``reset_to_welcome`` throws away, so ``/start`` used to give the
+    #: counter back. Shipping this dark would be shipping no rail at all.
+    #:
+    #: Twenty, and the direction of the error is what chose it. Three songs every thirty
+    #: days at five writes each — the per-draft ceiling — is fifteen for a customer who
+    #: orders their whole month in one sitting and rerolls every song to the limit, so
+    #: twenty leaves that person clear headroom. Too tight refuses a paying-intent customer
+    #: at the one step the wizard cannot skip; too loose still turns unbounded spend into a
+    #: bounded, observable number. See ``bayram.lyric_budget``.
+    lyric_writes_per_day: int = Field(
+        default=20,
+        ge=1,
+        le=1_000,
+        description="Lyric writes one account may be billed for per UTC day.",
+    )
+
+    # -- rail switches --------------------------------------------------------
+    #: WHICH RAIL SELLS A CREDIT. Ships ``"stub"``, and the default is the shipped
+    #: configuration rather than a conservative placeholder: with it, production behaviour is
+    #: byte-identical to what it was before any of this landed. ``StubCheckoutProvider`` stays
+    #: wired, stays constructed and stays under test whatever this says, so the rollback from
+    #: a live rail is this value plus one restart and nothing else (DECISIONS.md D11).
+    #:
+    #: A ``Literal`` and not a ``str``, so a typo is a named boot failure — ``BAYRAM_CHECKOUT_
+    #: PROVIDER: Input should be 'stub' or 'payme'`` — rather than a container that silently
+    #: falls through to the stub and sells nothing while the operator watches for orders.
+    checkout_provider: CheckoutRail = Field(
+        default="stub",
+        description=(
+            "stub | payme | rhmt | both (rhmt first, then payme). checkout.uz is NOT a value "
+            "here: it is added on top of any of these by BAYRAM_CHECKOUTUZ_ENABLED. Any rail "
+            "that takes money must ship WITH credits_enforced; see bayram.main's refusal."
+        ),
+    )
+    #: Whether checkout.uz is SOLD on. A separate bool rather than a fifth
+    #: :data:`CheckoutRail` value, because it composes with every existing value instead of
+    #: multiplying them: the ordered rail list is ``checkout_provider``'s rails followed by
+    #: checkout.uz when this is on (``bayram.checkout_rails.wired_rails``, DECISIONS.md D28).
+    #:
+    #: **This gates sales, not settlement.** The worker's poller and the webhook route run
+    #: whenever :attr:`checkoutuz_api_key` is set, whatever this says, so turning the rail off
+    #: never strands a payment a customer already started — there is no drain procedure
+    #: because none is needed. The owner's per-rail switch in the admin panel is a softer,
+    #: restart-free off on top of this one; this is the hard off.
+    checkoutuz_enabled: bool = Field(default=False)
+    #: Whether a settled REDIRECT payment starts the render it was opened for.
+    #:
+    #: ``False`` restores, exactly, the behaviour that shipped before ``DECISIONS.md D17``:
+    #: the customer is told their payment landed and presses 🎬 themselves. It is the rollback
+    #: lever for that decision, and it is an environment variable rather than a code change
+    #: precisely so the rollback needs a restart and not a deploy — which is what this
+    #: repository's decision format asks a fallback to be.
+    #:
+    #: **No effect on a stub deployment**, and therefore no blast radius on one: the pending
+    #: branch that records a render marker is unreachable when ``charge`` reports the purchase
+    #: already paid, so nothing is ever recorded and nothing is ever resumed. Default ``True``
+    #: for that reason — the feature is off by construction everywhere it was not wanted.
+    auto_render_on_payment: bool = Field(default=True)
+
+    @property
+    def is_production(self) -> bool:
+        return self.environment == "prod"
+
+
+class Settings(DomainSettings):
+    """Every knob in the system. Immutable once loaded.
+
+    Build one with :func:`build_settings`, never with ``Settings()`` in application code:
+    only ``build_settings`` decides whether the vendor credentials are required, and only
+    it converts a validation failure into a ``ConfigError`` that names the variable.
+
+    The pricing, currency, credit-policy, lyric-budget and rail-switch fields are inherited
+    from :class:`DomainSettings` (WEB_AND_MINI_APP_BUILD_PLAN §4.5). They are read from the
+    same ``BAYRAM_*`` variables with the same defaults as before they moved.
+    """
+
+    model_config = SettingsConfigDict(
+        env_prefix=ENV_PREFIX,
+        env_file=ENV_FILE,
+        env_file_encoding="utf-8",
+        extra="ignore",
+        frozen=True,
+    )
+
+    # -- runtime (``environment`` is on DomainSettings) -----------------------
     log_level: LogLevel = Field(default="INFO")
     is_debug: bool = Field(default=False)
     use_fake_providers: bool = Field(
@@ -230,6 +515,12 @@ class Settings(BaseSettings):
     # -- infrastructure -----------------------------------------------------
     database_url: str = Field(min_length=1, description="postgresql+asyncpg://…")
     redis_url: str = Field(default="redis://localhost:6379/0")
+
+    # -- Music generation providers -----------------------------------------
+    music_provider: Literal["elevenlabs", "gemini"] = Field(
+        default="elevenlabs",
+        description="Which adapter serves primary music generation: 'elevenlabs' or 'gemini'.",
+    )
 
     # -- ElevenLabs (music + RU/EN TTS + STT) -------------------------------
     elevenlabs_api_key: str = Field(default="")  # required — see telegram_bot_token
@@ -257,6 +548,36 @@ class Settings(BaseSettings):
             "labelled ESTIMATED — reconcile it against the dashboard. Set 0.0 to mean NOT "
             "PRICED: the render is still measured and logged, cost_usd stays NULL and the "
             "panel prints 'not priced', which is not the same claim as a free render."
+        ),
+    )
+
+    # -- Gemini Music (Google Lyria) ----------------------------------------
+    gemini_api_key: str = Field(
+        default="",
+        description="Google AI Studio / Gemini API key. Used for Gemini Music when set.",
+    )
+    gemini_music_model_id: str = Field(
+        default="lyria-3.5",
+        description='Gemini music model id, e.g. "lyria-3.5" or "lyria-3-clip-preview".',
+    )
+    gemini_music_base_url: str = Field(
+        default="https://generativelanguage.googleapis.com",
+        description="Base URL for Gemini Music API.",
+    )
+    gemini_music_max_concurrency: int = Field(
+        default=2,
+        ge=1,
+        le=20,
+        description="Gemini music simultaneous-render ceiling.",
+    )
+    gemini_music_usd_per_request: float | None = Field(
+        default=None,
+        ge=0.0,
+        description=(
+            "USD Google charges per Lyria request. Lyria is priced per song, not per minute. "
+            "Unset means the published price of `gemini_music_model_id` "
+            "(`bayram.providers.music.gemini.LYRIA_USD_PER_REQUEST`); an unknown model with "
+            "no override is recorded unpriced rather than guessed."
         ),
     )
     tts_max_concurrency: int = Field(default=3, ge=1, le=20)
@@ -426,9 +747,8 @@ class Settings(BaseSettings):
     tts_timeout_s: float = Field(default=60.0, gt=0)
     stt_timeout_s: float = Field(default=30.0, gt=0)
 
-    # -- retry bounds -------------------------------------------------------
+    # -- retry bounds (``provider_backoff_base_s`` is on DomainSettings) -------
     provider_max_attempts: int = Field(default=4, ge=1, le=10)
-    provider_backoff_base_s: float = Field(default=5.0, gt=0)
     provider_backoff_jitter: float = Field(default=0.2, ge=0.0, le=1.0)
     llm_parse_max_attempts: int = Field(default=2, ge=1, le=5)
 
@@ -484,153 +804,8 @@ class Settings(BaseSettings):
     fade_out_ms: int = Field(default=1_500, ge=0)
     silence_trim_threshold_db: float = Field(default=-50.0)
 
-    # -- pricing (payment is out of scope; the seam is not) ------------------
-    kit_price_amount_minor: int = Field(
-        default=0, ge=0, description="Minor units. 0 until a real payment rail lands."
-    )
-    kit_currency: str = Field(default="UZS", min_length=3, max_length=3)
-
-    #: What the CHECKOUT quotes, as distinct from ``kit_price_amount_minor``, which is what
-    #: the RENDER gate is quoted at. They are the same number today and are allowed to
-    #: diverge — the render gate's amount is what a future ``PaymentProvider`` authorises per
-    #: order, while these are what a customer sees on a button before any order exists.
-    #:
-    #: Minor units throughout (UZS tiyin, exponent 2), because that is already what
-    #: ``PaymentAuthorization.amount_minor`` carries and already what Payme quotes. Storing
-    #: 7000 here and multiplying by 100 at the rail is how a rounding bug becomes a pricing
-    #: bug, and a pricing bug is invisible until somebody has been charged the wrong amount.
-    #: ``bayram.bot.pricing.format_amount`` divides back down for display; nothing else does.
-    single_song_price_minor: int = Field(
-        default=1_500_000,
-        ge=0,
-        description="One render, in minor units (UZS tiyin). 1_500_000 == 15 000 soʻm.",
-    )
-    #: The plan's price is KEPT even though the plan is not offered — see
-    #: :attr:`is_starter_plan_offered`. Zeroing it to express "not for sale" would make a plan
-    #: FREE to anyone holding a checkout link minted before the switch, which is the one
-    #: failure a price field must not have; the offer is withdrawn by the boolean instead.
-    starter_plan_price_minor: int = Field(
-        default=4_900_000,
-        ge=0,
-        description="The starter plan, in minor units. 4_900_000 == 49 000 soʻm.",
-    )
-    #: Whether the twelve-song starter plan is part of the catalogue at all.
-    #:
-    #: **Ships False: the owner withdrew the plan on 2026-09-14, leaving the single song as
-    #: the only product.** This is a catalogue decision, not a rail one — the plan's code
-    #: path, its price, its fulfiller and its `plan_purchases` rows all remain, because
-    #: customers who already bought one still have a running plan that must keep minting and
-    #: a receipt that must keep reading back. What this turns off is the BUTTON.
-    #:
-    #: `False` therefore means "sell no new plans", never "forget the plans that exist".
-    #: :func:`bayram.bot.handlers.balance` ANDs it with "no plan is already running", so the
-    #: two reasons a plan is not offered stay distinguishable in the code that decides it.
-    is_starter_plan_offered: bool = Field(
-        default=False,
-        description="Draw the starter-plan button. False sells single songs only.",
-    )
-    #: The plan is "twelve songs within thirty days", and both halves are configuration
-    #: because both are quoted on the button and in the paywall copy. They are bounded rather
-    #: than open: a plan of 0 songs is a product that cannot be delivered, and a plan longer
-    #: than a year outlives the retention window its receipt is kept under.
-    starter_plan_songs: int = Field(
-        default=12,
-        ge=1,
-        le=1_000,
-        description="Songs the starter plan mints, lazily, one per render.",
-    )
-    starter_plan_days: int = Field(
-        default=30,
-        ge=1,
-        le=365,
-        description="How long the starter plan keeps minting, from the instant it is bought.",
-    )
-
     # -- moderation ---------------------------------------------------------
     is_moderation_enabled: bool = Field(default=True)
-
-    # -- entitlements -------------------------------------------------------
-    #: Whether the credit balance is actually *enforced* at the render gate.
-    #:
-    #: Ships **False** on purpose, and the default is the shipped configuration. The merge
-    #: that lands the meter must not also be the merge that starts turning paying-intent
-    #: customers away, because there is no top-up path in this build (ADMIN_PANEL_PLAN D9
-    #: forbids a payment rail) and the only way back for a refused customer is the calendar.
-    #:
-    #: This flag covers the BALANCE CHECK only, and it covers it as narrowly as one branch:
-    #: ``bayram.db.credits.charge`` still opens the account, mints the rolling allowance, runs
-    #: the block gate and the in-flight cap, writes the debit and is settled — the ONE thing
-    #: it does differently is that a customer who has run out is covered by a
-    #: ``CreditReason.UNENFORCED_RENDER`` grant instead of refused.
-    #:
-    #: It used to be read one level up, by ``CreditGatedPaymentProvider``, which skipped the
-    #: store entirely. That looked more cautious and was strictly worse: the in-flight cap
-    #: counts unsettled DEBIT rows, so with no charge there were no debits, the cap refused
-    #: nobody, and an account blocked after its job was queued still rendered and shipped.
-    #: The account block, the in-flight cap and the inbound throttle refuse *abuse*, not
-    #: customers, so they are never behind this flag — and now they genuinely are not.
-    credits_enforced: bool = Field(
-        default=False,
-        description="Enforce the credit balance at the render gate. False ships the meter dark.",
-    )
-
-    #: Songs given away per rolling 30-day window, before anybody pays for anything.
-    #:
-    #: **Ships 0, and the 0 is the product decision, not a conservative default.** The free
-    #: half of this product is the LYRIC: the wizard writes it, shows it and lets the customer
-    #: keep it without charging. The recording is what is sold. A non-zero allowance here
-    #: means the pay and subscribe buttons do not appear at all until the allowance is spent,
-    #: so the first customers of a paywalled deployment would meet a screen that says nothing
-    #: about price and then, three songs later, a screen that does — which is not the product
-    #: and is not something a customer can be told in advance.
-    #:
-    #: It moved out of ``EntitlementPolicy``'s dataclass default (still 3) rather than
-    #: changing it, because ``DEFAULT_ENTITLEMENT_POLICY`` is what every caller with no
-    #: settings object in hand uses — the data layer's own tests and the sweep's fallback.
-    #: Only ``resolve_entitlement_policy`` reads this field, so only a deployment that
-    #: actually has ``Settings`` is repriced.
-    #:
-    #: **That last sentence cost the admin panel a bug, so read it precisely.** The panel
-    #: cannot import :mod:`bayram.config` at all, and it used to be listed here as a caller that
-    #: legitimately took the dataclass default. It is not one: it projects a balance a
-    #: customer is shown, so it must arrive at the SAME number this setting resolves to, and
-    #: while it defaulted the allowance it added 3 credits to every account forever — a
-    #: permanent overstatement, because a 0 allowance never stamps an allowance period and so
-    #: never stops being due. It now mirrors this value as ``admin_free_allowance_credits``
-    #: (:mod:`bayram.admin.settings`) and must be moved with it.
-    #:
-    #: 0 is a valid policy and not a degenerate one: ``EntitlementPolicy.__post_init__``
-    #: refuses only negatives, and 0 makes ``bayram.db.credits._mint_due_allowance`` return
-    #: immediately, which is exactly "every song is sold".
-    free_allowance_credits: int = Field(
-        default=0,
-        ge=0,
-        le=100,
-        description=(
-            "Free songs granted per rolling window. 0 since the paywall shipped: the lyric "
-            "is the free half of the product."
-        ),
-    )
-
-    #: How long a debit may sit unsettled before the in-flight cap stops counting it and the
-    #: stale-debit sweep may close it.
-    #:
-    #: ``None`` — the shipped value — means DERIVE it from this deployment's own queue
-    #: ladder: ``queue_job_timeout_s * queue_max_tries`` plus every ``provider_backoff_base_s``
-    #: deferral in between (see ``bayram.entitlements.derive_settlement_grace_s``). That is
-    #: deliberately not a fixed number: a fixed hour is shorter than the 4500s of job
-    #: timeouts arq alone will spend on one order under the shipped defaults, and a grace
-    #: under the ladder makes the sweep refund orders that are still rendering — the customer
-    #: keeps the credit AND gets the song. Raising ``BAYRAM_QUEUE_JOB_TIMEOUT_S`` therefore moves
-    #: this with it, and an operator who wants a different number has to say so on purpose.
-    settlement_grace_s: int | None = Field(
-        default=None,
-        ge=1,
-        description=(
-            "Seconds a debit may stay unsettled before the sweep closes it. Unset derives "
-            "it from the queue ladder, which is almost always what you want."
-        ),
-    )
 
     # -- inbound gate (the throttle and the block cache) ---------------------
     #: These three are **never** behind ``credits_enforced``. That flag covers the balance
@@ -666,29 +841,6 @@ class Settings(BaseSettings):
     #: Three a minute is far past what a person needs, and the command is idempotent.
     inbound_erasure_max_updates: int = Field(
         default=3, ge=1, description="Data-subject commands one account may send per window."
-    )
-
-    # -- lyric budget (the daily ceiling on vendor spend before any gate) ----
-    #: Lyric writes one account may be billed for per UTC day.
-    #:
-    #: **Never behind ``credits_enforced``**, for the same reason the throttle and the block
-    #: gate are not: this refuses abuse, not customers. The lyric write is the FIRST vendor
-    #: spend in the product and it happens before every gate that guards the worker, so a
-    #: person who never presses Confirm meets none of them — and ``MAX_LYRIC_WRITES`` counts
-    #: per DRAFT, which ``reset_to_welcome`` throws away, so ``/start`` used to give the
-    #: counter back. Shipping this dark would be shipping no rail at all.
-    #:
-    #: Twenty, and the direction of the error is what chose it. Three songs every thirty
-    #: days at five writes each — the per-draft ceiling — is fifteen for a customer who
-    #: orders their whole month in one sitting and rerolls every song to the limit, so
-    #: twenty leaves that person clear headroom. Too tight refuses a paying-intent customer
-    #: at the one step the wizard cannot skip; too loose still turns unbounded spend into a
-    #: bounded, observable number. See ``bayram.lyric_budget``.
-    lyric_writes_per_day: int = Field(
-        default=20,
-        ge=1,
-        le=1_000,
-        description="Lyric writes one account may be billed for per UTC day.",
     )
 
     # -- support ------------------------------------------------------------
@@ -744,6 +896,22 @@ class Settings(BaseSettings):
         ),
     )
 
+    #: The Mini App's address, for the chat's menu button "Ilova" (WEB_AND_MINI_APP_BUILD_PLAN
+    #: §11, M2). **Empty is the default and means the bot makes no menu-button call at all**
+    #: — the live bot behaves exactly as it did before this setting existed, and whatever
+    #: menu button Telegram already shows is left alone. Set, the bot publishes a ``web_app``
+    #: menu button at start and re-labels it per chat when a customer picks a language
+    #: (:mod:`bayram.bot.miniapp_menu`). Telegram accepts only an ``https://`` address here,
+    #: so anything else is refused at settings-build time rather than as a 400 at start.
+    miniapp_url: str = Field(
+        default="",
+        max_length=512,
+        description=(
+            "https:// address of the Mini App for the chat menu button 'Ilova'. "
+            "Empty publishes no menu button (the default)."
+        ),
+    )
+
     # -- languages ----------------------------------------------------------
     default_ui_language: Language = Field(default=Language.UZ_LATN)
     supported_languages: Annotated[tuple[Language, ...], NoDecode] = Field(
@@ -751,27 +919,31 @@ class Settings(BaseSettings):
         min_length=1,
     )
 
-    # -- queue --------------------------------------------------------------
+    # -- queue (``queue_job_timeout_s``/``queue_max_tries`` on DomainSettings) -
     worker_concurrency: int = Field(default=15, ge=1, le=200)
-    queue_job_timeout_s: float = Field(default=900.0, gt=0)
     queue_result_ttl_s: float = Field(
         default=3_600.0,
         gt=0,
         description="How long a finished job's result stays in Redis. Not a storage TTL.",
     )
-    queue_max_tries: int = Field(
-        default=5,
-        ge=1,
-        le=20,
-        description=(
-            "How many attempts one order gets before the queue abandons it. Set on the "
-            "worker AND read by the job, which stops raising Retry on its last attempt so "
-            "the customer is told and the wizard session is released. ARQ abandons an "
-            "exhausted job inside its own runner and never re-enters the job function, so "
-            "a job that leaves this to the queue leaves the customer parked for the life "
-            "of the FSM state."
-        ),
-    )
+    #: Whether the hourly workspace sweep (``WEB_AND_MINI_APP_BUILD_PLAN §4.0 F7``,
+    #: :mod:`bayram.runtime.workspace_sweep`) only LOGS what it would delete. ``False`` — the
+    #: shipped value — deletes: the sweep is the EPHEMERAL retention clock, and a clock that
+    #: only reports is the dead promise it replaced. ``True`` is the lever for a host it has
+    #: never run on: every per-directory decision is logged as "would delete" and nothing is
+    #: removed or archived. Never a boot refusal in either direction.
+    workspace_sweep_dry_run: bool = Field(default=False)
+    #: THE KILL SWITCH for that sweep. ``False`` skips it entirely — no directory is listed,
+    #: judged, archived or deleted — while the retention purge it rides along with runs
+    #: exactly as before. Takes effect at the next worker restart, like every setting here.
+    #: ``True`` ships, for ``workspace_sweep_dry_run``'s reason.
+    workspace_sweep_enabled: bool = Field(default=True)
+    #: The most working directories one hourly run deletes. 200 an hour is 4 800 a day, far
+    #: above the sale rate, so a first run's backlog drains in days without one long run
+    #: holding a worker slot while it unlinks a year of renders. Must equal
+    #: ``bayram.runtime.workspace_sweep.DEFAULT_WORKSPACE_SWEEP_BATCH`` (pinned by a test;
+    #: not imported, because ``config`` imports nothing from ``runtime``).
+    workspace_sweep_batch: int = Field(default=200, ge=1, le=5_000)
 
     # -- outbound pacing (broadcasts, and every fan-out after them) ---------
     #: HOW FAST THIS DEPLOYMENT MAY TALK TO TELEGRAM, across every worker process.
@@ -844,20 +1016,7 @@ class Settings(BaseSettings):
         ),
     )
 
-    # -- checkout rail (Payme) ----------------------------------------------
-    #: WHICH RAIL SELLS A CREDIT. Ships ``"stub"``, and the default is the shipped
-    #: configuration rather than a conservative placeholder: with it, production behaviour is
-    #: byte-identical to what it was before any of this landed. ``StubCheckoutProvider`` stays
-    #: wired, stays constructed and stays under test whatever this says, so the rollback from
-    #: a live rail is this value plus one restart and nothing else (DECISIONS.md D11).
-    #:
-    #: A ``Literal`` and not a ``str``, so a typo is a named boot failure — ``BAYRAM_CHECKOUT_
-    #: PROVIDER: Input should be 'stub' or 'payme'`` — rather than a container that silently
-    #: falls through to the stub and sells nothing while the operator watches for orders.
-    checkout_provider: CheckoutRail = Field(
-        default="stub",
-        description="stub | payme. Flip to payme WITH credits_enforced; see bayram.main's refusal.",
-    )
+    # -- checkout rail (Payme; ``checkout_provider`` is on DomainSettings) -----
     #: The cashbox id, from Кассы -> the kassa -> Настройки -> Инструменты разработчика.
     #:
     #: **Public by design, and that is why it is on THIS model.** It is rendered inside a
@@ -908,19 +1067,72 @@ class Settings(BaseSettings):
     #: instead, and the two checks are not redundant: this one is about the rail, that one is
     #: about two subsystems' clocks agreeing.
     payme_intent_ttl_s: int = Field(default=43_200, ge=60, le=86_400)
-    #: Whether a settled REDIRECT payment starts the render it was opened for.
-    #:
-    #: ``False`` restores, exactly, the behaviour that shipped before ``DECISIONS.md D17``:
-    #: the customer is told their payment landed and presses 🎬 themselves. It is the rollback
-    #: lever for that decision, and it is an environment variable rather than a code change
-    #: precisely so the rollback needs a restart and not a deploy — which is what this
-    #: repository's decision format asks a fallback to be.
-    #:
-    #: **No effect on a stub deployment**, and therefore no blast radius on one: the pending
-    #: branch that records a render marker is unreachable when ``charge`` reports the purchase
-    #: already paid, so nothing is ever recorded and nothing is ever resumed. Default ``True``
-    #: for that reason — the feature is off by construction everywhere it was not wanted.
-    auto_render_on_payment: bool = Field(default=True)
+
+    # -- checkout rail (Rahmat - rhmt.uz) -----------------------------------
+    #: Application ID for Rahmat / MultiCard acquiring API.
+    rhmt_application_id: str = Field(default="", max_length=128)
+    #: Store ID for Rahmat merchant account.
+    rhmt_store_id: int | None = Field(default=None)
+    #: Override for Rahmat API base URL (empty derives from rhmt_is_sandbox).
+    rhmt_checkout_base_url: str = Field(default="", max_length=255)
+    #: Inbound callback URL Rahmat notifies on payment.
+    rhmt_callback_url: str = Field(default="https://pay.bayrambot.uz/rhmt/callback", max_length=255)
+    #: Where customer returns after paying on Rahmat checkout page. Blank (the default) means
+    #: "back to this bot", resolved at boot like ``checkoutuz_return_url`` — unless
+    #: ``.env.rhmt`` sets one (``bayram.main.resolve_return_urls``).
+    rhmt_return_url: str = Field(default="", max_length=255)
+    #: Whether to build links against Rahmat's sandbox (dev-mesh.multicard.uz).
+    rhmt_is_sandbox: bool = Field(default=True)
+    #: Whether the worker runs the Rahmat reconcile poll (``bayram.rhmt.jobs``,
+    #: ``WEB_AND_MINI_APP_BUILD_PLAN §4.0 F5``): every few minutes it asks Rahmat about every
+    #: open Rahmat invoice and settles a confirmed paid one through the callback's own
+    #: settlement, so a
+    #: lost callback no longer means a customer charged with nothing credited. **The kill
+    #: switch**: ``false`` removes the cron at the next worker restart and leaves the callback
+    #: exactly as it was. Like checkout.uz's poll it deliberately does NOT follow
+    #: ``checkout_provider`` — a payment already started must still settle after the rail is
+    #: switched off — and it needs no credential of its own beyond the Rahmat application id
+    #: and secret the bot already resolves; with neither, every run is a cheap skip.
+    rhmt_poll_enabled: bool = Field(default=True)
+    #: How often that poll runs, in minutes. With the poll's fixed settle delay
+    #: (``RHMT_POLL_SETTLE_DELAY_S``) it sets how long a paying customer waits when the
+    #: callback is lost, so customer-facing, hence a setting
+    #: (``checkoutuz_poll_minutes``' argument).
+    rhmt_poll_minutes: int = Field(default=5, ge=1, le=60)
+    #: How many open Rahmat invoices one poll asks about. Bounded so a backlog is worked down
+    #: across runs, oldest-asked first, instead of one run hammering Rahmat's API.
+    rhmt_poll_batch: int = Field(default=50, ge=1, le=500)
+
+    # -- checkout rail (checkout.uz — Click / Payme aggregator) -------------
+    #: The merchant's Bearer key, from the checkout.uz dashboard. A credential, so it is in
+    #: :data:`VENDOR_SECRET_FIELDS` and NOT in :data:`REQUIRED_VENDOR_SECRET_FIELDS`: a
+    #: deployment that does not sell on checkout.uz boots without it. Blank with
+    #: :attr:`checkoutuz_enabled` on is a BOOT REFUSAL naming this variable
+    #: (``bayram.runtime.container.build_checkout``): an operator who turned the rail on meant
+    #: to sell on it. ``wired_rails`` itself stays pure and requires both.
+    checkoutuz_api_key: str = Field(default="")
+    #: The API root. Only overridable because a rail repointable only by a release is down
+    #: for as long as a release takes; checkout.uz documents no sandbox host.
+    checkoutuz_base_url: str = Field(default="https://checkout.uz/api/v1", max_length=255)
+    #: The per-payment ``webhook_url`` sent on ``create_payment``. The webhook is unsigned and
+    #: never retried, so it only ACCELERATES settlement: the route verifies nothing in the body
+    #: and asks the worker to re-read the payment from the API (DECISIONS.md D28). The public
+    #: host must route ``/checkoutuz/*`` to the gateway for it to arrive at all.
+    checkoutuz_webhook_base_url: str = Field(
+        default="https://pay.bayrambot.uz/checkoutuz/callback", max_length=255
+    )
+    #: Where checkout.uz sends the customer after paying. **Blank (the default) means "back to
+    #: this bot"**: the bot process asks Telegram for its own username at boot and uses
+    #: ``https://t.me/<username>`` (``bayram.main.resolve_return_urls``), so a dev bot
+    #: never hands its testers to the production bot. Set it only to send customers elsewhere.
+    checkoutuz_return_url: str = Field(default="", max_length=255)
+    #: How often the worker polls pending checkout.uz payments, in minutes. The poll is the
+    #: source of truth (the webhook may never come), so this is the ceiling on how long a paid
+    #: customer waits when the webhook is lost — customer-facing, hence a setting.
+    checkoutuz_poll_minutes: int = Field(default=5, ge=1, le=60)
+    #: How many pending payments one poll pass asks checkout.uz about. Bounded so a backlog is
+    #: worked down across passes instead of one pass hammering a rail with no documented limit.
+    checkoutuz_poll_batch: int = Field(default=50, ge=1, le=500)
     #: How often the worker's Payme sweep runs, in minutes.
     #:
     #: A BACKSTOP, not a mechanism: intent expiry is a predicate evaluated against the injected
@@ -950,6 +1162,21 @@ class Settings(BaseSettings):
     def _languages_must_be_unique(cls, value: tuple[Language, ...]) -> tuple[Language, ...]:
         if len(set(value)) != len(value):
             raise ValueError(f"duplicate entries in supported_languages: {value}")
+        return value
+
+    @field_validator("miniapp_url")
+    @classmethod
+    def _miniapp_url_must_be_https(cls, value: str) -> str:
+        """Empty, or an absolute ``https://`` address — the only kind Telegram takes."""
+        value = value.strip()
+        if not value:
+            return ""
+        parsed = urlsplit(value)
+        if parsed.scheme != "https" or not parsed.hostname:
+            raise ValueError(
+                "must be empty or an absolute https:// address — Telegram refuses a web_app "
+                "menu button on any other scheme"
+            )
         return value
 
     @field_validator("payme_return_url")
@@ -986,10 +1213,6 @@ class Settings(BaseSettings):
             )
         return value
 
-    @property
-    def is_production(self) -> bool:
-        return self.environment == "prod"
-
 
 class _VendorBoundSettings(Settings):
     """``Settings`` with ``REQUIRED_VENDOR_SECRET_FIELDS`` required again.
@@ -1018,6 +1241,26 @@ def _describe_failure(exc: PydanticValidationError) -> str:
     return "\n".join(lines)
 
 
+def _instantiate[S: DomainSettings](model: type[S], overrides: Mapping[str, object] | None) -> S:
+    """Build ``model`` from ``overrides`` + environment + dotenv; ``ConfigError`` on failure."""
+    values: dict[str, Any] = dict(overrides or {})
+    values.setdefault("_env_file", env_file())
+    try:
+        return model(**values)  # remaining values come from the environment and .env
+    except PydanticValidationError as exc:
+        raise ConfigError(
+            f"{_FAILURE_PREAMBLE}\n{_describe_failure(exc)}",
+            context={"issue_count": len(exc.errors())},
+            cause=exc,
+        ) from exc
+    except SettingsError as exc:
+        raise ConfigError(
+            f"{_FAILURE_PREAMBLE}\n  {exc}",
+            context={"issue_count": 1},
+            cause=exc,
+        ) from exc
+
+
 def build_settings(
     overrides: Mapping[str, object] | None = None,
     *,
@@ -1042,22 +1285,18 @@ def build_settings(
     Raises ``ConfigError`` and nothing else — callers never see a pydantic exception.
     """
     model = _VendorBoundSettings if require_vendor_secrets else Settings
-    values: dict[str, Any] = dict(overrides or {})
-    values.setdefault("_env_file", env_file())
-    try:
-        return model(**values)  # remaining values come from the environment and .env
-    except PydanticValidationError as exc:
-        raise ConfigError(
-            f"{_FAILURE_PREAMBLE}\n{_describe_failure(exc)}",
-            context={"issue_count": len(exc.errors())},
-            cause=exc,
-        ) from exc
-    except SettingsError as exc:
-        raise ConfigError(
-            f"{_FAILURE_PREAMBLE}\n  {exc}",
-            context={"issue_count": 1},
-            cause=exc,
-        ) from exc
+    return _instantiate(model, overrides)
+
+
+def build_domain_settings(overrides: Mapping[str, object] | None = None) -> DomainSettings:
+    """Build only :class:`DomainSettings`, from the same environment and dotenv file.
+
+    For a process that sells but holds none of the bot's or worker's vendor credentials (the
+    web API, WEB_AND_MINI_APP_BUILD_PLAN §4.5). ``overrides`` and the dotenv default behave as
+    in :func:`build_settings`; ``build_domain_settings({"_env_file": None})`` reads no file.
+    Raises ``ConfigError`` and nothing else.
+    """
+    return _instantiate(DomainSettings, overrides)
 
 
 def load_settings() -> Settings:

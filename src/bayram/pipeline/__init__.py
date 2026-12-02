@@ -69,7 +69,8 @@ __all__ = [
     "RetryPolicy",
     "call_with_retry",
     "idempotency_key",
-    # Queue
+    # Queue. ``generate_kit`` and ``build_worker_settings`` are TEST-ONLY: they skip
+    # settlement (WEB_AND_MINI_APP_BUILD_PLAN §4.3 item 1) and refuse environment=prod.
     "JOB_NAME",
     "job_id_for",
     "generate_kit",

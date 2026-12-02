@@ -29,6 +29,18 @@ its error, before the count is incremented.
 operator most needs to see; recording nothing would make it indistinguishable from a
 scheduler that stopped firing, which is the one thing ``purge_runs`` exists to tell apart.
 
+*It sweeps the workspace too.* The archive is not the only copy of a song: every render
+also leaves its working directory under ``var/workspace/{order_id}``, and nothing ever
+deleted one (``WEB_AND_MINI_APP_BUILD_PLAN §4.0 F7``). That sweep is the EPHEMERAL clock and
+lives in :mod:`bayram.runtime.workspace_sweep`; it runs here, after the purge and the object
+deletes, because it needs exactly what this job already has — the container's storage, its
+session factory and an hourly, ``unique``, single-try slot — and a second cron over the same
+host would be a second schedule to keep off every other entry's minute. It is ISOLATED from
+the purge in both directions: it runs whether or not the purge succeeded (a broken clock in
+the database is no reason to keep a disk full of renders), and anything it raises is logged
+and summarised under ``workspace`` without touching ``error`` or the ``purge_runs`` row,
+which remain the record of the database clocks alone.
+
 Note on today's honest zero: nothing writes ``assets.storage_key`` yet (the repository's
 asset replace path does not set it), so ``purge_expired`` hands back an empty tuple and
 this job records deleting zero keys. That is the truth about today and it is recorded as
@@ -50,9 +62,11 @@ from bayram.db.base import utc_now
 from bayram.db.enums import PurgeTrigger
 from bayram.db.purge import DEFAULT_PURGE_BATCH_SIZE, PurgeReport, purge_expired
 from bayram.db.retention import resolve_retention_policy
+from bayram.db.workspace import SqlWorkspaceLedger
 from bayram.errors import PipelineError
 from bayram.logging import get_logger
 from bayram.runtime.container import AppContainer
+from bayram.runtime.workspace_sweep import sweep_workspaces, workspace_grace
 
 __all__ = [
     "run_retention_sweep",
@@ -265,7 +279,42 @@ async def run_retention_sweep(
         error_code=error_code,
     )
     _LOG.info("retention sweep finished", extra=summary)
+    summary["workspace"] = await _sweep_workspace(container, now=ran_at)
     return summary
+
+
+async def _sweep_workspace(container: AppContainer, *, now: datetime) -> dict[str, Any]:
+    """Run the EPHEMERAL clock over ``var/workspace``. Never raises; see the module docstring.
+
+    The grace window is the retention policy's EPHEMERAL period, resolved from the same
+    settings the purge's policy is, so the two can never be configured apart.
+
+    ``BAYRAM_WORKSPACE_SWEEP_ENABLED=false`` is the kill switch: the sweep is not called at
+    all and the summary says ``enabled: false``, so a job result read back later tells
+    "switched off" apart from "ran and found nothing to delete".
+    """
+    settings = container.settings
+    if not settings.workspace_sweep_enabled:
+        _LOG.info("workspace sweep skipped: switched off", extra={"enabled": False})
+        return {"enabled": False, "error": None}
+    try:
+        report = await sweep_workspaces(
+            root=container.workspace_root,
+            ledger=SqlWorkspaceLedger(container.require_session_factory()),
+            storage=container.storage,
+            now=now,
+            grace=workspace_grace(resolve_retention_policy(settings)),
+            batch_size=settings.workspace_sweep_batch,
+            dry_run=settings.workspace_sweep_dry_run,
+        )
+    except Exception as exc:
+        _LOG.error(
+            "the workspace sweep failed; no working directory was judged past the failure",
+            extra={"failure": repr(exc)},
+            exc_info=exc,
+        )
+        return {"enabled": True, "error": type(exc).__name__}
+    return {"enabled": True, **report.as_log_dict(), "error": None}
 
 
 def _unpack(outcome: Result[PurgeReport], *, ran_at: datetime) -> tuple[PurgeReport, str | None]:

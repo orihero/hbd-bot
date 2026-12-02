@@ -18,7 +18,7 @@ from bayram.bot.i18n import (
 )
 from bayram.bot.keyboards import MENU_BUTTON_KEYS
 from bayram.bot.locales import CATALOGUES, REFERENCE_LANGUAGE
-from bayram.contracts import Genre, Language, Occasion, VoiceGender
+from bayram.contracts import OFFERED_OCCASIONS, Genre, Language, VoiceGender
 from bayram.errors import (
     GENERIC_USER_MESSAGE_KEY,
     AudioProcessingError,
@@ -130,7 +130,8 @@ def test_every_pipeline_stage_has_a_progress_message() -> None:
 @pytest.mark.parametrize("language", list(Language))
 def test_every_enum_option_has_a_label(language: Language) -> None:
     # Arrange / Act / Assert
-    for occasion in Occasion:
+    # Offered occasions only: a retired one is never drawn (``contracts.RETIRED_OCCASIONS``).
+    for occasion in OFFERED_OCCASIONS:
         assert occasion_label(occasion, language) != f"occasion.{occasion.value}"
     for genre in Genre:
         assert genre_label(genre, language) != f"genre.{genre.value}"
@@ -169,7 +170,7 @@ def test_interpolated_values_are_html_escaped() -> None:
     hostile = "<b>Aziza</b>"
 
     # Act
-    text = translate("wizard.name.confirm", Language.EN, name=hostile)
+    text = translate("wizard.note.prompt_named", Language.EN, name=hostile, limit=600)
 
     # Assert — our own <b> survives, the user's does not
     assert "&lt;b&gt;Aziza&lt;/b&gt;" in text

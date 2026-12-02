@@ -270,6 +270,10 @@ async def test_the_backlog_keys_line_up_with_the_report_fields(
         "payme_rpc_rows_deleted",
         "payment_intents_deleted",
         "broadcast_recipients_deleted",
+        # The web surface's three clocks (WEB_AND_MINI_APP_BUILD_PLAN §4.4, revision 0043).
+        "share_links_deleted",
+        "web_drafts_deleted",
+        "web_sessions_deleted",
     ]
     assert {name for name, _ in counted} <= set(PurgeReport.model_fields)
 

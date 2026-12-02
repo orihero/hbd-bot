@@ -33,6 +33,7 @@ from bayram.contracts import (
     Order,
     OrderState,
     Result,
+    SaleChannel,
 )
 from bayram.db.attempts import name_verdicts_from_rows, verdict_row_values
 from bayram.db.base import utc_now
@@ -157,6 +158,10 @@ class SqlKitRepository:
                 # the customer READS in. Passing True here would let every brief stamp over
                 # a settings choice — the defect ``bayram.bot.gate`` names at gate.py:124-128.
                 is_language_authoritative=False,
+                # A web or Mini App order is rendered to the library for a buyer who may never
+                # have opened the bot, so it must not mark them reachable by a broadcast
+                # (``users.bot_chat_started_at`` fails closed, WEB_AND_MINI_APP_BUILD_PLAN §4.4).
+                is_bot_chat=order.channel is SaleChannel.BOT,
                 now=now,
             )
             session.add(
@@ -167,6 +172,7 @@ class SqlKitRepository:
                     state=order.state,
                     correlation_id=order.correlation_id,
                     is_paid=order.state in _PAID_STATES,
+                    channel=order.channel,
                     created_at=order.created_at,
                     updated_at=order.updated_at,
                 )
@@ -468,6 +474,9 @@ def _build_kit(
         )
 
     cover_rows = by_kind.get(AssetKind.COVER, [])
+    # Optional, and absent on every kit archived before the card became an asset; delivery
+    # draws one at send time for those.
+    card_rows = by_kind.get(AssetKind.LYRIC_CARD, [])
     return Kit(
         order_id=order_id,
         song=to_generated_asset(song_rows[0]),
@@ -476,6 +485,7 @@ def _build_kit(
         lyrics=lyrics_from_payload(sheet_rows[0].payload, order_id=order_id),
         cover=to_generated_asset(cover_rows[0]) if cover_rows else None,
         name_verdicts=name_verdicts_from_rows(verdict_rows),
+        lyric_card=to_generated_asset(card_rows[0]) if card_rows else None,
     )
 
 

@@ -1,0 +1,117 @@
+/*
+ * The robot-brand design tokens (WEB_AND_MINI_APP_PLAN §0: robot logo, navy/gold/sky — NOT the
+ * magenta candles, and NOT shared with admin-dashboard, whose design system is the console's).
+ *
+ * ALWAYS LIGHT (owner, 2026-12-01: "I do not like the dark color"). There is no dark scheme:
+ * the website ignores prefers-color-scheme and the Mini App ignores Telegram's theme, and the
+ * navy bands of the first mockups became bright royal blue; navy survives inside the logo
+ * and as the text on the gold button.
+ *
+ * Two layers. The brand constants (--bayram-*) are raw colours. Everything a screen reads is a
+ * ROLE token (--color-*, --band-*, --feature-*, --cta-*, …), so a new palette is one edit of
+ * the role values below. Screens never read a raw hex — that is a review comment.
+ *
+ * The palette is "yorqin", the owner's pick on 2026-12-02 out of three light candidates
+ * (osmon: sky; bayram: warm cream and orange; yorqin) — MOCKUP_SPEC "Superseded 2026-12-01".
+ *
+ *   --band-*     the header, the hero copy and the sticky bottom bar
+ *   --hero-bg    the hero's background
+ *   --feature-*  the emphasised card: price card, lyric preview, progress dial, Telegram band
+ *   --cta-*      the one primary action on a screen
+ *   --secondary-cta-*, --badge-*, --eyebrow-*   the smaller accents
+ */
+:root {
+  --bayram-navy-900: #00163a;
+  --bayram-sky-500: #00adff;
+  --bayram-royal-600: #0b63ce;
+  --bayram-royal-700: #0a4fa8;
+  --bayram-gold-300: #ffd87a;
+  --bayram-gold-100: #ffe7a3;
+  --bayram-gold-900: #5a3d00;
+  --bayram-ink: #0b1b3a;
+  --bayram-white: #ffffff;
+  --bayram-green: #1f8a4c;
+  --bayram-red: #c62828;
+
+  color-scheme: light;
+
+  /* -- the palette: "yorqin" (owner's pick, 2026-12-02) — white page, bright royal-blue header
+     and hero, gold primary button ------------------------------------------------------- */
+  --color-bg: #f5f8fc;
+  --color-surface: var(--bayram-white);
+  --color-surface-soft: #e8f3ff;
+  --color-line: #dbe6f3;
+  --color-text: var(--bayram-ink);
+  --color-text-muted: #4b5d78;
+  --color-accent: var(--bayram-royal-600);
+  --color-accent-text: var(--bayram-royal-700);
+  --color-on-accent: var(--bayram-white);
+  --color-mark-bg: var(--bayram-gold-100);
+  --color-mark-text: var(--bayram-gold-900);
+  --color-success: var(--bayram-green);
+  --color-danger: var(--bayram-red);
+  --color-focus: var(--bayram-royal-600);
+
+  --band-bg: var(--bayram-royal-600);
+  --band-bg-raised: rgb(255 255 255 / 18%);
+  --band-line: rgb(255 255 255 / 22%);
+  --band-text: var(--bayram-white);
+  --band-text-muted: #ffffff;
+  --band-text-faint: #eef6ff;
+  --band-accent: var(--bayram-gold-300);
+  --band-glow: var(--bayram-white);
+  --hero-bg:
+    radial-gradient(55% 75% at 80% 45%, rgb(0 173 255 / 55%) 0%, rgb(0 173 255 / 0%) 70%),
+    linear-gradient(160deg, #0a52b0 0%, #0b5fc6 55%, #0b63ce 100%);
+
+  --feature-bg: linear-gradient(160deg, #e3f2ff 0%, #f2f9ff 100%);
+  --feature-line: #cfe3f7;
+  --feature-text: var(--bayram-ink);
+  --feature-text-muted: #3f5473;
+  --feature-text-faint: #546884;
+  --feature-accent: var(--bayram-royal-600);
+
+  --cta-bg: var(--bayram-gold-300);
+  --cta-text: var(--bayram-navy-900);
+  --cta-shadow: 0 8px 20px rgb(0 22 58 / 18%);
+  --secondary-cta-bg: var(--bayram-royal-600);
+  --secondary-cta-text: var(--bayram-white);
+  --badge-bg: #e3f1ff;
+  --badge-text: var(--bayram-royal-600);
+  --eyebrow-bg: #fff4d1;
+  --eyebrow-line: #ffd87a;
+  --eyebrow-text: #6b4a00;
+  --robot-glow: 0 0 0 10px rgb(255 255 255 / 18%), 0 24px 60px rgb(0 22 58 / 30%);
+  --tryit-ring: 0 0 0 4px rgb(255 255 255 / 30%);
+
+  --scrim: rgb(11 27 58 / 45%);
+  --scrim-strong: rgb(11 27 58 / 78%);
+
+  /* Telegram's own chrome in the Mini App (platform/theme.ts). Plain #RRGGBB only. */
+  --tg-header: #0b63ce;
+  --tg-background: #f5f8fc;
+  --tg-bottom-bar: #ffffff;
+  --tg-button: #ffd87a;
+  --tg-button-text: #00163a;
+
+  --font-sans: "Nunito Variable", "Nunito", system-ui, -apple-system, "Segoe UI", sans-serif;
+
+  --radius-card: 20px;
+  --radius-chip: 14px;
+  --radius-field: 12px;
+  --radius-button: 14px;
+  --shadow-card: 0 1px 2px rgb(11 27 58 / 6%), 0 6px 20px rgb(11 27 58 / 6%);
+  --shadow-raised: 0 20px 50px rgb(0 22 58 / 28%);
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-12: 48px;
+  --gutter: 16px;
+  --content-max: 560px;
+  --page-max: 1200px;
+  --cta-height: 56px;
+}

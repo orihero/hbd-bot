@@ -1,0 +1,26 @@
+{
+  "name": "bayram-frontends",
+  "private": true,
+  "description": "npm workspaces root for the two SPAs and their shared packages (WEB_AND_MINI_APP_BUILD_PLAN §4.7). One lockfile; no code lives here.",
+  "engines": {
+    "node": ">=20.19"
+  },
+  "workspaces": [
+    "admin-dashboard",
+    "webapp",
+    "packages/*"
+  ],
+  "scripts": {
+    "build": "npm run build -w admin-dashboard && npm run build -w webapp",
+    "build:admin": "npm run build -w admin-dashboard",
+    "build:webapp": "npm run build -w webapp",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "lint": "npm run lint --workspaces --if-present",
+    "test:unit": "npm run test:unit --workspaces --if-present"
+  },
+  "allowScripts": {
+    "@swc/core@1.16.2": true,
+    "esbuild@0.25.12": true,
+    "fsevents@2.3.3": true
+  }
+}

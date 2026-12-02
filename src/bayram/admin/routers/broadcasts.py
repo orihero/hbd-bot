@@ -396,7 +396,11 @@ def build_broadcast_actions_router() -> APIRouter:
         compiled = unwrap(
             compile_segment(to_segment(body.segment), now=now, capabilities=segment_capabilities())
         )
-        audience_size = await count_segment_exactly(db, filters=UserFilters(segment=compiled))
+        # The same reachable population ``expand_chunk`` walks: web-only accounts have no bot
+        # chat and are in no campaign (WEB_AND_MINI_APP_BUILD_PLAN §4.4).
+        audience_size = await count_segment_exactly(
+            db, filters=UserFilters(segment=compiled, bot_chat_only=True)
+        )
         _refuse_on_drift(
             body.expected_audience_size,
             audience_size,

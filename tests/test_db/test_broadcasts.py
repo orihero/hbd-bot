@@ -75,6 +75,7 @@ from bayram.db.broadcasts import (
     roll_up_counters,
     settle_recipient,
 )
+from bayram.db.credits import touch
 from bayram.db.enums import AuditReasonCode
 from bayram.db.models.broadcast import BroadcastRow
 from bayram.db.models.broadcast_body import BroadcastBodyRow
@@ -125,6 +126,7 @@ async def _seed_users(
                     ui_language=language,
                     is_blocked=is_blocked,
                     last_seen_at=_NOON,
+                    bot_chat_started_at=_NOON,  # a bot user; the column fails closed
                     blocked_bot_at=blocked_bot_at,
                     created_at=_JOINED - timedelta(days=offset),
                     updated_at=_NOON,
@@ -720,6 +722,57 @@ async def test_the_expansion_narrows_to_the_compiled_predicate(
     materialised = await _recipients(sessions, broadcast_id)
     assert [row.telegram_user_id for row in materialised] == list(wanted)
     assert {row.language for row in materialised} == {Language.RU}, "snapshotted at expansion"
+
+
+async def test_a_web_only_account_is_never_in_a_campaign(
+    sessions: async_sessionmaker[AsyncSession],
+) -> None:
+    """WEB_AND_MINI_APP_BUILD_PLAN §4.4: an account with no real bot chat cannot be messaged,
+    so it is not in the audience at all — not even as a skip."""
+    # Arrange
+    chatted = await _seed_users(sessions, count=1, first_id=90_401)
+    web_only = await _seed_users(sessions, count=1, first_id=90_402)
+    async with sessions.begin() as session:
+        await session.execute(
+            sa.update(UserRow)
+            .where(UserRow.telegram_user_id == web_only[0])
+            .values(bot_chat_started_at=None)
+        )
+    broadcast_id = await _create(sessions)
+
+    # Act
+    chunk = await _expand_once(sessions, broadcast_id=broadcast_id)
+
+    # Assert
+    assert chunk.scanned == 1
+    assert [row.telegram_user_id for row in await _recipients(sessions, broadcast_id)] == list(
+        chatted
+    )
+
+
+async def test_a_web_only_account_gains_a_bot_chat_on_its_first_bot_update(
+    sessions: async_sessionmaker[AsyncSession],
+) -> None:
+    # Arrange — born web-only.
+    (account,) = await _seed_users(sessions, count=1, first_id=90_501)
+    async with sessions.begin() as session:
+        await session.execute(
+            sa.update(UserRow)
+            .where(UserRow.telegram_user_id == account)
+            .values(bot_chat_started_at=None)
+        )
+
+    # Act — the bot's inbound path, twice.
+    for at in (_NOON, _NOON + timedelta(hours=1)):
+        async with sessions.begin() as session:
+            await touch(session, telegram_user_id=account, ui_language=None, now=at)
+
+    # Assert — the first update's instant, kept.
+    async with sessions() as session:
+        started = await session.scalar(
+            sa.select(UserRow.bot_chat_started_at).where(UserRow.telegram_user_id == account)
+        )
+    assert started == _NOON
 
 
 # ---------------------------------------------------------------------------

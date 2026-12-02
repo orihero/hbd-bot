@@ -50,11 +50,6 @@ from typing import Final
 
 from dotenv import dotenv_values
 from fastapi import FastAPI
-from starlette.exceptions import HTTPException
-from starlette.requests import Request
-from starlette.responses import HTMLResponse, Response
-from starlette.routing import Route
-from starlette.staticfiles import StaticFiles
 
 from bayram.admin.container import AdminContainer, build_admin_container
 from bayram.admin.deps import API_PREFIX
@@ -64,10 +59,6 @@ from bayram.admin.middleware import (
     CorrelationIdMiddleware,
     SecurityHeadersMiddleware,
     UnhandledErrorMiddleware,
-)
-from bayram.admin.middleware.security_headers import (
-    IMMUTABLE_PATH_PREFIX,
-    STYLE_NONCE_STATE_KEY,
 )
 from bayram.admin.routers import (
     build_admin_accounts_router,
@@ -81,6 +72,7 @@ from bayram.admin.routers import (
     build_broadcast_actions_router,
     build_broadcasts_router,
     build_chats_router,
+    build_config_manage_router,
     build_config_router,
     build_credit_grant_router,
     build_credits_router,
@@ -119,6 +111,7 @@ from bayram.config import (
     resolve_env_file,
 )
 from bayram.errors import ConfigError
+from bayram.http.spa import SPA_ROUTE_TEMPLATE, mount_spa, spa_index_endpoint
 from bayram.logging import configure_logging, get_logger
 
 __all__ = [
@@ -189,7 +182,7 @@ SPA_INDEX: Final[Path] = STATIC_DIR / "index.html"
 
 #: The catch-all's route template. Named so it is recognisable in a log line, and a plain
 #: Starlette ``Route`` rather than an ``APIRoute`` on purpose — see ``_mount_spa``.
-_SPA_ROUTE_TEMPLATE: Final[str] = "/{spa_path:path}"
+_SPA_ROUTE_TEMPLATE: Final[str] = SPA_ROUTE_TEMPLATE
 
 
 def _admin_env_file() -> str:
@@ -262,45 +255,22 @@ def _refuse_disabled_panel(settings: AdminSettings) -> None:
         raise ConfigError(_DISABLED_MESSAGE, context={"environment": settings.environment})
 
 
-async def _serve_spa_index(request: Request) -> Response:
-    """Serve the SPA shell for a browser URL, and refuse to serve it for anything else.
+def _spa_index_path() -> Path:
+    """The shell path, read per request so a re-pointed :data:`SPA_INDEX` is honoured."""
+    return SPA_INDEX
 
-    This is the catch-all, so it is also the last thing standing between an unknown path and
-    a wrong answer. Two refusals matter more than the success case.
 
-    **An unknown ``/api`` path must stay a JSON 404.** Without this check the catch-all would
-    hand an HTML document to a JSON client for every typo'd endpoint — a 200 where a 404
-    belongs, and a caller that parses it gets a syntax error instead of ``NOT_FOUND``.
-    ``tests/test_admin/test_asgi_smoke.py`` asserts the envelope for ``/api/nothing-here``.
-    Raising ``HTTPException`` routes through ``install_error_handlers`` and produces exactly
-    that envelope, correlation id and all.
-
-    **A missing bundle must 404, not 500.** ``src/bayram/admin/static/`` is gitignored, so in a
-    checkout where nobody has run ``make ui-build`` it simply is not there — and the API is
-    perfectly usable in that state (that is how every test in this suite runs). An unbuilt
-    console answers 404; it does not take the process down.
-
-    And one success-case detail: the body is **rendered per response**, not streamed off
-    disk, because it carries this response's style nonce (:mod:`bayram.admin.shell`). That is
-    why this is an ``HTMLResponse`` and not a ``FileResponse`` — a ``FileResponse``'s
-    ``ETag``/``Last-Modified`` would advertise a body that is different on every request as
-    revalidatable, which is the one caching shape a per-response nonce cannot survive.
-    """
-    path = request.url.path
-    if path == API_PREFIX or path.startswith(f"{API_PREFIX}/"):
-        raise HTTPException(status_code=404)
-    if not SPA_INDEX.is_file():
-        raise HTTPException(status_code=404)
-    # Read off the scope rather than ``request.state`` so a shell served by an application
-    # assembled without SecurityHeadersMiddleware renders an empty nonce instead of raising.
-    # An empty nonce is the honest answer there: that response carries no CSP either.
-    state: dict[str, object] = request.scope.get("state") or {}
-    nonce = state.get(STYLE_NONCE_STATE_KEY, "")
-    # ``Cache-Control`` is set for us: SecurityHeadersMiddleware stamps ``no-store`` on
-    # everything outside IMMUTABLE_PATH_PREFIX, and the shell is deliberately outside it —
-    # it is the one file whose name never changes, so caching it would pin the operator to
-    # an old bundle across a deploy.
-    return HTMLResponse(render_shell(SPA_INDEX.read_text(encoding="utf-8"), str(nonce)))
+#: Serve the SPA shell for a browser URL, and refuse to serve it for anything else.
+#:
+#: This is the catch-all, so it is also the last thing standing between an unknown path and a
+#: wrong answer: an unknown ``/api`` path stays a JSON 404 (``test_asgi_smoke.py`` asserts the
+#: envelope for ``/api/nothing-here``), and a missing bundle — ``src/bayram/admin/static/`` is
+#: gitignored, and every test in this suite runs without it — answers 404, not 500. The body is
+#: rendered per response because it carries the style nonce (:mod:`bayram.admin.shell`). The
+#: mechanism is shared with the web API: :func:`bayram.http.spa.spa_index_endpoint`.
+_serve_spa_index: Final = spa_index_endpoint(
+    index=_spa_index_path, api_prefix=API_PREFIX, render=render_shell
+)
 
 
 def _mount_spa(application: FastAPI) -> None:
@@ -309,52 +279,14 @@ def _mount_spa(application: FastAPI) -> None:
     Called from the **lifespan**, not from ``create_app``, and that is the load-bearing
     detail. A catch-all shadows every route registered after it, because Starlette matches in
     registration order — so installing it inside ``create_app`` would silently swallow any
-    route a caller adds to the returned application. That is not hypothetical: several tests
-    in this package do exactly that (``@application.get(BOOM_PATH)`` in
-    ``test_error_envelope.py``), and a future ``include_router`` after the factory would
-    behave the same way, 404ing with no error anywhere. Deferring to startup means the
-    fallback is installed once everything else has finished claiming its paths, whoever
-    added them and whenever.
-
-    It is idempotent, because a lifespan may be entered more than once on one application and
-    a second copy of the catch-all would be dead weight the router still walks.
-
-    The rest uses Starlette primitives rather than FastAPI ones, which is what keeps it
-    invisible to the API's own contract:
-
-    * ``StaticFiles`` is a ``Mount`` and the catch-all is a plain ``Route``. Neither is an
-      ``APIRoute``, so neither appears in ``tests/test_admin/conftest.py``'s ``api_routes``
-      and neither can widen §12.1 T8's frozen route table. The enumeration test asserts the
-      served set equals ``MOUNTED_ROUTES`` **in both directions**; an ``@app.get("/{path}")``
-      here would fail it, and rightly — a catch-all is not an endpoint.
-    * The catch-all accepts ``GET`` only. Starlette answers a method it has no full match for
-      out of the first PARTIAL match it found, which is the real route registered earlier, so
-      ``POST /healthz`` is still a 405 rather than being swallowed here.
-    * ``check_dir=False`` because the directory legitimately does not exist until
-      ``make ui-build`` has run; ``StaticFiles`` then 404s per request instead of refusing to
-      construct the application at import time.
-
-    Route ORDER is the whole mechanism: Starlette matches in registration order, so every API
-    template wins before the catch-all is consulted, and ``/assets/...`` is claimed by the
-    mount before the catch-all sees it.
+    route a caller adds to the returned application (several tests here do exactly that, e.g.
+    ``@application.get(BOOM_PATH)`` in ``test_error_envelope.py``). It is idempotent, and it
+    uses only Starlette primitives, so neither the mount nor the catch-all appears in
+    ``tests/test_admin/conftest.py``'s ``api_routes`` or can widen §12.1 T8's frozen route
+    table. The pattern lives in :func:`bayram.http.spa.mount_spa` (WEB_AND_MINI_APP_BUILD_PLAN
+    §4.6); :data:`STATIC_DIR` is read here, at mount time, as it always was.
     """
-    if any(getattr(route, "name", None) == "spa-index" for route in application.routes):
-        return
-    # A ``Mount`` STRIPS its own prefix before handing the rest to the sub-application, so
-    # the directory is ``static/assets`` and not ``static``: mounting ``static`` here would
-    # look right and resolve ``/assets/index-abc.js`` to ``static/index-abc.js``, which is a
-    # 404 for every chunk in the bundle. It also, less obviously, keeps ``index.html`` out of
-    # reach of the static handler, so the shell has exactly one way to be served — the one
-    # that sets ``no-store``.
-    assets_prefix = IMMUTABLE_PATH_PREFIX.strip("/")
-    application.mount(
-        f"/{assets_prefix}",
-        StaticFiles(directory=STATIC_DIR / assets_prefix, check_dir=False),
-        name="spa-assets",
-    )
-    application.router.routes.append(
-        Route(_SPA_ROUTE_TEMPLATE, endpoint=_serve_spa_index, methods=["GET"], name="spa-index")
-    )
+    mount_spa(application, static_dir=STATIC_DIR, endpoint=_serve_spa_index)
 
 
 def _lifespan_factory(
@@ -546,6 +478,7 @@ def create_app(
     # share a router-level guard.
     application.include_router(build_admin_accounts_router())
     application.include_router(build_config_router())
+    application.include_router(build_config_manage_router())
     # The SPA's catch-all is NOT added here. It is installed by the lifespan, after everything
     # else — including anything a caller adds to the application this returns — has claimed
     # its paths. See ``_mount_spa``.

@@ -1,8 +1,8 @@
 # The gate this repository has described in prose since TEST_INFRA.md §7.3 and never had.
 #
 # WHAT IT IS AND IS NOT. This runs the two gates the Makefile already defines — `make check`
-# (ruff, mypy --strict, the unit suite under the 80% coverage floor) and the console's four
-# scripts — on every push and pull request. It is deliberately NOT a deploy: see
+# (ruff, mypy --strict, the unit suite under the 80% coverage floor) and both SPAs' scripts
+# from the npm workspaces root — on every push and pull request. It is NOT a deploy: see
 # `docs/deployment/11-ci-cd.md` for why production stays operator-triggered on this host.
 #
 # THE CORE GATE NEEDS NO SECRET. Everything below runs on a fresh clone with no credentials,
@@ -113,16 +113,31 @@ jobs:
       - name: Unit suite with the 80% floor
         run: make cov
 
-      - name: Re-report against src/bayram/admin at 85%
-        run: .venv/bin/python -m coverage report --include='src/bayram/admin/*' --fail-under=85
+      # src/bayram/http is the shared web foundation: mostly admin's extracted middleware
+      # (WEB_AND_MINI_APP_BUILD_PLAN §4.6), plus range.py (R2), which was never admin code. The
+      # whole package is held to admin's stricter gate on purpose — it serves admin and webapi.
+      - name: Re-report against src/bayram/admin and src/bayram/http at 85%
+        run: .venv/bin/python -m coverage report --include='src/bayram/admin/*,src/bayram/http/*' --fail-under=85
+
+      # The web + Mini App API is public, unauthenticated-at-the-edge code; it is held to the
+      # same 85% as the panel (WEB_AND_MINI_APP_BUILD_PLAN §4.8). A separate step so a drop in
+      # one package is not averaged away by the other.
+      - name: Re-report against src/bayram/webapi at 85%
+        run: .venv/bin/python -m coverage report --include='src/bayram/webapi/*' --fail-under=85
+
+      # The SPA ships copy exported from the Python catalogues (§4.7). A catalogue edit without
+      # a re-export fails here — `--check` writes nothing and exits 1 on a stale file.
+      - name: i18n export is current
+        run: .venv/bin/python -m bayram.i18n.export --check
 
   node:
-    name: Console — typecheck, lint, vitest, locales
+    # Both SPAs and their shared packages, from the npm workspaces root (WEB_AND_MINI_APP_BUILD_PLAN
+    # §4.7): one `npm ci` against the one root lockfile, then every gate across every workspace.
+    # Not a matrix — the workspaces share one node_modules, so a matrix would install it N times
+    # to run scripts that take seconds.
+    name: SPAs — typecheck, lint, vitest, locales, build
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    defaults:
-      run:
-        working-directory: admin-dashboard
     steps:
       - uses: actions/checkout@v4
         with:
@@ -132,7 +147,7 @@ jobs:
         with:
           node-version: "22"
           cache: npm
-          cache-dependency-path: admin-dashboard/package-lock.json
+          cache-dependency-path: package-lock.json
 
       # Plain `npm ci`, never `--ignore-scripts`: @swc/core and esbuild both need their
       # postinstall to fetch the right native binary, and without it vite and vitest fail
@@ -140,24 +155,30 @@ jobs:
       - name: Install
         run: npm ci
 
-      # FOUR SEPARATE STEPS rather than the Makefile's `&&` chain, so a lint failure and a
-      # test failure are distinguishable in the checks list — and so a failure early in the
-      # chain cannot hide the suites after it, which is exactly how this package's component
-      # tests went unguarded until 2026-09-10.
-      - name: Typecheck
+      # SEPARATE STEPS rather than the Makefile's `&&` chain, so a lint failure and a test
+      # failure are distinguishable in the checks list — and so a failure early in the chain
+      # cannot hide the suites after it, which is exactly how the console's component tests
+      # went unguarded until 2026-09-10. Each root script fans out with `--workspaces`, so a
+      # new package is covered by adding the script to it, not by editing this file.
+      - name: Typecheck (admin-dashboard, webapp, packages/*)
         run: npm run typecheck
 
-      - name: Lint
+      - name: Lint (admin-dashboard, webapp, packages/*)
         run: npm run lint
 
-      - name: Component tests
+      - name: Component tests (admin-dashboard, webapp, packages/*)
         run: npm run test:unit
 
       # The STRICT variant. Plain `npm test` exits 0 even with PENDING_IMPLEMENTATION
       # assertions outstanding; strict fails on them. Verified 0 pending on 2026-09-16, so
       # this is a gate rather than a nuisance — and it stays honest as new tiers are added.
-      - name: Localization key-parity suite
-        run: npm run test:e2e:strict
+      - name: Console localization key-parity suite
+        run: npm run test:e2e:strict -w admin-dashboard
+
+      # The release builds both bundles into the wheel; building them here means a broken
+      # Vite config fails the PR, not the tag. Output goes to the gitignored static/ dirs.
+      - name: Build both SPAs
+        run: npm run build
 
   migration-safety:
     name: Migrations — additive-only
