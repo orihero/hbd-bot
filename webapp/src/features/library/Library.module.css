@@ -62,7 +62,7 @@
   bottom: 2px;
   padding: 0 4px;
   border-radius: 6px;
-  background: rgb(0 22 58 / 80%);
+  background: var(--scrim-strong);
   color: var(--bayram-white);
   font-size: 0.6875rem;
   font-weight: 800;
@@ -119,7 +119,7 @@
   height: 44px;
   border-radius: 50%;
   background: var(--color-accent);
-  color: var(--bayram-white);
+  color: var(--color-on-accent);
   display: flex;
   align-items: center;
   justify-content: center;

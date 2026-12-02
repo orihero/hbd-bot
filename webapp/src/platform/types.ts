@@ -8,7 +8,7 @@
  * | -------------- | ------------------------------------- | --------------------------------- |
  * | primary action | MainButton                            | a sticky CTA rendered by the app  |
  * | back           | BackButton                            | browser history                   |
- * | theme          | themeParams → the `--color-*` tokens  | prefers-color-scheme              |
+ * | theme          | always light; chrome painted (theme)  | always light                      |
  * | identity       | initData (→ bearer token)             | Telegram login at the pay step    |
  * | external pay   | openLink (the app stays open)         | location.assign (the page leaves) |
  * | resume         | `activated` + visibilitychange        | visibilitychange                  |
@@ -65,9 +65,9 @@ export interface Platform {
   ready(): void;
   colorScheme(): ColorScheme;
   /**
-   * Put the surface's theme on `root` (`data-theme`, and in the Mini App the `--color-*`
-   * tokens from Telegram's `themeParams`), following later theme changes. Returns the
-   * function that stops following them.
+   * Put the surface's theme on `root`: always `data-theme="light"`, and in the Mini App the
+   * client's header, background and MainButton painted in the palette (platform/theme.ts).
+   * Returns a cleanup function.
    */
   applyTheme(root: HTMLElement): () => void;
   /**

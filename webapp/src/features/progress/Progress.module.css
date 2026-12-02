@@ -11,10 +11,10 @@
   width: 200px;
   height: 200px;
   border-radius: 50%;
-  background: var(--band-bg);
+  background: var(--feature-bg);
   box-shadow:
-    0 0 0 6px var(--band-glow),
-    0 0 50px rgb(0 173 255 / 45%);
+    inset 0 0 0 2px var(--feature-line),
+    var(--robot-glow);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -28,16 +28,16 @@
 }
 
 .bar {
-  fill: var(--band-line);
+  fill: var(--feature-line);
 }
 
 .barLit {
-  fill: var(--bayram-gold-300);
+  fill: var(--feature-accent);
   transition: fill 0.4s ease;
 }
 
 .percent {
-  color: var(--band-text);
+  color: var(--feature-text);
   font-size: 2.125rem;
   font-weight: 900;
   font-variant-numeric: tabular-nums;

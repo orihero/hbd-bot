@@ -4,7 +4,7 @@ import { detectPlatform } from "./index";
 import { parseStartParam } from "./launch";
 import { isTelegramLaunch, loadTelegramSdk, scrubLaunchHash, TELEGRAM_SDK_URL } from "./sdk";
 import { STORY_TEXT_MAX, type TelegramWebApp } from "./telegram";
-import { type TelegramThemeParams, themeTokens } from "./theme";
+import { readChrome } from "./theme";
 import type { ColorScheme } from "./types";
 
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
@@ -22,17 +22,16 @@ function webAppAt(version: string, overrides: Partial<TelegramWebApp> = {}) {
     hideProgress: vi.fn(),
     onClick: vi.fn(),
     offClick: vi.fn(),
+    setParams: vi.fn(),
   });
   const webApp = {
     initData: "query_id=1&user=%7B%7D&hash=abc",
     initDataUnsafe: { start_param: "o_pay_Ref-1" },
     version,
     colorScheme: "dark" as ColorScheme,
-    themeParams: {
-      bg_color: "#17212b",
-      secondary_bg_color: "#0e1621",
-      text_color: "#f5f5f5",
-    } as TelegramThemeParams,
+    setHeaderColor: vi.fn(),
+    setBackgroundColor: vi.fn(),
+    setBottomBarColor: vi.fn(),
     isVersionAtLeast: (wanted: string) => {
       const [a = 0, b = 0] = version.split(".").map(Number);
       const [c = 0, d = 0] = wanted.split(".").map(Number);
@@ -63,6 +62,15 @@ function webAppAt(version: string, overrides: Partial<TelegramWebApp> = {}) {
   return { webApp: webApp as Mutable<typeof webApp>, fire };
 }
 
+/** The palette's chrome tokens, inline (jsdom does not apply styles/tokens.css). */
+function setChromeTokens(root: HTMLElement): void {
+  root.style.setProperty("--tg-header", "#0B63CE");
+  root.style.setProperty("--tg-background", "#f5f9ff");
+  root.style.setProperty("--tg-bottom-bar", "#ffffff");
+  root.style.setProperty("--tg-button", "#ffd87a");
+  root.style.setProperty("--tg-button-text", "#00163a");
+}
+
 function telegramWindow(webApp: TelegramWebApp): Window {
   return Object.assign(Object.create(window) as Window, { Telegram: { WebApp: webApp } });
 }
@@ -73,27 +81,35 @@ afterEach(() => {
 });
 
 describe("the Telegram adapter on a current client", () => {
-  it("maps themeParams onto the colour tokens and follows themeChanged", () => {
-    const { webApp, fire } = webAppAt("8.0");
+  it("stays light in a dark Telegram and paints the client's chrome in the palette", () => {
+    const { webApp } = webAppAt("8.0");
     const platform = detectPlatform(telegramWindow(webApp));
     const root = document.documentElement;
+    setChromeTokens(root);
 
-    const stop = platform.applyTheme(root);
-    expect(root.dataset["theme"]).toBe("dark");
-    expect(root.style.getPropertyValue("--color-bg")).toBe("#0e1621");
-    expect(root.style.getPropertyValue("--color-surface")).toBe("#17212b");
-    expect(root.style.getPropertyValue("--color-text")).toBe("#f5f5f5");
-
-    webApp.colorScheme = "light";
-    webApp.themeParams = { bg_color: "#ffffff", text_color: "#000000" };
-    fire("themeChanged");
+    platform.applyTheme(root);
+    expect(webApp.colorScheme).toBe("dark");
+    expect(platform.colorScheme()).toBe("light");
     expect(root.dataset["theme"]).toBe("light");
-    expect(root.style.getPropertyValue("--color-bg")).toBe("#ffffff");
-    expect(root.style.getPropertyValue("--color-text")).toBe("#000000");
-
-    stop();
-    expect(webApp.offEvent).toHaveBeenCalledWith("themeChanged", expect.any(Function));
     expect(root.style.getPropertyValue("--color-bg")).toBe("");
+    expect(webApp.setHeaderColor).toHaveBeenCalledWith("#0b63ce");
+    expect(webApp.setBackgroundColor).toHaveBeenCalledWith("#f5f9ff");
+    expect(webApp.setBottomBarColor).toHaveBeenCalledWith("#ffffff");
+    expect(webApp.MainButton.setParams).toHaveBeenCalledWith({ color: "#ffd87a", text_color: "#00163a" });
+    expect(webApp.onEvent).not.toHaveBeenCalledWith("themeChanged", expect.any(Function));
+  });
+
+  it("leaves the chrome alone on a client too old to take colours", () => {
+    const { webApp } = webAppAt("6.0");
+    const platform = detectPlatform(telegramWindow(webApp));
+    const root = document.documentElement;
+    setChromeTokens(root);
+
+    platform.applyTheme(root);
+    expect(root.dataset["theme"]).toBe("light");
+    expect(webApp.setHeaderColor).not.toHaveBeenCalled();
+    expect(webApp.setBackgroundColor).not.toHaveBeenCalled();
+    expect(webApp.setBottomBarColor).not.toHaveBeenCalled();
   });
 
   it("parses the launch's startapp parameter", () => {
@@ -246,12 +262,19 @@ describe("parseStartParam", () => {
   );
 });
 
-describe("themeTokens", () => {
-  it("takes only plain hex colours, so nothing Telegram sends can inject CSS", () => {
-    expect(
-      themeTokens({ bg_color: "red;}body{display:none", text_color: "#123", hint_color: "#AABBCCDD" }),
-    ).toEqual({ "--color-text": "#123", "--color-text-muted": "#AABBCCDD", "--color-line": "#AABBCCDD" });
-    expect(themeTokens(undefined)).toEqual({});
+describe("readChrome", () => {
+  it("passes only a plain #RRGGBB to Telegram", () => {
+    const root = document.documentElement;
+    setChromeTokens(root);
+    root.style.setProperty("--tg-header", "red;}body{display:none");
+    root.style.setProperty("--tg-background", "#abc");
+    expect(readChrome(root)).toEqual({
+      header: null,
+      background: null,
+      bottomBar: "#ffffff",
+      button: "#ffd87a",
+      buttonText: "#00163a",
+    });
   });
 });
 

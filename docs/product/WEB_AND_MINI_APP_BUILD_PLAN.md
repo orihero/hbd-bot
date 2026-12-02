@@ -935,8 +935,9 @@ the website; the adapter (`webapp/src/platform/`) is chosen at runtime.
   stops further exchanges for the launch (the screen says "reopen the app"). The progress
   stream is read with `fetch` (`api/stream.ts`: `Last-Event-ID` resume, `retry:`, give-up on
   a 4xx, one renewal on 401), since `EventSource` cannot send the header.
-- **Native controls.** `themeParams` → the `--color-*` tokens (hex values only), following
-  `themeChanged`; MainButton is every screen's `PrimaryBar`; BackButton walks the wizard (step 1
+- **Native controls.** Always light (2026-12-01, MOCKUP_SPEC "Superseded 2026-12-01"): `themeParams`
+  are no longer followed; the palette's `--tg-*` hex tokens paint the header, background, bottom
+  bar and MainButton (`platform/theme.ts`); MainButton is every screen's `PrimaryBar`; BackButton walks the wizard (step 1
   → home), checkout → lyrics, order/player → library, library → home, hidden on home; vertical
   swipes are locked on MA-6 only (MA-4's "Tahrirlash" textarea, the other place the spec locks
   them, is not built yet — see "Not done"); haptics on a tile, a paid payment, a delivered or failed song, a

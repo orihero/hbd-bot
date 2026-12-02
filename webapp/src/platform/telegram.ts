@@ -1,5 +1,5 @@
 import { parseStartParam } from "./launch";
-import { type TelegramThemeParams, themeTokens, writeThemeTokens } from "./theme";
+import { readChrome } from "./theme";
 import type { ColorScheme, HapticKind, Platform, PrimaryAction } from "./types";
 import { onVisible } from "./web";
 
@@ -15,10 +15,12 @@ export interface TelegramWebApp {
   readonly initDataUnsafe?: { readonly start_param?: string };
   readonly version?: string;
   readonly colorScheme: ColorScheme;
-  readonly themeParams?: TelegramThemeParams;
   readonly isVersionAtLeast?: (version: string) => boolean;
   readonly ready: () => void;
   readonly expand: () => void;
+  readonly setHeaderColor?: (color: string) => void;
+  readonly setBackgroundColor?: (color: string) => void;
+  readonly setBottomBarColor?: (color: string) => void;
   readonly openLink: (url: string, options?: { readonly try_instant_view?: boolean }) => void;
   readonly openTelegramLink?: (url: string) => void;
   readonly onEvent?: (eventType: string, handler: () => void) => void;
@@ -33,6 +35,7 @@ export interface TelegramWebApp {
     readonly hideProgress: () => void;
     readonly onClick: (callback: () => void) => void;
     readonly offClick: (callback: () => void) => void;
+    readonly setParams?: (params: { readonly color?: string; readonly text_color?: string }) => void;
   };
   readonly BackButton: {
     readonly show: () => void;
@@ -64,6 +67,8 @@ interface TelegramHost {
  * below it gets the web fallback, never the call.
  */
 export const MIN_VERSION = {
+  chromeColors: "6.1",
+  bottomBarColor: "7.10",
   haptics: "6.1",
   verticalSwipes: "7.7",
   shareToStory: "7.8",
@@ -104,19 +109,34 @@ export function createTelegramPlatform(webApp: TelegramWebApp, doc: Document = d
       webApp.expand();
     },
     colorScheme() {
-      return webApp.colorScheme;
+      return "light";
     },
     applyTheme(root) {
-      const apply = () => {
-        root.dataset["theme"] = webApp.colorScheme === "dark" ? "dark" : "light";
-        writeThemeTokens(root, themeTokens(webApp.themeParams));
+      // Always light, whatever Telegram's own theme is (platform/theme.ts): paint the client's
+      // chrome in the palette instead of following themeParams.
+      root.dataset["theme"] = "light";
+      const chrome = readChrome(root);
+      const call = (fn: ((color: string) => void) | undefined, color: string | null) => {
+        if (fn === undefined || color === null) return;
+        try {
+          fn(color);
+        } catch {
+          /* An old client throws WebAppMethodUnsupported; its default colours stay. */
+        }
       };
-      apply();
-      webApp.onEvent?.("themeChanged", apply);
-      return () => {
-        webApp.offEvent?.("themeChanged", apply);
-        writeThemeTokens(root, {});
-      };
+      if (atLeast(MIN_VERSION.chromeColors)) {
+        call(webApp.setHeaderColor, chrome.header);
+        call(webApp.setBackgroundColor, chrome.background);
+      }
+      if (atLeast(MIN_VERSION.bottomBarColor)) call(webApp.setBottomBarColor, chrome.bottomBar);
+      if (chrome.button !== null && chrome.buttonText !== null) {
+        try {
+          webApp.MainButton.setParams?.({ color: chrome.button, text_color: chrome.buttonText });
+        } catch {
+          /* Telegram's own button colour stays. */
+        }
+      }
+      return () => undefined;
     },
     setPrimaryAction(action: PrimaryAction | null) {
       const button = webApp.MainButton;

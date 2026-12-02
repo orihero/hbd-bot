@@ -4,9 +4,9 @@
   flex-direction: column;
 }
 
-/* -- hero (navy band, split 6/6 on desktop) ------------------------------------------------ */
+/* -- hero (split 6/6 on desktop) ------------------------------------------------ */
 .hero {
-  background: var(--hero-gradient);
+  background: var(--hero-bg);
   color: var(--band-text);
   overflow: hidden;
 }
@@ -35,9 +35,9 @@
   min-height: 34px;
   padding: 4px 14px;
   border-radius: 17px;
-  background: rgb(255 216 122 / 14%);
-  border: 1px solid rgb(255 216 122 / 50%);
-  color: var(--bayram-gold-300);
+  background: var(--eyebrow-bg);
+  border: 1px solid var(--eyebrow-line);
+  color: var(--eyebrow-text);
   font-size: 0.875rem;
   font-weight: 800;
   display: flex;
@@ -62,15 +62,15 @@
 
 .tryIt {
   max-width: 560px;
-  background: var(--bayram-white);
-  color: var(--bayram-ink);
+  background: var(--color-surface);
+  color: var(--color-text);
   border-radius: 22px;
   padding: 10px;
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
   box-shadow:
-    0 0 0 4px rgb(0 173 255 / 35%),
+    var(--tryit-ring),
     var(--shadow-raised);
 }
 
@@ -82,12 +82,12 @@
   padding: 6px 12px;
   font-size: 0.75rem;
   font-weight: 800;
-  color: var(--bayram-ink-muted);
+  color: var(--color-text-muted);
 }
 
 .trySelectField {
   flex-basis: 150px;
-  border-left: 1px solid var(--bayram-line);
+  border-left: 1px solid var(--color-line);
 }
 
 .tryInput,
@@ -95,7 +95,7 @@
   border: 0;
   padding: 2px 0 0;
   background: transparent;
-  color: var(--bayram-ink);
+  color: var(--color-text);
   font-size: 1.1875rem;
   font-weight: 800;
   min-height: 36px;
@@ -117,8 +117,9 @@
   min-height: 58px;
   border: 0;
   border-radius: 16px;
-  background: var(--bayram-gold-300);
-  color: var(--bayram-navy-900);
+  background: var(--cta-bg);
+  color: var(--cta-text);
+  box-shadow: var(--cta-shadow);
   padding: 0 var(--space-4);
   white-space: nowrap;
   font-size: 1.0625rem;
@@ -145,11 +146,9 @@
   aspect-ratio: 1;
   border-radius: 50%;
   border: 6px solid var(--band-glow);
-  box-shadow:
-    0 0 60px rgb(0 173 255 / 60%),
-    inset 0 0 40px rgb(0 173 255 / 35%);
+  box-shadow: var(--robot-glow);
   object-fit: cover;
-  background: var(--band-bg-raised);
+  background: var(--bayram-navy-900);
 }
 
 /* -- sections -------------------------------------------------------------------------------- */
@@ -200,8 +199,8 @@
   width: 48px;
   height: 48px;
   border-radius: 24px;
-  background: var(--bayram-navy-900);
-  color: var(--bayram-gold-300);
+  background: var(--badge-bg);
+  color: var(--badge-text);
   font-size: 1.5rem;
   font-weight: 900;
   display: flex;
@@ -265,12 +264,12 @@
   min-width: 0;
   padding: var(--space-8);
   border-radius: 24px;
-  background: var(--band-bg);
-  color: var(--band-text);
+  background: var(--feature-bg);
+  color: var(--feature-text);
   display: flex;
   flex-direction: column;
   gap: 14px;
-  box-shadow: inset 0 0 0 2px var(--band-line);
+  box-shadow: inset 0 0 0 2px var(--feature-line);
 }
 
 .priceLabel {
@@ -278,7 +277,7 @@
   font-weight: 800;
   letter-spacing: 1px;
   text-transform: uppercase;
-  color: var(--band-text-faint);
+  color: var(--feature-text-faint);
 }
 
 .priceAmount {
@@ -286,18 +285,18 @@
   font-weight: 900;
   letter-spacing: -1px;
   line-height: 1;
-  color: var(--bayram-gold-300);
+  color: var(--feature-accent);
   font-variant-numeric: tabular-nums;
 }
 
 .priceHonesty {
   margin: 0;
-  color: var(--band-text-muted);
+  color: var(--feature-text-muted);
 }
 
 .priceRail {
   font-size: 0.875rem;
-  color: var(--band-text-faint);
+  color: var(--feature-text-faint);
 }
 
 .priceCta {
@@ -305,8 +304,9 @@
   min-height: var(--cta-height);
   border: 0;
   border-radius: var(--radius-button);
-  background: var(--bayram-gold-300);
-  color: var(--bayram-navy-900);
+  background: var(--cta-bg);
+  color: var(--cta-text);
+  box-shadow: var(--cta-shadow);
   font-weight: 900;
   font-size: 1.0625rem;
 }
@@ -314,14 +314,16 @@
 .priceCta:focus-visible,
 .trySubmit:focus-visible,
 .telegramCta:focus-visible {
-  outline-color: var(--bayram-sky-500);
+  outline-color: var(--color-focus);
 }
 
 /* -- Telegram band + footer ----------------------------------------------------------------- */
 .telegram {
   margin-top: var(--space-12);
-  background: var(--band-bg);
-  color: var(--band-text);
+  background: var(--feature-bg);
+  color: var(--feature-text);
+  border-top: 1px solid var(--feature-line);
+  border-bottom: 1px solid var(--feature-line);
 }
 
 .telegramInner {
@@ -359,7 +361,7 @@
 
 .telegramBody {
   margin: 0;
-  color: var(--band-text-muted);
+  color: var(--feature-text-muted);
   overflow-wrap: anywhere;
 }
 
@@ -367,8 +369,8 @@
   min-height: 52px;
   padding: 0 var(--space-6);
   border-radius: 16px;
-  background: var(--band-glow);
-  color: var(--bayram-navy-900);
+  background: var(--secondary-cta-bg);
+  color: var(--secondary-cta-text);
   display: inline-flex;
   align-items: center;
   font-weight: 900;

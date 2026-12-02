@@ -15,8 +15,8 @@
 .banner {
   margin: 0;
   padding: var(--space-2) var(--gutter);
-  background: var(--bayram-gold-100);
-  color: var(--bayram-gold-900);
+  background: var(--color-mark-bg);
+  color: var(--color-mark-text);
   font-size: 0.8125rem;
   font-weight: 700;
   line-height: 1.35;
@@ -25,6 +25,8 @@
 .header {
   background: var(--band-bg);
   color: var(--band-text);
+  border-bottom: 1px solid var(--band-line);
+  backdrop-filter: saturate(1.4) blur(8px);
 }
 
 .inner {
@@ -62,7 +64,7 @@
 }
 
 .wordmarkGold {
-  color: var(--bayram-gold-300);
+  color: var(--band-accent);
 }
 
 .nav {

@@ -65,8 +65,9 @@
 }
 
 .primary {
-  background: var(--color-highlight);
-  color: var(--color-on-accent);
+  background: var(--cta-bg);
+  color: var(--cta-text);
+  box-shadow: var(--cta-shadow);
 }
 
 .secondary {

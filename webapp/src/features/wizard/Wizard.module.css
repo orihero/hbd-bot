@@ -121,7 +121,7 @@
 }
 
 .sectionHook {
-  box-shadow: inset 0 0 0 2px var(--bayram-sky-500);
+  box-shadow: inset 0 0 0 2px var(--color-accent);
 }
 
 .sectionLabel {
@@ -183,5 +183,5 @@
   font-size: 1.0625rem;
   font-weight: 900;
   white-space: nowrap;
-  color: var(--bayram-gold-300);
+  color: var(--band-accent);
 }

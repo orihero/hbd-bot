@@ -4,6 +4,8 @@
   z-index: 5;
   background: var(--band-bg);
   color: var(--band-text);
+  border-top: 1px solid var(--band-line);
+  backdrop-filter: saturate(1.4) blur(8px);
   padding: var(--space-3) var(--gutter) calc(var(--space-4) + env(safe-area-inset-bottom));
   margin-top: auto;
 }
@@ -29,8 +31,9 @@
   padding: 0 var(--space-4);
   border: 0;
   border-radius: var(--radius-button);
-  background: var(--bayram-gold-300);
-  color: var(--bayram-navy-900);
+  background: var(--cta-bg);
+  color: var(--cta-text);
+  box-shadow: var(--cta-shadow);
   font-weight: 900;
   font-size: 1.0625rem;
   display: inline-flex;
@@ -45,7 +48,7 @@
 }
 
 .button:focus-visible {
-  outline-color: var(--bayram-sky-500);
+  outline-color: var(--color-focus);
 }
 
 .dot {

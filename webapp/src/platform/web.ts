@@ -12,11 +12,8 @@ export function onVisible(doc: Document, listener: () => void): () => void {
 /** The website adapter: the app draws its own CTA, history is the back stack. */
 export function createWebPlatform(win: Window = window): Platform {
   let backListener: (() => void) | null = null;
-  const colorScheme = (): ColorScheme =>
-    typeof win.matchMedia === "function" &&
-    win.matchMedia("(prefers-color-scheme: light)").matches
-      ? "light"
-      : "dark";
+  /* Always light (styles/tokens.css): prefers-color-scheme is deliberately not consulted. */
+  const colorScheme = (): ColorScheme => "light";
   return {
     kind: "web",
     ready() {
