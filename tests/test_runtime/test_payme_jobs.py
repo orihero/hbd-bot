@@ -404,7 +404,10 @@ async def test_a_plan_settlement_is_announced_from_the_live_plan(
     """A plan grants no credit at purchase, so the sentence is about songs and an end date."""
     # Arrange
     public_ref = await _open_plan(rail, key="plan:1")
-    await _settle(rail, public_ref, now=clock.now)
+    # Settled NOW, not at _START: ``plan_for`` reads the plan against the store's real clock,
+    # and a 30-day plan bought on _START had lapsed by 2026-10-09, after which this test
+    # failed on the calendar alone.
+    await _settle(rail, public_ref, now=datetime.now(UTC))
 
     # Act
     await notify_payment_settled(_ctx(container, bot), public_ref)
