@@ -18,6 +18,8 @@ import { useDraft } from "./useDraft";
 import styles from "./Wizard.module.css";
 
 export type WizardStepNumber = 1 | 2 | 3 | 4;
+/** A required answer the customer pressed past: outlined in red, shaken, explained. */
+export type MissingPart = "occasion" | "name" | "genre" | "voice";
 const STEP_KEYS = ["occasion", "recipient", "sound", "lyrics"] as const;
 const TOTAL_STEPS = 4;
 
@@ -69,6 +71,30 @@ export function Wizard({ seed = null, onSeedUsed }: WizardProps) {
   const [nameError, setNameError] = useState<string | null>(null);
   const [noteError, setNoteError] = useState<string | null>(null);
   const [lyricError, setLyricError] = useState<string | null>(null);
+  const [missing, setMissing] = useState<ReadonlySet<MissingPart>>(() => new Set());
+  // Bumped on every press that found something missing: re-shakes and re-focuses it.
+  const [attempt, setAttempt] = useState(0);
+  const flagMissing = useCallback((parts: readonly MissingPart[]) => {
+    setMissing(new Set(parts));
+    setAttempt((n) => n + 1);
+  }, []);
+  const answered = useCallback((part: MissingPart) => {
+    setMissing((prev) => {
+      if (!prev.has(part)) return prev;
+      const next = new Set(prev);
+      next.delete(part);
+      return next;
+    });
+  }, []);
+  // Bring the first missing part into view and put the keyboard on it.
+  useEffect(() => {
+    if (attempt === 0) return;
+    const first = document.querySelector<HTMLElement>('[data-missing="true"]');
+    if (first === null) return;
+    if (typeof first.scrollIntoView === "function") first.scrollIntoView({ block: "center", behavior: "smooth" });
+    const target = first.matches("input, textarea, button") ? first : first.querySelector<HTMLElement>("button, input");
+    target?.focus({ preventScroll: true });
+  }, [attempt]);
 
   // Mirror the server's draft into the form whenever a new one arrives.
   const syncedVersion = useRef<string | null>(null);
@@ -97,9 +123,24 @@ export function Wizard({ seed = null, onSeedUsed }: WizardProps) {
     if (status === "ready" && step !== requested) navigate(PATHS.wizardStep(step), { replace: true });
   }, [status, step, requested]);
 
+  // A step change is navigated to from an effect, once the draft the save returned has been
+  // committed. Navigating straight after `await save()` re-rendered the router with the OLD
+  // draft still in state: the new step read as "ahead of the draft", the guard above sent it
+  // back, and every step needed a second press (owner report, 2026-12-02).
+  const [pendingStep, setPendingStep] = useState<{
+    readonly step: WizardStepNumber;
+    readonly replace: boolean;
+  } | null>(null);
+  useEffect(() => {
+    if (pendingStep === null) return;
+    setPendingStep(null);
+    navigate(PATHS.wizardStep(pendingStep.step), { replace: pendingStep.replace });
+  }, [pendingStep]);
+
   const goTo = useCallback((next: WizardStepNumber) => {
     setError(null);
-    navigate(PATHS.wizardStep(next));
+    setMissing(new Set());
+    setPendingStep({ step: next, replace: false });
   }, []);
 
   // Telegram's BackButton (M2) walks the steps; on the web the browser's Back does.
@@ -130,17 +171,13 @@ export function Wizard({ seed = null, onSeedUsed }: WizardProps) {
     [save, t],
   );
 
-  // The landing's two answers (or MA-1's tile): one create, then the furthest step they reach.
-  // The step is navigated to from an effect, once the saved draft has been committed: the
-  // router's store re-renders synchronously on navigate, and a render that still held the
-  // old (null) draft would read the new URL as "ahead of the draft" and send it back to 1.
+  // The landing's two answers (or MA-1's tile): one create, then the furthest step they reach,
+  // through the same committed-draft navigation as goTo.
   const seeded = useRef(false);
-  const [seedStep, setSeedStep] = useState<WizardStepNumber | null>(null);
-  useEffect(() => {
-    if (seedStep === null) return;
-    setSeedStep(null);
-    navigate(PATHS.wizardStep(seedStep), { replace: true });
-  }, [seedStep]);
+  const setSeedStep = useCallback(
+    (step: WizardStepNumber) => setPendingStep({ step, replace: true }),
+    [],
+  );
   useEffect(() => {
     if (seed === null || seeded.current || status !== "ready") return;
     seeded.current = true;
@@ -162,7 +199,7 @@ export function Wizard({ seed = null, onSeedUsed }: WizardProps) {
       }
       setSeedStep(saved === null ? 1 : furthestStep(saved) === 2 ? 2 : 3);
     });
-  }, [seed, status, persist, save, language, onSeedUsed]);
+  }, [seed, status, persist, save, language, onSeedUsed, setSeedStep]);
 
   const writeLyrics = useCallback(
     async (target: Draft) => {
@@ -216,7 +253,7 @@ export function Wizard({ seed = null, onSeedUsed }: WizardProps) {
     switch (step) {
       case 1: {
         if (occasion === null) {
-          setError(t("web.wizard.occasion.required"));
+          flagMissing(["occasion"]);
           return;
         }
         const saved = await persist({ occasion, uiLanguage: language, step: "name" });
@@ -228,6 +265,7 @@ export function Wizard({ seed = null, onSeedUsed }: WizardProps) {
         setNoteError(null);
         if (name.trim() === "") {
           setNameError(t("web.wizard.name.required"));
+          flagMissing(["name"]);
           return;
         }
         const saved = await persist({ recipientName: name, note, step: "genre" });
@@ -236,7 +274,10 @@ export function Wizard({ seed = null, onSeedUsed }: WizardProps) {
       }
       case 3: {
         if (sound.genre === null || sound.vocalGender === null) {
-          setError(t("web.wizard.sound.required"));
+          const parts: MissingPart[] = [];
+          if (sound.genre === null) parts.push("genre");
+          if (sound.vocalGender === null) parts.push("voice");
+          flagMissing(parts);
           return;
         }
         const answersChanged =
@@ -273,10 +314,9 @@ export function Wizard({ seed = null, onSeedUsed }: WizardProps) {
       : step === 4
         ? t("web.wizard.lyrics.approve")
         : t("web.wizard.continue");
-  const primaryDisabled =
-    (step === 2 && name.trim() === "") ||
-    (step === 3 && (sound.genre === null || sound.vocalGender === null)) ||
-    (step === 4 && (writing || draft?.lyrics == null));
+  // Never disabled for a missing answer: a press must say WHAT is missing (flagMissing), not
+  // do nothing. Only the lyric step waits — for words being written, or none written yet.
+  const primaryDisabled = step === 4 && (writing || draft?.lyrics == null);
 
   const priceAside =
     step === 4 && catalog !== null ? (
@@ -325,9 +365,12 @@ export function Wizard({ seed = null, onSeedUsed }: WizardProps) {
           <OccasionStep
             value={occasion}
             titleId={titleId}
+            isMissing={missing.has("occasion")}
+            attempt={attempt}
             onChange={(next) => {
               setOccasion(next);
               setError(null);
+              answered("occasion");
             }}
           />
         ) : step === 2 ? (
@@ -337,9 +380,12 @@ export function Wizard({ seed = null, onSeedUsed }: WizardProps) {
             titleId={titleId}
             nameError={nameError}
             noteError={noteError}
+            isNameMissing={missing.has("name")}
+            attempt={attempt}
             onName={(next) => {
               setName(next);
               setNameError(null);
+              answered("name");
             }}
             onNote={(next) => {
               setNote(next);
@@ -351,9 +397,14 @@ export function Wizard({ seed = null, onSeedUsed }: WizardProps) {
             value={{ ...sound, outputLanguage: defaultLanguage }}
             recipientName={recipient}
             titleId={titleId}
+            isGenreMissing={missing.has("genre")}
+            isVoiceMissing={missing.has("voice")}
+            attempt={attempt}
             onChange={(next) => {
               setSound(next);
               setError(null);
+              if (next.genre !== null) answered("genre");
+              if (next.vocalGender !== null) answered("voice");
             }}
           />
         ) : (

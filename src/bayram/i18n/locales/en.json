@@ -186,6 +186,8 @@
   "web.wizard.counter": "{count} / {limit}",
   "web.wizard.sound.cta": "✍️ Write the words",
   "web.wizard.sound.required": "Pick a style and a voice.",
+  "web.wizard.sound.genre_required": "Pick a style.",
+  "web.wizard.sound.voice_required": "Pick a voice.",
   "web.wizard.sound.checking": "One moment, checking…",
   "web.wizard.lyrics.disclaimer": "These are the exact words that will be sung. Nothing is recorded yet.",
   "web.wizard.lyrics.writes_left": "Tries left: {count}",

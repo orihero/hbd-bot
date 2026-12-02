@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useId, useRef } from "react";
 
 import { LANGUAGES } from "@/api/schemas";
 import { useApp } from "@/app/AppContext";
@@ -12,6 +12,7 @@ import {
   voiceLabel,
 } from "@/app/labels";
 import ui from "@/components/ui.module.css";
+import { useShake } from "@/components/useShake";
 
 import styles from "./Wizard.module.css";
 
@@ -26,16 +27,33 @@ export interface SoundStepProps {
   readonly onChange: (next: SoundChoice) => void;
   readonly recipientName: string | null;
   readonly titleId: string;
+  readonly isGenreMissing?: boolean;
+  readonly isVoiceMissing?: boolean;
+  /** Bumped on every press that found a part missing, so each one shakes again. */
+  readonly attempt?: number;
 }
 
 /** W-2 step 3 (MA-3): the ten genres, whose voice, and the song's language — one scroll. */
-export function SoundStep({ value, onChange, recipientName, titleId }: SoundStepProps) {
+export function SoundStep({
+  value,
+  onChange,
+  recipientName,
+  titleId,
+  isGenreMissing = false,
+  isVoiceMissing = false,
+  attempt = 0,
+}: SoundStepProps) {
   const { t, catalog } = useApp();
   const voiceTitle = useId();
   const languageTitle = useId();
   const genres = catalog?.genres ?? FALLBACK_GENRES;
   const voices = catalog?.voices ?? [...FALLBACK_VOICES];
   const languages = catalog?.languages.output ?? [...LANGUAGES];
+  const genreGroup = useRef<HTMLDivElement>(null);
+  const voiceGroup = useRef<HTMLDivElement>(null);
+  useShake(genreGroup, attempt, isGenreMissing);
+  useShake(voiceGroup, attempt, isVoiceMissing);
+  const invalid = (isMissing: boolean) => (isMissing ? (ui["invalidGroup"] ?? "") : "");
 
   return (
     <div className={ui["stack"]}>
@@ -43,7 +61,13 @@ export function SoundStep({ value, onChange, recipientName, titleId }: SoundStep
         <h1 id={titleId} className={ui["title"]}>
           {t("web.wizard.sound.genre_title")}
         </h1>
-        <div role="group" aria-labelledby={titleId} className={ui["chipGrid"]}>
+        <div
+          ref={genreGroup}
+          role="group"
+          aria-labelledby={titleId}
+          className={`${ui["chipGrid"] ?? ""} ${invalid(isGenreMissing)}`}
+          data-missing={isGenreMissing}
+        >
           {genres.map((genre) => (
             <button
               key={genre}
@@ -59,13 +83,24 @@ export function SoundStep({ value, onChange, recipientName, titleId }: SoundStep
             </button>
           ))}
         </div>
+        {isGenreMissing ? (
+          <p className={ui["error"]} role="alert">
+            {t("web.wizard.sound.genre_required")}
+          </p>
+        ) : null}
       </section>
 
       <section className={ui["stack"]}>
         <h2 id={voiceTitle} className={styles["question"]}>
           {t("web.wizard.sound.voice_title")}
         </h2>
-        <div role="group" aria-labelledby={voiceTitle} className={ui["segmented"]}>
+        <div
+          ref={voiceGroup}
+          role="group"
+          aria-labelledby={voiceTitle}
+          className={`${ui["segmented"] ?? ""} ${invalid(isVoiceMissing)}`}
+          data-missing={isVoiceMissing}
+        >
           {voices.map((voice) => (
             <button
               key={voice}
@@ -79,6 +114,11 @@ export function SoundStep({ value, onChange, recipientName, titleId }: SoundStep
             </button>
           ))}
         </div>
+        {isVoiceMissing ? (
+          <p className={ui["error"]} role="alert">
+            {t("web.wizard.sound.voice_required")}
+          </p>
+        ) : null}
       </section>
 
       <section className={ui["stack"]}>

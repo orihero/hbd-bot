@@ -186,6 +186,8 @@
   "web.wizard.counter": "{count} / {limit}",
   "web.wizard.sound.cta": "✍️ Soʻzlarni yozish",
   "web.wizard.sound.required": "Uslub va ovozni tanlang.",
+  "web.wizard.sound.genre_required": "Uslubni tanlang.",
+  "web.wizard.sound.voice_required": "Ovozni tanlang.",
   "web.wizard.sound.checking": "Bir soniya, tekshiryapmiz…",
   "web.wizard.lyrics.disclaimer": "Aynan shu soʻzlar kuylanadi. Hali hech narsa yozib olinmadi.",
   "web.wizard.lyrics.writes_left": "Yana {count} ta urinish",

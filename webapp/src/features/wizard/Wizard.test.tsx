@@ -59,11 +59,62 @@ describe("Wizard (W-2)", () => {
     expect(await screen.findByRole("textbox", { name: "Qoʻshiq kim uchun?" })).toBeInTheDocument();
   });
 
-  it("asks for an occasion before moving on", () => {
+  it("asks for an occasion before moving on, marking the group, and clears it once one is picked", () => {
     at("/yangi");
     renderWithApp(<Wizard />);
     fireEvent.click(primary("Davom etish"));
     expect(screen.getByRole("alert")).toHaveTextContent("Avval sababni tanlang.");
+    const group = screen.getByRole("group", { name: "Nimani nishonlayapmiz?" });
+    expect(group).toHaveAttribute("data-missing", "true");
+
+    fireEvent.click(within(group).getByRole("button", { name: /Toʻy|wedding/i }));
+    expect(group).toHaveAttribute("data-missing", "false");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("moves on with ONE press: the step it saved is not sent back by the stale draft", async () => {
+    // Owner report 2026-12-02: every step needed two presses. The URL went to the next step
+    // while the old draft was still in state, and the "ahead of the draft" guard undid it.
+    at("/yangi?step=2");
+    draftIdStore.set(DRAFT_ID);
+    const before = draft({ version: 2, step: "name" }, { occasion: "birthday" });
+    const after = draft({ version: 3, step: "genre" }, { occasion: "birthday", recipientName: "Malika" });
+    const api = fakeApi({ getDraft: () => ok(before), patchDraft: () => ok(after) });
+    renderWithApp(<Wizard />, api);
+
+    fireEvent.change(await screen.findByRole("textbox", { name: "Qoʻshiq kim uchun?" }), {
+      target: { value: "Malika" },
+    });
+    fireEvent.click(primary("Davom etish"));
+
+    expect(await screen.findByRole("group", { name: "Qoʻshiq qanday yangrasin?" })).toBeInTheDocument();
+    // Let every pending effect run: the page must still be on step 3.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(window.location.search).toBe("?step=3");
+    expect(screen.getByRole("group", { name: "Qoʻshiq qanday yangrasin?" })).toBeInTheDocument();
+    expect(api.patchDraft).toHaveBeenCalledTimes(1);
+  });
+
+  it("names each missing part of step 3 on its own, and clears each as it is chosen", async () => {
+    at("/yangi?step=3");
+    draftIdStore.set(DRAFT_ID);
+    const before = draft({ version: 3, step: "genre" }, { occasion: "birthday", recipientName: "Malika" });
+    const api = fakeApi({ getDraft: () => ok(before) });
+    renderWithApp(<Wizard />, api);
+
+    const genres = await screen.findByRole("group", { name: "Qoʻshiq qanday yangrasin?" });
+    const voices = screen.getByRole("group", { name: "Kim kuylasin?" });
+    fireEvent.click(primary("✍️ Soʻzlarni yozish"));
+
+    const alerts = screen.getAllByRole("alert").map((alert) => alert.textContent);
+    expect(alerts).toEqual(["Uslubni tanlang.", "Ovozni tanlang."]);
+    expect(genres).toHaveAttribute("data-missing", "true");
+    expect(voices).toHaveAttribute("data-missing", "true");
+    expect(api.patchDraft).not.toHaveBeenCalled();
+
+    fireEvent.click(within(genres).getByRole("button", { name: /Pop/ }));
+    expect(genres).toHaveAttribute("data-missing", "false");
+    expect(screen.getAllByRole("alert").map((alert) => alert.textContent)).toEqual(["Ovozni tanlang."]);
   });
 
   it("step 2 patches name and note at the version it read, and shows the server's refusal inline", async () => {
@@ -83,8 +134,13 @@ describe("Wizard (W-2)", () => {
     renderWithApp(<Wizard />, api);
 
     const name = await screen.findByRole("textbox", { name: "Qoʻshiq kim uchun?" });
-    // An empty name cannot continue.
-    expect(primary("Davom etish")).toHaveAttribute("aria-disabled", "true");
+    // An empty name does not continue — but the press says why instead of doing nothing.
+    expect(primary("Davom etish")).not.toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(primary("Davom etish"));
+    expect(screen.getByRole("alert")).toHaveTextContent("Ismni yozing.");
+    expect(name).toHaveAttribute("data-missing", "true");
+    expect(name).toHaveAttribute("aria-invalid", "true");
+    expect(api.patchDraft).not.toHaveBeenCalled();
     fireEvent.change(name, { target: { value: "Malika" } });
     fireEvent.change(screen.getByRole("textbox", { name: /Malika/ }), {
       target: { value: "U gullarni yaxshi koʻradi" },

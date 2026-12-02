@@ -247,3 +247,20 @@
   flex-direction: column;
   gap: var(--space-3);
 }
+
+/*
+ * A required part the customer has not answered yet, after they pressed the primary button:
+ * a red outline round the whole group (chips) or field, with `.error` text under it.
+ */
+.invalidGroup {
+  border-radius: var(--radius-card);
+  outline: 2px solid var(--color-danger);
+  outline-offset: 6px;
+}
+
+.input.invalidGroup,
+.textarea.invalidGroup {
+  outline: 0;
+  border-color: var(--color-danger);
+  box-shadow: 0 0 0 1px var(--color-danger);
+}

@@ -1,7 +1,8 @@
-import { useId } from "react";
+import { useId, useRef } from "react";
 
 import { useApp } from "@/app/AppContext";
 import ui from "@/components/ui.module.css";
+import { useShake } from "@/components/useShake";
 
 import styles from "./Wizard.module.css";
 
@@ -13,6 +14,9 @@ export interface RecipientStepProps {
   readonly nameError: string | null;
   readonly noteError: string | null;
   readonly titleId: string;
+  /** The customer pressed on with no name: outline and shake the field (nameError says why). */
+  readonly isNameMissing?: boolean;
+  readonly attempt?: number;
 }
 
 const EXAMPLE_CHIPS = ["chip_mum", "chip_friend", "chip_laughs"] as const;
@@ -26,6 +30,8 @@ export function RecipientStep({
   nameError,
   noteError,
   titleId,
+  isNameMissing = false,
+  attempt = 0,
 }: RecipientStepProps) {
   const { t, catalog } = useApp();
   const nameId = useId();
@@ -37,6 +43,8 @@ export function RecipientStep({
   const nameMax = catalog?.limits.recipientNameMaxChars ?? 40;
   const noteMax = catalog?.limits.noteMaxChars ?? 600;
   const trimmed = name.trim();
+  const nameInput = useRef<HTMLInputElement>(null);
+  useShake(nameInput, attempt, isNameMissing);
 
   const insert = (text: string) => {
     const joined = note.trim() === "" ? text : `${note.trimEnd()} ${text}`;
@@ -50,8 +58,10 @@ export function RecipientStep({
           {t("web.wizard.name.label")}
         </label>
         <input
+          ref={nameInput}
           id={nameId}
-          className={ui["input"]}
+          className={`${ui["input"] ?? ""} ${isNameMissing ? (ui["invalidGroup"] ?? "") : ""}`}
+          data-missing={isNameMissing}
           value={name}
           maxLength={nameMax}
           autoComplete="off"

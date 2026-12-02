@@ -190,6 +190,8 @@
   "web.wizard.counter": "{count} / {limit}",
   "web.wizard.sound.cta": "✍️ Написать слова",
   "web.wizard.sound.required": "Выберите стиль и голос.",
+  "web.wizard.sound.genre_required": "Выберите стиль.",
+  "web.wizard.sound.voice_required": "Выберите голос.",
   "web.wizard.sound.checking": "Секунду, проверяем…",
   "web.wizard.lyrics.disclaimer": "Споют именно эти слова. Пока ничего не записано.",
   "web.wizard.lyrics.writes_left": "Осталось попыток: {count}",
