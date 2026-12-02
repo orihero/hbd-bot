@@ -11,7 +11,7 @@ The admin panel's and the gateway's contract, unchanged (``bayram.admin.routers.
   that body for ``degraded``.
 
 Neither path is reachable from the internet: the Caddy sites for ``app.`` and the apex do not
-route them (deploy/caddy/app.bayrambot.uz.caddy).
+route them (deploy/caddy/bayrambot.uz.caddy).
 """
 
 from __future__ import annotations

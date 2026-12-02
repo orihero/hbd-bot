@@ -329,6 +329,6 @@ def refuse_insecure_origins(settings: WebApiSettings) -> None:
     if insecure:
         raise ConfigError(
             f"These web API origins are not https in production: {', '.join(insecure)}. Set "
-            "them to https://app.bayrambot.uz and https://bayrambot.uz.",
+            "BAYRAM_WEBAPI_PUBLIC_ORIGIN to https://bayrambot.uz (the share origin defaults to it).",
             context={"variables": insecure},
         )

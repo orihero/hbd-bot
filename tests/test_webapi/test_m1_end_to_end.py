@@ -393,7 +393,7 @@ async def test_a_web_buyer_goes_from_an_anonymous_draft_to_a_public_share_page(
     ref = checkout["intentRef"]
     amount = checkout["amountMinor"]
     assert checkout["checkoutUrl"].startswith("https://checkout.rhmt.test/")
-    assert world.rhmt.calls[0].return_url == f"https://app.bayrambot.uz/o/{ref}"
+    assert world.rhmt.calls[0].return_url == f"https://bayrambot.uz/o/{ref}"
     before = (await web.get(f"/api/payments/{ref}")).json()
     assert before["isPaid"] is False
     # The buyer's browser comes back to /o/<ref>, which the SPA shell serves.

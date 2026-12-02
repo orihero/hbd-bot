@@ -398,7 +398,7 @@ async def test_a_bot_purchase_carries_no_return_url_of_its_own() -> None:
 @pytest.mark.parametrize(
     ("channel", "expected"),
     [
-        (SaleChannel.WEB, "https://app.bayrambot.uz/o/ab12"),
+        (SaleChannel.WEB, "https://bayrambot.uz/o/ab12"),
         (SaleChannel.MINIAPP, "https://t.me/bayram_uzbot/app?startapp=o_ab12"),
     ],
 )

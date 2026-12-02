@@ -1,39 +1,51 @@
-# The apex, bayrambot.uz: public share pages ONLY (WEB_AND_MINI_APP_BUILD_PLAN §2). Appended to
-# /etc/caddy/Caddyfile on the host, like the other site files.
+# The web + Mini App origin, bayrambot.uz (owner, 2026-12-03: "the website should serve
+# directly from" the bare domain; WEB_AND_MINI_APP_BUILD_PLAN §2 first put it on app.). Appended to
+# /etc/caddy/Caddyfile on the host, like pay.bayrambot.uz.caddy — a single file with no `import`.
 #
-# Same topology as pay.bayrambot.uz.caddy and app.bayrambot.uz.caddy: the Cloudflare Tunnel
-# `aizu-vds` delivers `bayrambot.uz -> http://127.0.0.1:80` (a published application route added
-# in the Zero Trust dashboard — docs/deployment/13-webapi.md section 4), and `http://` on the site
-# address is load-bearing for the reason those files give.
+# CADDY IS NOT REACHED FROM THE INTERNET DIRECTLY. Every public request arrives through the
+# remotely-managed Cloudflare Tunnel `aizu-vds` (published application routes for bayrambot.uz,
+# www.bayrambot.uz and app.bayrambot.uz -> http://127.0.0.1:80, in the dashboard — nothing in
+# this repository creates them; docs/deployment/13-webapi.md section 4).
 #
-# WHAT IS PUBLIC HERE: /g/<code> (the share page, server-filled share.html, no recipient name),
-# /g/<code>/audio and /g/<code>/lyrics, all served by bayram-webapi; /assets/* — the built
-# bundle's content-hashed JS/CSS/fonts the share page loads (script-src 'self' on the apex) and
-# the generic og:image card; plus a robots.txt answered by Caddy itself. EVERYTHING ELSE IS 404
-# — no SPA shell, no /api, no /m/, no probes — so the apex can never become a second origin for
-# the app's cookies or API. /assets/* carries no data: it is the same public bundle app. serves.
+# `http://` ON THE SITE ADDRESS IS LOAD-BEARING: the tunnel speaks plain HTTP to 127.0.0.1:80,
+# and a bare `bayrambot.uz { ... }` would turn on automatic HTTPS and answer every tunnelled
+# request with a 308 to itself (observed on pay.bayrambot.uz). Cloudflare terminates TLS.
+#
+# WHAT IS PUBLIC. Everything the web API serves EXCEPT its probes: the SPA shell and its hashed
+# assets, /api/*, the signed /m/* media links and the /g/ share pages (one origin now: the share
+# origin defaults to the public one). /healthz and /readyz stay on the loopback, where
+# bayram-release reaches them, exactly as on the pay host.
+#
+# HEADERS. The application sets CSP (frame-ancestors for Telegram's web clients), nosniff,
+# Referrer-Policy and Cache-Control on every response; Caddy adds none and strips none.
+#
+# CLIENT IP. Two hops sit in front of the app — Cloudflare, then this Caddy — so the web API runs
+# with BAYRAM_WEBAPI_TRUSTED_PROXY_HOPS=2.
 
 http://bayrambot.uz {
-	handle /g/* {
-		reverse_proxy 127.0.0.1:8092
+	@probes path /healthz /readyz
+	handle @probes {
+		respond 404
 	}
 
-	handle /assets/* {
-		reverse_proxy 127.0.0.1:8092
-	}
-
-	# Nothing is indexed. A share link is a person's song sent to a person; it is reachable by
-	# whoever holds the link and should not be findable by anyone else. The SEO occasion pages
-	# (M3) will change this line deliberately.
+	# The landing page may be indexed; a share link, a media link, an order page and the API may
+	# not. A share link is a person's song sent to a person (every /g/ answer also carries
+	# X-Robots-Tag: noindex).
 	handle /robots.txt {
 		header Content-Type "text/plain; charset=utf-8"
 		respond "User-agent: *
-Disallow: /
+Disallow: /g/
+Disallow: /m/
+Disallow: /o/
+Disallow: /api/
 " 200
 	}
 
 	handle {
-		respond 404
+		reverse_proxy 127.0.0.1:8092 {
+			# SSE progress streams must not be buffered.
+			flush_interval -1
+		}
 	}
 
 	# The URI is DELETED from every access-log line. A /m/{exp}/{sig}/{key} path is a bearer
@@ -49,4 +61,10 @@ Disallow: /
 			request>headers>Referer delete
 		}
 	}
+}
+
+# The old names: www and the first plan's app. host both send people to the one origin. 308
+# keeps the method, so nothing that POSTs here (nothing should) is silently turned into a GET.
+http://www.bayrambot.uz, http://app.bayrambot.uz {
+	redir https://bayrambot.uz{uri} 308
 }

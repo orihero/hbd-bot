@@ -37,7 +37,7 @@ __all__ = [
 
 
 #: The web order page. ``<ref>`` is the intent's ``public_ref``.
-WEB_RETURN_TEMPLATE: Final[str] = "https://app.bayrambot.uz/o/{ref}"
+WEB_RETURN_TEMPLATE: Final[str] = "https://bayrambot.uz/o/{ref}"
 #: The Mini App direct link. ``startapp`` takes at most 64 characters of ``[A-Za-z0-9_-]``.
 MINIAPP_RETURN_TEMPLATE: Final[str] = "https://t.me/bayram_uzbot/app?startapp=o_{ref}"
 

@@ -199,7 +199,7 @@ async def test_a_signed_in_buyer_gets_a_rahmat_page_for_their_draft(
     assert body["currency"] == wizard.container.settings.kit_currency
     assert body["orderPath"] == f"/o/{ref}"
     assert body["willStartSong"] is True
-    assert rhmt.calls[0].return_url == f"https://app.bayrambot.uz/o/{ref}"
+    assert rhmt.calls[0].return_url == f"https://bayrambot.uz/o/{ref}"
     assert rhmt.calls[0].invoice_id == ref
 
 

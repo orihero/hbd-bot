@@ -238,7 +238,7 @@ async def test_a_per_purchase_return_url_is_refused_before_any_intent_is_opened(
     """
     # Arrange
     opener = FakeOpener()
-    request = replace(_request(), return_url=lambda ref: f"https://app.bayrambot.uz/o/{ref}")
+    request = replace(_request(), return_url=lambda ref: f"https://bayrambot.uz/o/{ref}")
 
     # Act
     charged = await _provider(opener).charge(request)

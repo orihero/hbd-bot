@@ -55,7 +55,7 @@ def _request(**extra: Any) -> PurchaseRequest:
 # -- the derivation ----------------------------------------------------------
 def test_the_web_and_miniapp_urls_are_the_allow_listed_templates() -> None:
     ref = "0123456789abcdef01234567"
-    assert return_url_for(SaleChannel.WEB, ref) == f"https://app.bayrambot.uz/o/{ref}"
+    assert return_url_for(SaleChannel.WEB, ref) == f"https://bayrambot.uz/o/{ref}"
     assert (
         return_url_for(SaleChannel.MINIAPP, ref)
         == f"https://t.me/bayram_uzbot/app?startapp=o_{ref}"
@@ -106,7 +106,7 @@ async def test_a_web_purchase_returns_to_its_own_order_by_the_intents_ref() -> N
 
     assert isinstance(res, Ok)
     # ``ref_rhmt_123456`` is the ref FakeOpener mints — the INTENT's, not anything requested.
-    assert client.invoice_calls[0]["return_url"] == "https://app.bayrambot.uz/o/ref_rhmt_123456"
+    assert client.invoice_calls[0]["return_url"] == "https://bayrambot.uz/o/ref_rhmt_123456"
 
 
 async def test_a_miniapp_purchase_returns_to_the_mini_app() -> None:
