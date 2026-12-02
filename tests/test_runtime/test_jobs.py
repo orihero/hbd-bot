@@ -21,7 +21,7 @@ from aiogram import Bot
 from aiogram.exceptions import TelegramForbiddenError
 from aiogram.fsm.storage.base import StorageKey
 from aiogram.fsm.storage.memory import MemoryStorage
-from aiogram.methods import EditMessageText
+from aiogram.methods import DeleteMessage, EditMessageText
 from arq.worker import Retry
 
 from bayram.bot.i18n import translate
@@ -230,7 +230,7 @@ async def test_the_progress_message_is_deleted_once_the_song_has_landed(
     await generate_and_deliver(_ctx(container, bot), str(order.id), CHAT_ID, MESSAGE_ID)
 
     # Assert
-    deletes = session.named("DeleteMessage")
+    deletes = [call for call in session.named("DeleteMessage") if isinstance(call, DeleteMessage)]
     assert [(call.chat_id, call.message_id) for call in deletes] == [(CHAT_ID, MESSAGE_ID)]
     names = session.call_names
     assert names.index("SendAudio") < names.index("DeleteMessage")

@@ -19,7 +19,7 @@ from __future__ import annotations
 from aiogram import Bot, Dispatcher
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.fsm.context import FSMContext
-from aiogram.methods import DeleteMessage, EditMessageReplyMarkup, SendMessage
+from aiogram.methods import DeleteMessage, EditMessageReplyMarkup, EditMessageText, SendMessage
 from aiogram.types import Audio, CallbackQuery, Chat, Message, Update, User
 
 from bayram.bot.callbacks import (
@@ -62,7 +62,7 @@ def deleted_ids(session: RecordingSession) -> list[int]:
     return [call.message_id for call in session.calls if isinstance(call, DeleteMessage)]
 
 
-def stripped_ids(session: RecordingSession) -> list[int]:
+def stripped_ids(session: RecordingSession) -> list[int | None]:
     return [call.message_id for call in session.calls if isinstance(call, EditMessageReplyMarkup)]
 
 
@@ -156,7 +156,11 @@ async def test_back_to_menu_on_the_song_never_deletes_the_song(
     assert session.named("SendMessage")
     assert SONG_ID not in deleted_ids(session)
     assert SONG_ID not in stripped_ids(session)
-    assert not [call for call in session.named("EditMessageText") if call.message_id == SONG_ID]
+    assert not [
+        call
+        for call in session.named("EditMessageText")
+        if isinstance(call, EditMessageText) and call.message_id == SONG_ID
+    ]
 
 
 async def test_retire_message_refuses_media_outright(bot: Bot, session: RecordingSession) -> None:
@@ -184,7 +188,9 @@ async def test_a_refused_delete_falls_back_to_stripping_the_keyboard(
 
     # Assert
     stripped = [
-        call for call in session.named("EditMessageReplyMarkup") if call.message_id == PRESSED_ON
+        call
+        for call in session.named("EditMessageReplyMarkup")
+        if isinstance(call, EditMessageReplyMarkup) and call.message_id == PRESSED_ON
     ]
     assert stripped
     assert stripped[0].reply_markup is None

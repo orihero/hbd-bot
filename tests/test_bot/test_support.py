@@ -772,7 +772,9 @@ def private_texts(session: RecordingSession) -> list[str]:
     return [
         call.text
         for call in session.calls
-        if isinstance(call, SendMessage | EditMessageText) and call.chat_id == CHAT_ID
+        if isinstance(call, SendMessage | EditMessageText)
+        and call.chat_id == CHAT_ID
+        and call.text is not None
     ]
 
 

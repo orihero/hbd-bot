@@ -78,15 +78,17 @@ async def handle_edit_menu(
             )
             await write_draft(state, draft)
         else:
-            draft = await read_draft(state)
-            if draft is None:
-                draft = WizardDraft(session_id=uuid4().hex, ui_language=language)
-                await write_draft(state, draft)
+            existing = await read_draft(state)
+            if existing is None:
+                existing = WizardDraft(session_id=uuid4().hex, ui_language=language)
+                await write_draft(state, existing)
+            draft = existing
     else:
-        draft = await read_draft(state)
-        if draft is None:
-            draft = WizardDraft(session_id=uuid4().hex, ui_language=language)
-            await write_draft(state, draft)
+        existing = await read_draft(state)
+        if existing is None:
+            existing = WizardDraft(session_id=uuid4().hex, ui_language=language)
+            await write_draft(state, existing)
+        draft = existing
 
     await present(
         callback,
@@ -190,9 +192,7 @@ def build_router() -> Router:
     router.callback_query.register(
         handle_edit_voice, EditSongCB.filter(F.action == EditAction.VOICE)
     )
-    router.callback_query.register(
-        handle_edit_name, EditSongCB.filter(F.action == EditAction.NAME)
-    )
+    router.callback_query.register(handle_edit_name, EditSongCB.filter(F.action == EditAction.NAME))
     router.callback_query.register(
         handle_edit_regenerate, EditSongCB.filter(F.action == EditAction.REGENERATE)
     )

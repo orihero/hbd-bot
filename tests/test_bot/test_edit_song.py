@@ -131,7 +131,9 @@ async def test_edit_menu_reconstructs_draft_from_delivered_order(
 
     # Customer starts and chooses language
     await send(edit_dispatcher, bot, "/start")
-    await press(edit_dispatcher, bot, LanguageCB(slot=LanguageSlot.UI, code=Language.UZ_LATN).pack())
+    await press(
+        edit_dispatcher, bot, LanguageCB(slot=LanguageSlot.UI, code=Language.UZ_LATN).pack()
+    )
 
     # Customer taps edit button on delivered song
     await press(
@@ -407,7 +409,9 @@ async def test_edit_name_prompts_new_name_and_regenerates_lyrics(
     order_reader.orders[order.id] = order
 
     await send(edit_dispatcher, bot, "/start")
-    await press(edit_dispatcher, bot, LanguageCB(slot=LanguageSlot.UI, code=Language.UZ_LATN).pack())
+    await press(
+        edit_dispatcher, bot, LanguageCB(slot=LanguageSlot.UI, code=Language.UZ_LATN).pack()
+    )
     await press(
         edit_dispatcher,
         bot,
@@ -430,6 +434,7 @@ async def test_edit_name_prompts_new_name_and_regenerates_lyrics(
     assert draft.recipient is not None
     assert draft.recipient.display == "Toshmat"
     assert draft.lyrics is not None
+    assert draft.lyrics.name_display is not None
     assert "Toshmat" in draft.lyrics.name_display
 
 
