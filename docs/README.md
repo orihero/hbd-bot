@@ -160,6 +160,10 @@ Written from the tree; nothing on it is on the host yet.
 - [`RESEARCH-user-chat-behaviour-2026-10.md`](research/RESEARCH-user-chat-behaviour-2026-10.md)
   — the funnel of all 355 users (paid or not) from the chat transcripts, by channel, with a
   ranked fix list.
+- [`SEO_AND_LLM_SEO_RESEARCH.md`](research/SEO_AND_LLM_SEO_RESEARCH.md) — SEO and LLM-SEO for
+  bayrambot.uz and the bot (2026-12): site audit, UZ keyword universe and seasonality,
+  competitors, prerender/hreflang/sitemap plan, AI-crawler policy, BotFather copy, legal and Yandex
+  checklists, 30/60/90 roadmap, raw evidence appendix.
 
 ### `audits/`
 
