@@ -7,15 +7,19 @@ import { DRAFT_ID, draft, fakeApi, fakeEventSource, ok, webPlatform } from "@/te
 import { App } from "./App";
 
 describe("matchRoute", () => {
-  it("maps every M1 path, and anything else to the landing", () => {
+  it("maps every app path, the registry's public pages, and anything else to notFound", () => {
     expect(matchRoute("/yangi")).toEqual({ name: "wizard" });
     expect(matchRoute("/tolov/")).toEqual({ name: "checkout" });
     expect(matchRoute("/kirish")).toEqual({ name: "login" });
     expect(matchRoute("/qoshiqlarim")).toEqual({ name: "library" });
     expect(matchRoute("/o/abc_123")).toEqual({ name: "order", ref: "abc_123" });
     expect(matchRoute(`/qoshiq/${DRAFT_ID}`)).toEqual({ name: "song", orderId: DRAFT_ID });
-    expect(matchRoute("/qoshiq/not-an-id")).toEqual({ name: "landing" });
-    expect(matchRoute("/anything")).toEqual({ name: "landing" });
+    expect(matchRoute("/")).toMatchObject({ name: "public", route: { page: "home", language: "uz_latn" } });
+    expect(matchRoute("/ru/")).toMatchObject({ name: "public", route: { path: "/ru/", language: "ru" } });
+    expect(matchRoute("/ru")).toMatchObject({ name: "public", route: { path: "/ru/", language: "ru" } });
+    expect(matchRoute("/uz-cyrl/")).toMatchObject({ name: "public", route: { language: "uz_cyrl" } });
+    expect(matchRoute("/qoshiq/not-an-id")).toEqual({ name: "notFound" });
+    expect(matchRoute("/anything")).toEqual({ name: "notFound" });
   });
 });
 
@@ -41,10 +45,49 @@ describe("App", () => {
     expect(await screen.findByRole("heading", { name: "Qoʻshiq qanday yangrasin?" })).toBeInTheDocument();
   });
 
-  it("switches the interface language from the header", async () => {
+  it("links each language to its own URL on a public page (SEO_AND_LLM_SEO_RESEARCH §5.3)", async () => {
     render(<App platform={webPlatform()} api={fakeApi()} eventSource={fakeEventSource} />);
-    fireEvent.click(screen.getByRole("button", { name: "Русский" }));
+    const russian = screen.getByRole("link", { name: "Русский" });
+    expect(russian).toHaveAttribute("href", "/ru/");
+    expect(screen.getByRole("link", { name: "Ўзбекча (кирилл)" })).toHaveAttribute("href", "/uz-cyrl/");
+    expect(screen.getByRole("link", { name: "Oʻzbekcha (lotin)" })).toHaveAttribute("aria-current", "page");
+
+    fireEvent.click(russian);
+
     await waitFor(() => expect(document.documentElement.lang).toBe("ru"));
+    expect(window.location.pathname).toBe("/ru/");
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Песня с именем близкого человека");
+    expect(document.title).toBe("Песня с именем на заказ — на день рождения, свадьбу · Bayram");
+  });
+
+  it("takes a public page's language from the URL, not storage, and remembers it", async () => {
+    window.localStorage.setItem("bayram.web.language", "en");
+    window.history.replaceState(null, "", "/uz-cyrl/");
+    render(<App platform={webPlatform()} api={fakeApi()} eventSource={fakeEventSource} />);
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Исмингиз куйланган қўшиқ");
+    await waitFor(() => expect(window.localStorage.getItem("bayram.web.language")).toBe("uz_cyrl"));
+    // The logo goes home in the reader's language.
+    expect(document.querySelector("header a")).toHaveAttribute("href", "/uz-cyrl/");
+  });
+
+  it("keeps the stored preference on an app route, where the switcher sets it", async () => {
+    window.localStorage.setItem("bayram.web.language", "ru");
+    window.history.replaceState(null, "", "/shartlar");
+    render(<App platform={webPlatform()} api={fakeApi()} eventSource={fakeEventSource} />);
+    await waitFor(() => expect(document.documentElement.lang).toBe("ru"));
+
+    fireEvent.click(screen.getByRole("button", { name: "English" }));
+
+    await waitFor(() => expect(document.documentElement.lang).toBe("en"));
+    expect(window.localStorage.getItem("bayram.web.language")).toBe("en");
+    expect(window.location.pathname).toBe("/shartlar");
+  });
+
+  it("answers an unknown path with the 404 page, linking home in every language", () => {
+    window.history.replaceState(null, "", "/tugilgan-kun-eski");
+    render(<App platform={webPlatform()} api={fakeApi()} eventSource={fakeEventSource} />);
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Bu sahifa topilmadi");
+    expect(screen.getByRole("link", { name: "На главную →" })).toHaveAttribute("href", "/ru/");
   });
 });
 

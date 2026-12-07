@@ -30,6 +30,15 @@ body {
   flex-direction: column;
 }
 
+/*
+ * A Mini App launch onto a prerendered page (public/assets/boot/tg-launch-v1.js marks <html>):
+ * the landing must not flash before MiniAppHome replaces it (SEO_AND_LLM_SEO_RESEARCH §5.1
+ * step 6). main.tsx drops the attribute, and so this rule, when it renders.
+ */
+html.tg-launch #root[data-prerendered] {
+  visibility: hidden;
+}
+
 button,
 input,
 select,

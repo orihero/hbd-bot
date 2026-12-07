@@ -2,6 +2,9 @@
  * A deliberately small history router: the SPA has nine routes and no nested layouts, so a
  * dependency would buy nothing. Paths are Uzbek, as the product is (`/yangi`, `/tolov`,
  * `/qoshiqlarim`); the return page `/o/<ref>` is the server's (`return_url_for(WEB, ref)`).
+ * The public, indexable pages (`/`, `/ru/`, …) come from the route registry (seo/registry.ts);
+ * anything that is neither is `notFound`, which the server also answers with a 404
+ * (SEO_AND_LLM_SEO_RESEARCH §5.2).
  *
  * The browser's Back button works everywhere — it is the web's stand-in for Telegram's
  * BackButton (platform/web.ts).
@@ -10,9 +13,13 @@ import {
   type AnchorHTMLAttributes,
   type MouseEvent,
   type ReactNode,
+  createContext,
   useCallback,
+  useContext,
   useSyncExternalStore,
 } from "react";
+
+import { type PublicRoute, findPublicRoute } from "@/seo/registry";
 
 const NAVIGATE_EVENT = "bayram:navigate";
 
@@ -35,8 +42,16 @@ function snapshot(): string {
   return window.location.pathname + window.location.search + window.location.hash;
 }
 
+/**
+ * The URL being prerendered (entry-server.tsx). There is no `window` under `renderToString`,
+ * so the server snapshot reads this instead; in a browser it is `null` and hydration reads the
+ * real address, which is the one the server prerendered.
+ */
+export const ServerLocation = createContext<string | null>(null);
+
 export function useLocation(): Location {
-  const href = useSyncExternalStore(subscribe, snapshot, snapshot);
+  const serverHref = useContext(ServerLocation);
+  const href = useSyncExternalStore(subscribe, snapshot, () => serverHref ?? snapshot());
   const url = new URL(href, "https://app.invalid");
   return { pathname: url.pathname, search: url.searchParams, hash: url.hash };
 }
@@ -54,7 +69,7 @@ export function useNavigate(): typeof navigate {
 }
 
 export type Route =
-  | { readonly name: "landing" }
+  | { readonly name: "public"; readonly route: PublicRoute }
   | { readonly name: "wizard" }
   | { readonly name: "checkout" }
   | { readonly name: "login" }
@@ -62,7 +77,8 @@ export type Route =
   | { readonly name: "song"; readonly orderId: string }
   | { readonly name: "library" }
   | { readonly name: "terms" }
-  | { readonly name: "privacy" };
+  | { readonly name: "privacy" }
+  | { readonly name: "notFound" };
 
 export const PATHS = {
   landing: "/",
@@ -91,7 +107,9 @@ export function matchRoute(pathname: string): Route {
   if (order?.[1] !== undefined) return { name: "order", ref: order[1] };
   const song = /^\/qoshiq\/([0-9a-fA-F-]{36})$/.exec(path);
   if (song?.[1] !== undefined) return { name: "song", orderId: song[1] };
-  return { name: "landing" };
+  const page = findPublicRoute(path);
+  if (page !== null) return { name: "public", route: page };
+  return { name: "notFound" };
 }
 
 export interface LinkProps extends AnchorHTMLAttributes<HTMLAnchorElement> {

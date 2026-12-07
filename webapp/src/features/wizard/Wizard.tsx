@@ -50,7 +50,7 @@ export interface WizardProps {
  * signing in happens at the pay step (W-4).
  */
 export function Wizard({ seed = null, onSeedUsed }: WizardProps) {
-  const { t, api, catalog, session, language, platform } = useApp();
+  const { t, api, catalog, session, language, platform, homePath } = useApp();
   const { search } = useLocation();
   const requested = stepFromSearch(search);
   // `?new=1` (PATHS.newSong), or a landing seed: a new song, so the last one's answers are dropped.
@@ -154,9 +154,9 @@ export function Wizard({ seed = null, onSeedUsed }: WizardProps) {
   useEffect(() => {
     if (!platform.rendersPrimaryActionNatively()) return;
     // Step 1 goes back to the Mini App's home (MA-1); later steps walk the history.
-    platform.setBackAction(step === 1 ? () => navigate(PATHS.landing) : () => window.history.back());
+    platform.setBackAction(step === 1 ? () => navigate(homePath) : () => window.history.back());
     return () => platform.setBackAction(null);
-  }, [platform, step]);
+  }, [platform, step, homePath]);
 
   const persist = useCallback(
     async (answers: DraftAnswers): Promise<Draft | null> => {

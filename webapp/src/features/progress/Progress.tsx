@@ -103,7 +103,7 @@ function LevelMeter({ percent }: { readonly percent: number }) {
  * page". The stream replays from `Last-Event-ID` on its own, so a reconnect loses nothing.
  */
 export function Progress({ order, onDelivered }: ProgressProps) {
-  const { t, eventSource, catalog, platform } = useApp();
+  const { t, eventSource, catalog, platform, homePath } = useApp();
   const [view, dispatch] = useReducer(progressReducer, INITIAL_PROGRESS);
 
   // MA-6: a stray vertical swipe must not close the Mini App mid-render (MOCKUP_SPEC §A).
@@ -195,7 +195,7 @@ export function Progress({ order, onDelivered }: ProgressProps) {
           ) : null}
           {view.interrupted ? <p className={ui["muted"]}>{t("web.progress.reconnecting")}</p> : null}
           <p className={styles["hint"]}>{t("web.progress.leave_hint")}</p>
-          <Link to={PATHS.landing} className={ui["secondary"]}>
+          <Link to={homePath} className={ui["secondary"]}>
             {t("web.progress.home")}
           </Link>
         </>

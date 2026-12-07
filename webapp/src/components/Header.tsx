@@ -2,9 +2,10 @@ import { useEffect, useId, useRef, useState } from "react";
 
 import { useApp } from "@/app/AppContext";
 import { SUPPORT_PHONE_DISPLAY, SUPPORT_PHONE_TEL } from "@/app/contact";
-import { Link, PATHS, navigate } from "@/app/router";
+import { Link, PATHS, matchRoute, navigate, useLocation } from "@/app/router";
 import { profileStore } from "@/app/storage";
 import type { Language } from "@/i18n";
+import { HREFLANG, type PublicRoute, counterpartPath } from "@/seo/registry";
 
 import styles from "./Header.module.css";
 
@@ -31,7 +32,7 @@ export interface HeaderProps {
 
 /** The signed-in account: the Telegram avatar, opening a menu (my songs, support, sign out). */
 function AccountMenu() {
-  const { t, signOut } = useApp();
+  const { t, signOut, homePath } = useApp();
   const [open, setOpen] = useState(false);
   const menuId = useId();
   const root = useRef<HTMLDivElement>(null);
@@ -112,7 +113,7 @@ function AccountMenu() {
             onClick={() => {
               setOpen(false);
               profileStore.set(null);
-              void signOut().then(() => navigate(PATHS.landing));
+              void signOut().then(() => navigate(homePath));
             }}
           >
             🚪 {t("web.header.sign_out")}
@@ -123,12 +124,58 @@ function AccountMenu() {
   );
 }
 
+/**
+ * The switcher. On a public page each language is a real link to that page's counterpart
+ * (`/` ↔ `/ru/` …), so a crawler can follow it and the URL stays the source of truth
+ * (SEO_AND_LLM_SEO_RESEARCH §5.3). On an app route, whose URL has no language, it is the
+ * old buttons: they set the stored preference the app routes read.
+ */
+function LanguageSwitcher({ page }: { readonly page: PublicRoute | null }) {
+  const { t, language, setLanguage } = useApp();
+  return (
+    <div role="group" aria-label={t("web.header.language")} className={styles["switcher"]}>
+      {SWITCHER.map((item) =>
+        page === null ? (
+          <button
+            key={item.value}
+            type="button"
+            lang={item.lang}
+            className={styles["lang"]}
+            aria-pressed={language === item.value}
+            aria-label={t(`language.${item.value}`)}
+            onClick={() => setLanguage(item.value)}
+          >
+            {item.short}
+          </button>
+        ) : (
+          <Link
+            key={item.value}
+            to={counterpartPath(page, item.value)}
+            lang={item.lang}
+            hrefLang={HREFLANG[item.value]}
+            className={styles["lang"]}
+            aria-current={language === item.value ? "page" : undefined}
+            aria-label={t(`language.${item.value}`)}
+          >
+            {item.short}
+          </Link>
+        ),
+      )}
+    </div>
+  );
+}
+
 /** The web header: robot mark + wordmark, the language switcher, and the account menu once signed in. */
 export function Header({ trailing }: HeaderProps) {
-  const { t, language, setLanguage, session, platform } = useApp();
+  const { t, session, platform, homePath } = useApp();
+  const { pathname } = useLocation();
+  const route = matchRoute(pathname);
+  // Decided after mount: the prerendered HTML has no user agent, and hydration must match it.
+  const [showBanner, setShowBanner] = useState(false);
+  useEffect(() => {
+    setShowBanner(isInstagramInAppBrowser(navigator.userAgent));
+  }, []);
   if (platform.kind === "telegram") return null;
-  const showBanner =
-    typeof navigator !== "undefined" && isInstagramInAppBrowser(navigator.userAgent);
   return (
     <>
       <a className={`${styles["skip"] ?? ""} visually-hidden`} href="#main">
@@ -142,7 +189,7 @@ export function Header({ trailing }: HeaderProps) {
       <header className={styles["header"]}>
         <div className={styles["inner"]}>
           <Link
-            to={PATHS.landing}
+            to={homePath}
             className={styles["brand"]}
             aria-label={`${t("web.header.brand")} — ${t("web.header.home")}`}
           >
@@ -153,21 +200,7 @@ export function Header({ trailing }: HeaderProps) {
           </Link>
           <nav className={styles["nav"]} aria-label={t("web.header.home")}>
             {trailing === undefined ? (
-              <div role="group" aria-label={t("web.header.language")} className={styles["switcher"]}>
-                {SWITCHER.map((item) => (
-                  <button
-                    key={item.value}
-                    type="button"
-                    lang={item.lang}
-                    className={styles["lang"]}
-                    aria-pressed={language === item.value}
-                    aria-label={t(`language.${item.value}`)}
-                    onClick={() => setLanguage(item.value)}
-                  >
-                    {item.short}
-                  </button>
-                ))}
-              </div>
+              <LanguageSwitcher page={route.name === "public" ? route.route : null} />
             ) : (
               <span className={styles["trailing"]}>{trailing}</span>
             )}

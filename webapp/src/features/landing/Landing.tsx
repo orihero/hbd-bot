@@ -13,6 +13,7 @@ import {
 import { PATHS, navigate } from "@/app/router";
 import { ROBOT_LARGE, ROBOT_SMALL } from "@/components/Header";
 import { SiteFooter } from "@/components/SiteFooter";
+import { BAKED_PRICE } from "@/seo/price";
 
 import styles from "./Landing.module.css";
 
@@ -33,6 +34,11 @@ const HOW_STEPS = [1, 2, 3] as const;
  * MOCKUP_SPEC W-1: the hero with the try-it widget, how it works, the ten styles, the one
  * price and the Telegram band. The sample carousel is not drawn: the spec allows only real
  * Bayram samples with consent, and none are cleared yet.
+ *
+ * It is prerendered (entry-server.tsx), so the first render must not depend on the catalog:
+ * the price is the baked one until the catalog answers, and the bot link its known username.
+ * The H1 carries the query people type; the emotional line is the lead under it
+ * (SEO_AND_LLM_SEO_RESEARCH §5.4 "H1 copy").
  */
 export function Landing({ onStart }: LandingProps) {
   const { t, catalog } = useApp();
@@ -46,7 +52,7 @@ export function Landing({ onStart }: LandingProps) {
   const [name, setName] = useState("");
   const [occasion, setOccasion] = useState(occasions[0] ?? "birthday");
   const bot = catalog?.client.telegramBotUsername ?? "bayram_uzbot";
-  const price = catalog?.price.amount ?? null;
+  const price = catalog?.price.amount ?? BAKED_PRICE;
 
   const start = (value: LandingStart | null) => {
     if (onStart !== undefined) onStart(value);
@@ -64,7 +70,8 @@ export function Landing({ onStart }: LandingProps) {
         <div className={styles["heroInner"]}>
           <div className={styles["heroCopy"]}>
             <p className={styles["eyebrow"]}>{t("web.landing.eyebrow")}</p>
-            <h1 className={styles["title"]}>{t("web.landing.title")}</h1>
+            <h1 className={styles["title"]}>{t("web.landing.h1")}</h1>
+            <p className={styles["lead"]}>{t("web.landing.title")}</p>
             <p className={styles["subtitle"]}>{t("web.landing.subtitle")}</p>
             <form className={styles["tryIt"]} onSubmit={submit} aria-describedby={hintId}>
               <label htmlFor={nameId} className={styles["tryField"]}>
@@ -106,7 +113,7 @@ export function Landing({ onStart }: LandingProps) {
             <img
               className={styles["robot"]}
               src={ROBOT_LARGE}
-              alt=""
+              alt={t("web.seo.robot_alt")}
               width={440}
               height={440}
               decoding="async"
@@ -149,7 +156,7 @@ export function Landing({ onStart }: LandingProps) {
         <div className={styles["price"]}>
           <span className={styles["priceLabel"]}>{t("web.common.one_song")}</span>
           <strong className={styles["priceAmount"]}>
-            {price === null ? "—" : t("web.common.price", { price })}
+            {t("web.common.price", { price })}
           </strong>
           <p className={styles["priceHonesty"]}>{t("web.landing.price.honesty")}</p>
           <span className={styles["priceRail"]}>{t("web.landing.price.rail")}</span>

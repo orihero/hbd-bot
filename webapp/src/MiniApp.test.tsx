@@ -40,6 +40,22 @@ describe("the Mini App shell", () => {
     expect(screen.queryByRole("button", { name: "Soʻzlarini koʻrish →" })).toBeNull();
   });
 
+  it("keeps the reader's stored language at `/`, where the website's URL would say Uzbek", async () => {
+    // The Mini App opens the same `/` the website prerenders in Uzbek (SEO_AND_LLM_SEO_RESEARCH
+    // §5.1 step 6): inside Telegram it is MiniAppHome, in the language the reader chose.
+    window.localStorage.setItem("bayram.web.language", "ru");
+    render(<App platform={telegramPlatform()} api={fakeApi()} eventSource={fakeEventSource} />);
+    expect(await screen.findByRole("button", { name: /День рождения/ })).toBeInTheDocument();
+    expect(window.localStorage.getItem("bayram.web.language")).toBe("ru");
+    expect(document.documentElement.lang).toBe("ru");
+  });
+
+  it("stays on the Mini App home for a path the website would 404", async () => {
+    window.history.replaceState(null, "", "/anything");
+    render(<App platform={telegramPlatform()} api={fakeApi()} eventSource={fakeEventSource} language="uz_latn" />);
+    expect(await screen.findByRole("button", { name: /Tugʻilgan kun/ })).toBeInTheDocument();
+  });
+
   it("routes startapp=o_<ref> (Rahmat's return) to the order page, once per tab", async () => {
     const platform = telegramPlatform({ startParam: () => ({ kind: "order", ref: "pay_ref1" }) });
     const api = fakeApi({ getSession: () => ok(SIGNED_IN), getPayment: () => ok(payment({ ref: "pay_ref1" })) });

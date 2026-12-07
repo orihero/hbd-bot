@@ -24,7 +24,10 @@ export function SiteFooter() {
           <Link to={PATHS.terms}>{t("web.footer.terms")}</Link>
           <Link to={PATHS.privacy}>{t("web.footer.privacy")}</Link>
         </nav>
-        <span className={styles["copy"]}>© {new Date().getFullYear()} Bayram</span>
+        {/* Prerendered at build time: a year that has turned since is not a hydration error. */}
+        <span className={styles["copy"]} suppressHydrationWarning>
+          {`© ${String(new Date().getFullYear())} Bayram`}
+        </span>
       </div>
     </footer>
   );

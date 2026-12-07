@@ -5,18 +5,20 @@ import type { EventSourceFactory } from "@/api/events";
 import { AppProvider, useApp } from "@/app/AppContext";
 import { PATHS, matchRoute, navigate, useLocation } from "@/app/router";
 import { launchHandledStore, referralStore } from "@/app/storage";
-import { Header } from "@/components/Header";
 import { LoginReturn } from "@/features/auth/LoginReturn";
 import { Checkout } from "@/features/checkout/Checkout";
 import { MiniAppHome } from "@/features/home/MiniAppHome";
-import { type LandingStart, Landing } from "@/features/landing/Landing";
+import type { LandingStart } from "@/features/landing/Landing";
 import { LegalPage } from "@/features/legal/LegalPage";
 import { Library } from "@/features/library/Library";
+import { NotFound } from "@/features/notfound/NotFound";
 import { OrderPage } from "@/features/order/OrderPage";
 import { PlayerPage } from "@/features/player/Player";
 import { Wizard } from "@/features/wizard/Wizard";
 import type { Language } from "@/i18n";
 import type { Platform } from "@/platform";
+import { APP_TITLE, PUBLIC_PAGES } from "@/seo/pages";
+import { homePathFor } from "@/seo/registry";
 
 export interface AppProps {
   readonly platform: Platform;
@@ -65,15 +67,23 @@ function Routes() {
   }, []);
   useLaunch(startWizard);
 
+  // The prerendered head is right on first load; this keeps the tab title right after an
+  // in-app navigation (a public page's own title, the shell's everywhere else).
+  const publicRoute = route.name === "public" ? route.route : null;
+  useEffect(() => {
+    document.title = publicRoute === null ? APP_TITLE : PUBLIC_PAGES[publicRoute.page].head(publicRoute).title;
+  }, [publicRoute]);
+
   switch (route.name) {
-    case "landing":
-      if (platform.kind === "telegram") return <MiniAppHome onStart={startWizard} />;
-      return (
-        <>
-          <Header />
-          <Landing onStart={startWizard} />
-        </>
-      );
+    case "public": {
+      // Inside Telegram the home page is the Mini App's own (main.tsx renders it fresh rather
+      // than hydrating the prerendered landing; SEO_AND_LLM_SEO_RESEARCH §5.1 step 6).
+      if (platform.kind === "telegram" && route.route.path === homePathFor(route.route.language)) {
+        return <MiniAppHome onStart={startWizard} />;
+      }
+      const Page = PUBLIC_PAGES[route.route.page].component;
+      return <Page route={route.route} onStart={startWizard} />;
+    }
     case "wizard":
       return <Wizard seed={seed} onSeedUsed={clearSeed} />;
     case "checkout":
@@ -90,6 +100,10 @@ function Routes() {
       return <LegalPage kind="terms" />;
     case "privacy":
       return <LegalPage kind="privacy" />;
+    case "notFound":
+      // The Mini App only ever opens `/`; an odd path inside it is still home, as before.
+      if (platform.kind === "telegram") return <MiniAppHome onStart={startWizard} />;
+      return <NotFound />;
   }
 }
 
