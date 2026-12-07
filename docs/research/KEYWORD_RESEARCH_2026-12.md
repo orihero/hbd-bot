@@ -181,6 +181,38 @@ changed in a dated note under this table.
 | 35 | песня папе на 23 февраля | ru | `/ru/pesnya-pape` section (§4 W6; **not measured**) | | | | | |
 | 36 | музыкальная открытка с днем рождения | ru | postcards, once shipped (§6.1) | | | | | |
 
+#### 2.1.1 Wordstat lookup, 2026-12-07 (region Uzbekistan, broad match, period 03.11–02.12.2026)
+
+Looked up in the owner's Yandex account. Counts are **Yandex searches per month in Uzbekistan** — Yandex is a
+minor engine there, so read them as *relative* signals among Russian queries, never as market size. The Uzbek-Latin
+terms are essentially absent on Yandex (Uzbek searchers use Google), which confirms §2: Uzbek demand must be judged
+from Google/YouTube suggest and, later, GSC impressions.
+
+| Phrase | Yandex UZ / month |
+|---|---|
+| песня на узбекском | **82** |
+| тугилган кун табриги | **48** |
+| песня на новый год | 46 |
+| песня мужу | 41 |
+| песня на день рождения | 29 |
+| песня подруге | 18 |
+| песня на свадьбу | 14 |
+| tug'ilgan kun tabriklari | 11 |
+| музыкальное поздравление с днем рождения | 10 |
+| поздравление с днем рождения по имени | 8 |
+| заказать песню · песня маме на день рождения | 4 · 4 |
+| tug'ilgan kuning bilan | 3 |
+| tug'ilgan kun qo'shiqlari | 2 |
+| песня на юбилей | 1 |
+| именная песня · поздравление от деда мороза по имени · песня папе на день рождения | 0 |
+| tugilgan kun qoshiq · ismiga qo'shiq · yangi yil qo'shiqlari · yangi yil tabriklari · hayit tabrigi | 0 |
+
+**What changed.** (1) `песня на узбекском` is the largest Russian-language number found — it backs W3
+(`/ru/pesnya-na-uzbekskom`) as the first new RU page. (2) `песня мужу` (41) is larger than `песня папе` (0) on Yandex:
+W7's RU partner page outranks W6's RU father page. (3) The Cyrillic `тугилган кун табриги` (48) beats every Uzbek-Latin
+form on Yandex, supporting `/uz-cyrl/tugilgan-kun`. (4) `именная песня` and the Дед Мороз phrase are 0 in UZ — their
+§1 demand came from Russia-centred suggest (§2 limit 4); rows #9 and #16 are lowered for Uzbekistan.
+
 ---
 
 ## 3. Keyword → page map for the 18 live URLs
