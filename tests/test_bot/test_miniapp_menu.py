@@ -1,4 +1,4 @@
-"""The chat menu button "Ilova" that opens the Mini App (WEB_AND_MINI_APP_BUILD_PLAN §11, M2).
+"""The chat menu button that opens the Mini App (WEB_AND_MINI_APP_BUILD_PLAN §11, M2).
 
 Two halves, and the first is the one the live bot depends on: with ``BAYRAM_MINIAPP_URL`` empty
 (the default) NOT ONE ``setChatMenuButton`` leaves the process — not at start, not on a
@@ -81,7 +81,7 @@ def _built_with(env: dict[str, str], *, miniapp_url: str) -> Settings:
 
 
 def test_the_label_is_in_every_catalogue_and_uzbek_latin_says_ilova() -> None:
-    assert translate(MENU_BUTTON_KEY, Language.UZ_LATN) == "Ilova"
+    assert translate(MENU_BUTTON_KEY, Language.UZ_LATN) == "Qoʻshiq yaratish"
     for language in SUPPORTED_LANGUAGES:
         assert CATALOGUES[language][MENU_BUTTON_KEY].strip(), language
     labels = {translate(MENU_BUTTON_KEY, language) for language in SUPPORTED_LANGUAGES}
@@ -119,7 +119,7 @@ async def test_on_the_default_button_opens_the_mini_app_in_the_default_language(
     call = session.last_named(MENU_CALL)
     assert call.chat_id is None, "the start-up button is the default one, for every chat"
     assert isinstance(call.menu_button, MenuButtonWebApp)
-    assert call.menu_button.text == "Ilova"
+    assert call.menu_button.text == "Qoʻshiq yaratish"
     assert call.menu_button.web_app.url == URL
 
 
@@ -166,7 +166,7 @@ async def test_on_settings_relabels_this_chat_when_the_language_changes(
 
     call = session.last_named(MENU_CALL)
     assert call.chat_id == CHAT_ID
-    assert call.menu_button.text == "Приложение"
+    assert call.menu_button.text == "Создать песню"
 
 
 async def test_on_the_default_language_points_the_chat_back_at_the_default_button(

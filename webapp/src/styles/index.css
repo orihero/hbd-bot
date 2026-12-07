@@ -39,6 +39,37 @@ html.tg-launch #root[data-prerendered] {
   visibility: hidden;
 }
 
+/*
+ * Inside the Telegram Mini App (platform/telegram.ts). Fullscreen on phones puts the status bar
+ * and Telegram's close/menu buttons over the page; the SDK publishes their heights as
+ * --tg-safe-area-inset-* (the device) and --tg-content-safe-area-inset-* (Telegram's own
+ * controls). Outside fullscreen they are 0 and nothing below changes.
+ */
+html[data-platform="telegram"] {
+  --tg-top-inset: calc(
+    var(--tg-safe-area-inset-top, 0px) + var(--tg-content-safe-area-inset-top, 0px)
+  );
+}
+
+html[data-platform="telegram"] #root {
+  padding-top: var(--tg-top-inset);
+  padding-bottom: var(--tg-safe-area-inset-bottom, 0px);
+  padding-left: var(--tg-safe-area-inset-left, 0px);
+  padding-right: var(--tg-safe-area-inset-right, 0px);
+}
+
+/* The band behind the status bar and Telegram's buttons: the header colour the windowed Mini
+   App showed (--tg-header), so the buttons keep their contrast and content scrolls under it. */
+html[data-platform="telegram"] body::before {
+  content: "";
+  position: fixed;
+  inset: 0 0 auto;
+  height: var(--tg-top-inset);
+  background: var(--tg-header, var(--color-accent));
+  z-index: 100;
+  pointer-events: none;
+}
+
 button,
 input,
 select,

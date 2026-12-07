@@ -202,6 +202,49 @@ describe("the Telegram adapter on a current client", () => {
   });
 });
 
+describe("fullscreen", () => {
+  it.each(["ios", "android", "android_x"])("opens fullscreen on a %s phone", (client) => {
+    const { webApp } = webAppAt("8.0", { platform: client, requestFullscreen: vi.fn() });
+    detectPlatform(telegramWindow(webApp)).ready();
+    expect(webApp.ready).toHaveBeenCalled();
+    expect(webApp.expand).toHaveBeenCalled();
+    expect(webApp.requestFullscreen).toHaveBeenCalledOnce();
+  });
+
+  it.each(["tdesktop", "macos", "web", "weba", "unknown"])(
+    "keeps the expanded window on %s, where fullscreen would take the whole monitor",
+    (client) => {
+      const { webApp } = webAppAt("8.0", { platform: client, requestFullscreen: vi.fn() });
+      detectPlatform(telegramWindow(webApp)).ready();
+      expect(webApp.expand).toHaveBeenCalled();
+      expect(webApp.requestFullscreen).not.toHaveBeenCalled();
+    },
+  );
+
+  it("never asks a client older than Bot API 8.0", () => {
+    const { webApp } = webAppAt("7.10", { platform: "ios", requestFullscreen: vi.fn() });
+    detectPlatform(telegramWindow(webApp)).ready();
+    expect(webApp.requestFullscreen).not.toHaveBeenCalled();
+  });
+
+  it("survives a client that refuses", () => {
+    const requestFullscreen = vi.fn(() => {
+      throw new Error("WebAppMethodUnsupported");
+    });
+    const { webApp } = webAppAt("8.0", { platform: "android", requestFullscreen });
+    expect(() => detectPlatform(telegramWindow(webApp)).ready()).not.toThrow();
+    expect(webApp.expand).toHaveBeenCalled();
+  });
+
+  it("marks the page as the Mini App so the safe areas apply", () => {
+    const { webApp } = webAppAt("8.0", { platform: "ios" });
+    const root = document.documentElement;
+    setChromeTokens(root);
+    detectPlatform(telegramWindow(webApp)).applyTheme(root);
+    expect(root.dataset["platform"]).toBe("telegram");
+  });
+});
+
 describe("the Telegram adapter on an old client", () => {
   it("offers none of the newer calls and never makes them (the SDK would throw)", async () => {
     const throwing = () => {

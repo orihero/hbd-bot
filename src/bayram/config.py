@@ -896,7 +896,7 @@ class Settings(DomainSettings):
         ),
     )
 
-    #: The Mini App's address, for the chat's menu button "Ilova" (WEB_AND_MINI_APP_BUILD_PLAN
+    #: The Mini App's address, for the chat's menu button (WEB_AND_MINI_APP_BUILD_PLAN
     #: §11, M2). **Empty is the default and means the bot makes no menu-button call at all**
     #: — the live bot behaves exactly as it did before this setting existed, and whatever
     #: menu button Telegram already shows is left alone. Set, the bot publishes a ``web_app``
@@ -907,7 +907,7 @@ class Settings(DomainSettings):
         default="",
         max_length=512,
         description=(
-            "https:// address of the Mini App for the chat menu button 'Ilova'. "
+            "https:// address of the Mini App for the chat menu button 'Qoʻshiq yaratish'. "
             "Empty publishes no menu button (the default)."
         ),
     )

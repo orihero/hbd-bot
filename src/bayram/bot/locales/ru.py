@@ -548,7 +548,7 @@ CATALOGUE: Final[dict[str, str]] = {
     "command.support": "Написать живому человеку",
     "command.forget": "Стереть всё о вас",
     # -- the chat menu button that opens the Mini App (bot.miniapp_menu) ------
-    "miniapp.menu_button": "Приложение",
+    "miniapp.menu_button": "Создать песню",
     "help.text": (
         "🎂 Я пишу и записываю одну песню для одного человека — с правильно произнесённым "
         "именем.\n\n"
