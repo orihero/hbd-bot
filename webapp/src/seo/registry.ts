@@ -133,10 +133,23 @@ export const DEFAULT_BOT_USERNAME = "bayram_uzbot";
 export function webStartParam(path: string, language: Language): string {
   const page = path.split("/").filter((segment) => segment !== "").pop();
   const slug = page === undefined || path === homePathFor(language) ? "home" : page;
-  return `web_${slug}_${HREFLANG[language].toLowerCase()}`;
+  return appStartParam(slug, language);
+}
+
+/**
+ * The same payload for a screen that is not a public page (§8.4): `<page>` is a fixed slug —
+ * `checkout`, `progress`, `miniapp-home` — because an app route's last segment is an id.
+ */
+export function appStartParam(page: string, language: Language): string {
+  return `web_${page}_${HREFLANG[language].toLowerCase()}`;
 }
 
 /** A link to the bot that says which page sent the reader (§8.4). */
 export function botStartUrl(username: string, path: string, language: Language): string {
   return `https://t.me/${username}?start=${webStartParam(path, language)}`;
+}
+
+/** A link to the bot from an app screen, tagged with that screen's slug (§8.4). */
+export function botAppStartUrl(username: string, page: string, language: Language): string {
+  return `https://t.me/${username}?start=${appStartParam(page, language)}`;
 }

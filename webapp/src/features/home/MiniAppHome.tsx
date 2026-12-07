@@ -11,6 +11,7 @@ import ui from "@/components/ui.module.css";
 import { useBackAction } from "@/components/useBackAction";
 import type { LandingStart } from "@/features/landing/Landing";
 import { statusOf } from "@/features/library/Library";
+import { DEFAULT_BOT_USERNAME, botAppStartUrl } from "@/seo/registry";
 
 import styles from "./MiniAppHome.module.css";
 
@@ -29,7 +30,7 @@ export interface MiniAppHomeProps {
  * landing instead; App.tsx picks by platform.
  */
 export function MiniAppHome({ onStart }: MiniAppHomeProps) {
-  const { t, api, catalog, session, platform } = useApp();
+  const { t, api, catalog, session, platform, language } = useApp();
   const gridId = useId();
   const songsId = useId();
   const [recent, setRecent] = useState<readonly Order[] | null>(null);
@@ -63,7 +64,7 @@ export function MiniAppHome({ onStart }: MiniAppHomeProps) {
     </button>
   );
   const inStudio = recent?.find((order) => statusOf(order) === "studio");
-  const bot = catalog?.client.telegramBotUsername ?? "bayram_uzbot";
+  const bot = catalog?.client.telegramBotUsername ?? DEFAULT_BOT_USERNAME;
 
   return (
     <main id="main" className={ui["page"]}>
@@ -118,7 +119,7 @@ export function MiniAppHome({ onStart }: MiniAppHomeProps) {
       )}
 
       <footer className={styles["footer"]}>
-        <ExternalLink href={`https://t.me/${bot}`} rel="noopener">
+        <ExternalLink href={botAppStartUrl(bot, "miniapp-home", language)} rel="noopener">
           ❓ {t("web.common.help")}
         </ExternalLink>
       </footer>

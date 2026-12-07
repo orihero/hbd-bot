@@ -14,6 +14,7 @@ import { SignInButton } from "@/components/SignInButton";
 import ui from "@/components/ui.module.css";
 import { useBackAction } from "@/components/useBackAction";
 import { highlightName } from "@/features/wizard/LyricsStep";
+import { DEFAULT_BOT_USERNAME, botAppStartUrl } from "@/seo/registry";
 
 import styles from "./Checkout.module.css";
 
@@ -37,7 +38,7 @@ export function summaryLine(t: (key: string) => string, draft: Draft): string {
  * `Idempotency-Key` kept per draft, so a double tap or a reload is the same purchase.
  */
 export function Checkout() {
-  const { t, api, catalog, session, signOut, platform } = useApp();
+  const { t, api, catalog, session, signOut, platform, language } = useApp();
   const [load, setLoad] = useState<Load>({ kind: "loading" });
   const [paying, setPaying] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -247,7 +248,7 @@ export function Checkout() {
             <span>
               {t("web.checkout.help_prefix")}{" "}
               <ExternalLink
-                href={`https://t.me/${catalog?.client.telegramBotUsername ?? "bayram_uzbot"}`}
+                href={botAppStartUrl(catalog?.client.telegramBotUsername ?? DEFAULT_BOT_USERNAME, "checkout", language)}
                 rel="noopener"
               >
                 {t("web.common.help")}

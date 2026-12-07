@@ -7,6 +7,7 @@ import { GENRE_EMOJI, OCCASION_EMOJI, genreLabel } from "@/app/labels";
 import { Link, PATHS } from "@/app/router";
 import { ExternalLink } from "@/components/ExternalLink";
 import ui from "@/components/ui.module.css";
+import { DEFAULT_BOT_USERNAME, botAppStartUrl } from "@/seo/registry";
 
 import styles from "./Progress.module.css";
 
@@ -103,7 +104,7 @@ function LevelMeter({ percent }: { readonly percent: number }) {
  * page". The stream replays from `Last-Event-ID` on its own, so a reconnect loses nothing.
  */
 export function Progress({ order, onDelivered }: ProgressProps) {
-  const { t, eventSource, catalog, platform, homePath } = useApp();
+  const { t, eventSource, catalog, platform, homePath, language } = useApp();
   const [view, dispatch] = useReducer(progressReducer, INITIAL_PROGRESS);
 
   // MA-6: a stray vertical swipe must not close the Mini App mid-render (MOCKUP_SPEC §A).
@@ -180,7 +181,7 @@ export function Progress({ order, onDelivered }: ProgressProps) {
           </Link>
           <ExternalLink
             className={ui["secondary"]}
-            href={`https://t.me/${catalog?.client.telegramBotUsername ?? "bayram_uzbot"}`}
+            href={botAppStartUrl(catalog?.client.telegramBotUsername ?? DEFAULT_BOT_USERNAME, "progress", language)}
             rel="noopener"
           >
             {t("web.common.help")}
