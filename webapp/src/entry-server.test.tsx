@@ -366,6 +366,7 @@ describe("occasion hubs (SEO_AND_LLM_SEO_RESEARCH §6.1)", () => {
       "/8-mart",
       "/ru/pesnya-na-8-marta",
       "/hayit",
+      "/navroz",
     ]);
     // Slugs are ASCII, hyphenated, apostrophe-free (§3.2, §5.3), and pages end without a slash.
     for (const route of hubRoutes) expect(route.path).toMatch(/^(\/(ru|en|uz-cyrl))?\/[a-z0-9]+(-[a-z0-9]+)*$/);
@@ -728,7 +729,7 @@ describe("occasion hubs (SEO_AND_LLM_SEO_RESEARCH §6.1)", () => {
  * already run on them. These are what is particular to each.
  */
 describe("wave-2 pages (KEYWORD_RESEARCH_2026-12 §4)", () => {
-  const WAVE_2 = ["/ru/pesnya-na-uzbekskom", "/dadamga", "/ru/pesnya-pape", "/sevgilimga", "/ru/pesnya-muzhu", "/ru/pesnya-zhene", "/hayit"];
+  const WAVE_2 = ["/ru/pesnya-na-uzbekskom", "/dadamga", "/ru/pesnya-pape", "/sevgilimga", "/ru/pesnya-muzhu", "/ru/pesnya-zhene", "/hayit", "/navroz"];
 
   it.each(WAVE_2)("%s: 300–700 words of copy, as §6.1 of SEO_AND_LLM_SEO_RESEARCH asks of a new page", (path) => {
     const route = findPublicRoute(path);
@@ -880,6 +881,19 @@ describe("wave-2 pages (KEYWORD_RESEARCH_2026-12 §4)", () => {
     expect(alternatesIn("/hayit")).toEqual(["uz https://bayrambot.uz/hayit", "x-default https://bayrambot.uz/hayit"]);
     // /onamga hands `hayit tabrigi onamga` over with a Hayitda item (§3.11, §6.2).
     expect(page("prerender/onamga/index.html")).toContain('<a href="/hayit">Hayitda</a>');
+  });
+
+  it("/navroz: the W8 page, its note seed, and the link from the 8 March hub", () => {
+    const html = page("prerender/navroz/index.html");
+    expect(html).toContain("<title>Navroʻz tabriklari — ismi kuylangan qoʻshiq · Bayram</title>");
+    expect(html).toMatch(/<h1[^>]*>Navroʻz tabrigi — yaqiningiz ismi kuylangan qoʻshiq<\/h1>/);
+    const text = mainText(html);
+    for (const heading of ["Navroʻz tabriklari: kimga va qanday", "Tabriknoma oʻrniga qoʻshiq"]) expect(text).toContain(heading);
+    expect(/<meta name="description" content="([^"]+)"/.exec(html)?.[1]).toContain("Navroʻz muborak");
+    expect(HUBS.navroz.copy.uz_latn?.noteSeed).toBe("Navroʻz.");
+    expect(HUBS.navroz.occasion).toBe("holiday");
+    expect(alternatesIn("/navroz")).toEqual(["uz https://bayrambot.uz/navroz", "x-default https://bayrambot.uz/navroz"]);
+    expect(page("prerender/8-mart/index.html")).toMatch(/<p class="[^"]*more[^"]*"><a href="\/navroz"/);
   });
 });
 

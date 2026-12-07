@@ -23,6 +23,7 @@ import { BIRTHDAY } from "./content/birthday";
 import { DAD } from "./content/dad";
 import { HAYIT } from "./content/hayit";
 import { MUM } from "./content/mum";
+import { NAVROZ } from "./content/navroz";
 import { NEW_YEAR } from "./content/newYear";
 import { HUSBAND, SWEETHEART, WIFE } from "./content/partner";
 import { UZBEK_SONG } from "./content/uzbekSong";
@@ -61,6 +62,7 @@ export const HUBS: Readonly<Record<HubId, HubConfig>> = {
   womensDay: { occasion: "holiday", copy: WOMENS_DAY },
   // The day's name rides in the note, as on the New Year hub (KEYWORD_RESEARCH_2026-12 §4 W4).
   hayit: { occasion: "holiday", copy: HAYIT },
+  navroz: { occasion: "holiday", copy: NAVROZ },
 };
 
 export const HUB_CHROME: Readonly<Record<Language, HubChrome>> = {

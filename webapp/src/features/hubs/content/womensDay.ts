@@ -93,6 +93,8 @@ export const WOMENS_DAY: Partial<Record<Language, HubCopy>> = {
         paragraphs: [
           "8 Mart arafasida hamma bir vaqtda tabrik izlaydi. Qoʻshiqni bir necha kun oldin tayyorlab qoʻysangiz, u «Qoʻshiqlarim» boʻlimida saqlanadi — 8 Mart kuni faqat yuborish qoladi.",
         ],
+        // The other March day (KEYWORD_RESEARCH_2026-12 §4 W8).
+        more: { label: "Navroʻz tabrigi ham — 21-mart uchun qoʻshiq", link: "navroz" },
       },
     ],
     how: [

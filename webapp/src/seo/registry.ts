@@ -25,7 +25,7 @@ import type { Language } from "@/i18n";
 export const SITE_ORIGIN = "https://bayrambot.uz";
 
 /** The occasion and recipient hubs (§6.1); features/hubs/hubs.ts holds what each one says. */
-export type HubId = "newYear" | "birthday" | "uzbekSong" | "mum" | "dad" | "sweetheart" | "husband" | "wife" | "wedding" | "womensDay" | "hayit";
+export type HubId = "newYear" | "birthday" | "uzbekSong" | "mum" | "dad" | "sweetheart" | "husband" | "wife" | "wedding" | "womensDay" | "hayit" | "navroz";
 
 /** One id per page, shared by its language versions. */
 export type PublicPageId = "home" | HubId;
@@ -92,6 +92,8 @@ export const PUBLIC_ROUTES: readonly PublicRoute[] = [
   { path: "/ru/pesnya-na-8-marta", page: "womensDay", language: "ru", lastmod: "2026-12-07" },
   // §4 W4: Ramazon and Qurbon hayiti, uz-Latn first (`/uz-cyrl/hayit` later).
   { path: "/hayit", page: "hayit", language: "uz_latn", lastmod: "2026-12-07" },
+  // §4 W8: 21 March. The navroʻz / navruz slug question is open (content/navroz.ts).
+  { path: "/navroz", page: "navroz", language: "uz_latn", lastmod: "2026-12-07" },
 ];
 
 /** `/ru` and `/ru/` are one page; the server redirects whichever is not canonical. */
