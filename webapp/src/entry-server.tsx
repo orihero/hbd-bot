@@ -14,6 +14,8 @@
  * * `prerender/sitemap.xml` (§5.5) and `prerender/llms.txt` (§7.2);
  * * `prerender/manifest.json` — what the web API reads to serve all of it
  *   (bayram.webapi.site): each path, its file, its language and its lastmod.
+ *
+ * Bare section numbers in this file are SEO_AND_LLM_SEO_RESEARCH's.
  */
 import { StrictMode } from "react";
 import { renderToString } from "react-dom/server";
@@ -103,7 +105,7 @@ export function fillShell(shell: string, head: HeadSpec, body: string): string {
   );
 }
 
-/** `/` → `prerender/index.html`, `/ru/` → `prerender/ru/index.html`, `/tugilgan-kun` → `…/tugilgan-kun/index.html`. */
+/** `/` → `prerender/index.html`; `/ru/` → `prerender/ru/index.html`; `/tugilgan-kun` likewise. */
 export function fileFor(path: string): string {
   const trimmed = path.replace(/^\/+|\/+$/g, "");
   return trimmed === "" ? "prerender/index.html" : `prerender/${trimmed}/index.html`;

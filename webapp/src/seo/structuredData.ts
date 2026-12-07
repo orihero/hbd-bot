@@ -6,6 +6,8 @@
  * Home carries `Organization` + `WebSite`. The occasion hubs (§6.1) add `Service` (with the
  * one `Offer`), `FAQPage` for a FAQ that is visible on the page, and `BreadcrumbList`. No
  * `AggregateRating`: self-served reviews are ineligible (§5.6).
+ *
+ * Bare section numbers in this file are SEO_AND_LLM_SEO_RESEARCH's.
  */
 import { INSTAGRAM_URL, SUPPORT_PHONE_TEL } from "@/app/contact";
 

@@ -16,6 +16,8 @@
  * ends in `/`; a page under it does not, as in `/tugilgan-kun` and `/ru/pesnya-na-den-rozhdeniya`
  * (§5.2 "trailing-slash variants"). The `path` written here IS the canonical form; the server
  * 301s the other slash form to it.
+ *
+ * Bare section numbers in this file are SEO_AND_LLM_SEO_RESEARCH's.
  */
 import type { Language } from "@/i18n";
 

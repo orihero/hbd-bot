@@ -2,7 +2,8 @@
  * The `<head>` a prerendered page carries (SEO_AND_LLM_SEO_RESEARCH §5.4, §5.3, §5.6): title,
  * description, canonical, reciprocal hreflang with `x-default`, Open Graph and Twitter tags,
  * and the page's JSON-LD. Built as data (`HeadSpec`) and rendered to a string here, so the
- * prerender and the tests read the same thing.
+ * prerender and the tests read the same thing. Bare section numbers in this file are
+ * SEO_AND_LLM_SEO_RESEARCH's.
  */
 import { type Language, translate } from "@/i18n";
 

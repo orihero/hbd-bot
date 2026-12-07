@@ -15,7 +15,8 @@
  *       }),
  *     },
  *
- * and its routes to `PUBLIC_ROUTES`.
+ * and its routes to `PUBLIC_ROUTES`. Bare section numbers in this file are
+ * SEO_AND_LLM_SEO_RESEARCH's.
  */
 import type { ComponentType } from "react";
 
@@ -36,7 +37,10 @@ export interface PublicPageProps {
 
 export interface PublicPageDefinition {
   readonly component: ComponentType<PublicPageProps>;
-  /** Title ≤ ~60 chars, keyword first, brand last; description ≤ ~155 with the price (§5.4). */
+  /**
+   * Title ≤ ~60 chars, keyword first, brand last; description ≤ ~155 chars with the price
+   * (§5.4).
+   */
   readonly head: (route: PublicRoute) => HeadCopy;
 }
 
