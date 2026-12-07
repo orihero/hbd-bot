@@ -2,6 +2,7 @@ import { StrictMode } from "react";
 import { createRoot, hydrateRoot } from "react-dom/client";
 
 import { App } from "./App";
+import { draftIdStore } from "./app/storage";
 import { detectPlatform, isTelegramLaunch, loadTelegramSdk, scrubLaunchHash } from "./platform";
 import "./styles/index.css";
 
@@ -26,7 +27,10 @@ async function boot(): Promise<void> {
     await loadTelegramSdk(document);
   }
   const platform = detectPlatform(window);
-  if (platform.kind === "telegram") scrubLaunchHash(window);
+  // Every opening of the Mini App starts a new song from scratch: a fresh launch forgets the
+  // last draft's id (its answers stay on the server, unreachable). A reload inside the same
+  // launch has no launch fragment left, so it still resumes the draft being filled in.
+  if (platform.kind === "telegram" && scrubLaunchHash(window)) draftIdStore.set(null);
   const root = document.getElementById("root");
   if (root === null) return;
   const app = (

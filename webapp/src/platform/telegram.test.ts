@@ -311,7 +311,13 @@ describe("the SDK loader", () => {
 
   it("scrubs the initData fragment from the address, keeping the path", () => {
     window.history.replaceState(null, "", "/qoshiqlarim?x=1#tgWebAppData=secret&tgWebAppVersion=8.0");
-    scrubLaunchHash(window);
+    expect(scrubLaunchHash(window)).toBe(true);
     expect(window.location.href).toBe("https://app.test/qoshiqlarim?x=1");
+  });
+
+  it("reports a reload inside the same launch (nothing left to scrub) as not a new launch", () => {
+    window.history.replaceState(null, "", "/yangi?step=2");
+    expect(scrubLaunchHash(window)).toBe(false);
+    expect(window.location.href).toBe("https://app.test/yangi?step=2");
   });
 });

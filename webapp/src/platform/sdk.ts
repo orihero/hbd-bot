@@ -52,8 +52,12 @@ export function loadTelegramSdk(doc: Document = document, timeoutMs = SDK_TIMEOU
  * Drop Telegram's launch parameters from the address once the SDK has read them: the
  * fragment carries `initData`, a credential for 24 hours, and the SDK keeps its own copy in
  * sessionStorage for a reload. Our router's paths never need the fragment.
+ *
+ * Returns `true` when there was a fragment to drop — i.e. this load is a NEW launch of the
+ * Mini App. A reload inside the same launch finds the address already scrubbed: `false`.
  */
-export function scrubLaunchHash(win: Window = window): void {
-  if (!LAUNCH_HASH.test(win.location.hash)) return;
+export function scrubLaunchHash(win: Window = window): boolean {
+  if (!LAUNCH_HASH.test(win.location.hash)) return false;
   win.history.replaceState(win.history.state, "", win.location.pathname + win.location.search);
+  return true;
 }
