@@ -133,12 +133,20 @@ def speak(text: str, voice: Voice, cache: Path, *, client: httpx.Client | None =
     return path
 
 
+_APOSTROPHES: Final[dict[int, str]] = {0x02BB: "'", 0x2019: "'", 0x02BC: "'"}
+
+
 def speak_name(name: str, voice: Voice, cache: Path, *, line: str = "{NAME}!") -> Path | None:
-    """The name alone, in ``voice``. ``None`` on any failure or an implausibly long clip."""
+    """The name alone, in ``voice``. ``None`` on any failure or an implausibly long clip.
+
+    The Uzbek okina (ʻ U+02BB, or ’) is sent as an ASCII apostrophe: "Gʻuncha" was sometimes
+    read as "Xuncha", while "G'uncha" — how most people type it — was read right every time.
+    """
+    spoken = name.translate(_APOSTROPHES)
     path: Path | None = None
     for _ in range(_ATTEMPTS):
         try:
-            path = speak(line.replace("{NAME}", name), voice, cache)
+            path = speak(line.replace("{NAME}", spoken), voice, cache)
             break
         except TtsError:
             continue

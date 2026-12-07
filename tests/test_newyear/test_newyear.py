@@ -109,3 +109,29 @@ def test_end_to_end_render_is_22_seconds_with_audio(tmp_path: Path) -> None:
     assert "video" in probe and "audio" in probe
     duration = float([line for line in probe.splitlines() if line.replace(".", "").isdigit()][-1])
     assert abs(duration - 22.0) < 0.1
+
+
+def test_speak_name_sends_ascii_apostrophe(tmp_path, monkeypatch):
+    from bayram.newyear import tts
+
+    seen = []
+
+    def fake_speak(text, voice, cache):
+        seen.append(text)
+        path = tmp_path / "n.wav"
+        path.write_bytes(b"")
+        return path
+
+    monkeypatch.setattr(tts, "speak", fake_speak)
+    monkeypatch.setattr(tts, "duration_s", lambda p: 1.0)
+    assert tts.speak_name("Gʻuncha Oʻktamova", tts.Voice("v", "s"), tmp_path) is not None
+    assert seen == ["G'uncha O'ktamova!"]
+
+
+def test_templates_registered():
+    from bayram.newyear.templates import TEMPLATES
+
+    assert {"yarim_tun", "qorbobo", "qorqiz"} <= set(TEMPLATES)
+    for tpl in TEMPLATES.values():
+        assert tpl.layout("Oʻktamjon Abdurahmonov") is not None
+        assert tpl.layout("Екатерина") is not None

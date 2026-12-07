@@ -28,6 +28,7 @@ __all__ = [
     "last_frame",
     "mix_order_audio",
     "normalize_clip",
+    "synth",
     "vertical_shade",
 ]
 
@@ -211,3 +212,13 @@ def mix_order_audio(bed: Path, cues: Sequence[Cue], out: Path, *, duration: floa
     return _mix(
         [Cue(bed, 0.0), *cues], out, duration=duration, codec=["-c:a", "aac", "-b:a", "160k"]
     )
+
+
+def synth(path: Path, expr: str, seconds: float) -> Path:
+    """A short synthesised sound (``aevalsrc`` expression), written once and reused."""
+    if not path.exists():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        _run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi",
+              "-i", f"aevalsrc='{expr}':d={seconds}:s={AUDIO_RATE}", str(path)],
+             f"synth {path.name}")  # fmt: skip
+    return path

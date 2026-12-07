@@ -27,7 +27,6 @@ from __future__ import annotations
 import json
 import math
 import random
-import subprocess
 from collections.abc import Iterator
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -46,9 +45,10 @@ from bayram.newyear.templates.common import (
     last_frame,
     mix_order_audio,
     normalize_clip,
+    synth,
 )
 from bayram.newyear.typeset import FONT_SERIF, FittedText, fit_text, text_mask
-from bayram.newyear.video import FPS, RenderError, encode_frames
+from bayram.newyear.video import FPS, encode_frames
 
 __all__ = ["TEMPLATE", "Qorbobo"]
 
@@ -136,33 +136,21 @@ def _name_voice() -> tts.Voice:
     return tts.Voice(STORY_VOICE, NAME_STYLE)
 
 
-def _synth(path: Path, expr: str, seconds: float) -> Path:
-    if not path.exists():
-        result = subprocess.run(
-            ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi",
-             "-i", f"aevalsrc='{expr}':d={seconds}:s=48000", str(path)],
-            capture_output=True, check=False,
-        )  # fmt: skip
-        if result.returncode != 0:
-            raise RenderError(result.stderr.decode(errors="replace")[-800:])
-    return path
-
-
 def _sfx(directory: Path) -> dict[str, Path]:
     directory.mkdir(parents=True, exist_ok=True)
     return {
-        "bell": _synth(
+        "bell": synth(
             directory / "bell.wav",
             "0.25*(sin(2*PI*1568*t)+0.6*sin(2*PI*2349*t)+0.3*sin(2*PI*3136*t))*exp(-3*t)"
             "*(1+0.5*sin(2*PI*14*t))",
             1.6,
         ),
-        "shimmer": _synth(
+        "shimmer": synth(
             directory / "shimmer.wav",
             "0.10*sin(2*PI*(1800+900*t)*t)*sin(PI*t/1.6)+0.06*sin(2*PI*2637*t)*exp(-2*t)",
             1.6,
         ),
-        "thump": _synth(
+        "thump": synth(
             directory / "thump.wav",
             "0.9*sin(2*PI*(70-30*t)*t)*exp(-14*t)+0.25*(random(0)*2-1)*exp(-40*t)",
             0.5,

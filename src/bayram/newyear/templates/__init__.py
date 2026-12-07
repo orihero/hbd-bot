@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Final, Protocol
 
 from bayram.newyear.templates.qorbobo import TEMPLATE as QORBOBO
+from bayram.newyear.templates.qorqiz import TEMPLATE as QORQIZ
 from bayram.newyear.templates.yarim_tun import TEMPLATE as YARIM_TUN
 
 __all__ = ["TEMPLATES", "Template"]
@@ -38,4 +39,5 @@ class Template(Protocol):
 TEMPLATES: Final[dict[str, Template]] = {
     YARIM_TUN.id: YARIM_TUN,  # type: ignore[dict-item]
     QORBOBO.id: QORBOBO,  # type: ignore[dict-item]
+    QORQIZ.id: QORQIZ,  # type: ignore[dict-item]
 }
