@@ -4,23 +4,16 @@
  * WHAT it is. App.tsx renders `component` for a registry path, entry-server.tsx prerenders it
  * with `head`, and the two can never disagree because they read this one record.
  *
- * A hub (§6.1) adds an entry here, e.g.
- *
- *     birthday: {
- *       component: BirthdayHub,
- *       head: (route) => ({
- *         title: translate(route.language, "web.seo.birthday.title"),
- *         description: translate(route.language, "web.seo.birthday.description", { price: BAKED_PRICE }),
- *         jsonLd: [serviceLd({ … }), faqPageLd(faq), breadcrumbLd([…])],
- *       }),
- *     },
- *
- * and its routes to `PUBLIC_ROUTES`. Bare section numbers in this file are
- * SEO_AND_LLM_SEO_RESEARCH's.
+ * The occasion hubs (§6.1) are one component and one head builder for all of them: the
+ * page's words live in features/hubs (hubs.ts and content/), and a new hub is an id in
+ * `HubId`, an entry in `HUBS`, a line here and its routes in `PUBLIC_ROUTES`. Bare section
+ * numbers in this file are SEO_AND_LLM_SEO_RESEARCH's.
  */
 import type { ComponentType } from "react";
 
 import { Header } from "@/components/Header";
+import { HubPage } from "@/features/hubs/HubPage";
+import { hubHead } from "@/features/hubs/hubs";
 import { type LandingStart, Landing } from "@/features/landing/Landing";
 import { translate } from "@/i18n";
 
@@ -62,6 +55,11 @@ export const PUBLIC_PAGES: Readonly<Record<PublicPageId, PublicPageDefinition>> 
       jsonLd: [organizationLd(), webSiteLd()],
     }),
   },
+  newYear: { component: HubPage, head: hubHead },
+  birthday: { component: HubPage, head: hubHead },
+  mum: { component: HubPage, head: hubHead },
+  wedding: { component: HubPage, head: hubHead },
+  womensDay: { component: HubPage, head: hubHead },
 };
 
 /** The title every non-public screen keeps: the shell's own (webapp/index.html). */

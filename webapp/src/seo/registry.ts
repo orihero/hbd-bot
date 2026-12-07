@@ -24,8 +24,11 @@ import type { Language } from "@/i18n";
 /** The one origin every canonical, hreflang, sitemap and OG URL is absolute against. */
 export const SITE_ORIGIN = "https://bayrambot.uz";
 
-/** One id per page, shared by its language versions. Hubs extend this union. */
-export type PublicPageId = "home";
+/** The occasion and recipient hubs (§6.1); features/hubs/hubs.ts holds what each one says. */
+export type HubId = "newYear" | "birthday" | "mum" | "wedding" | "womensDay";
+
+/** One id per page, shared by its language versions. */
+export type PublicPageId = "home" | HubId;
 
 export interface PublicRoute {
   /** The canonical path, e.g. `/` or `/ru/`. */
@@ -60,6 +63,22 @@ export const PUBLIC_ROUTES: readonly PublicRoute[] = [
   { path: "/ru/", page: "home", language: "ru", lastmod: "2026-12-07" },
   { path: "/en/", page: "home", language: "en", lastmod: "2026-12-07" },
   { path: "/uz-cyrl/", page: "home", language: "uz_cyrl", lastmod: "2026-12-07" },
+  // The hubs (§6.1 wave 1: uz + ru; en for hubs 2–4 only; uz-Cyrl for the birthday hub only,
+  // §5.3). Yangi yil first: its peak is 31 December (§3.4).
+  { path: "/yangi-yil", page: "newYear", language: "uz_latn", lastmod: "2026-12-07" },
+  { path: "/ru/pesnya-na-novyj-god", page: "newYear", language: "ru", lastmod: "2026-12-07" },
+  { path: "/tugilgan-kun", page: "birthday", language: "uz_latn", lastmod: "2026-12-07" },
+  { path: "/ru/pesnya-na-den-rozhdeniya", page: "birthday", language: "ru", lastmod: "2026-12-07" },
+  { path: "/en/birthday-song", page: "birthday", language: "en", lastmod: "2026-12-07" },
+  { path: "/uz-cyrl/tugilgan-kun", page: "birthday", language: "uz_cyrl", lastmod: "2026-12-07" },
+  { path: "/onamga", page: "mum", language: "uz_latn", lastmod: "2026-12-07" },
+  { path: "/ru/pesnya-mame", page: "mum", language: "ru", lastmod: "2026-12-07" },
+  { path: "/en/song-for-mom", page: "mum", language: "en", lastmod: "2026-12-07" },
+  { path: "/toy", page: "wedding", language: "uz_latn", lastmod: "2026-12-07" },
+  { path: "/ru/pesnya-na-svadbu", page: "wedding", language: "ru", lastmod: "2026-12-07" },
+  { path: "/en/wedding-song", page: "wedding", language: "en", lastmod: "2026-12-07" },
+  { path: "/8-mart", page: "womensDay", language: "uz_latn", lastmod: "2026-12-07" },
+  { path: "/ru/pesnya-na-8-marta", page: "womensDay", language: "ru", lastmod: "2026-12-07" },
 ];
 
 /** `/ru` and `/ru/` are one page; the server redirects whichever is not canonical. */
@@ -81,8 +100,6 @@ export function alternatesOf(
   route: PublicRoute,
   routes: readonly PublicRoute[] = PUBLIC_ROUTES,
 ): readonly PublicRoute[] {
-  // One page id today, so the comparison reads as constant; the hubs make it a real one.
-  // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
   return routes.filter((candidate) => candidate.page === route.page);
 }
 
@@ -101,4 +118,25 @@ export function counterpartPath(route: PublicRoute, language: Language): string 
 
 export function absoluteUrl(path: string): string {
   return `${SITE_ORIGIN}${path}`;
+}
+
+/** The bot's username until the catalog says otherwise. Confirm it with `getMe` (§2.7). */
+export const DEFAULT_BOT_USERNAME = "bayram_uzbot";
+
+/**
+ * The `/start` payload a link from the page at `path` carries (§8.4): `web_<page>_<lang>`,
+ * `<page>` the last path segment (`home` for a language's front page) and `<lang>` the
+ * lower-cased hreflang — `web_yangi-yil_uz`, `web_home_ru`, `web_tugilgan-kun_uz-cyrl`. The
+ * bot stores it whole (`web` is not a prefix bayram.channels strips), so neither part may
+ * hold `_`; Telegram allows `[A-Za-z0-9_-]`, at most 64 characters.
+ */
+export function webStartParam(path: string, language: Language): string {
+  const page = path.split("/").filter((segment) => segment !== "").pop();
+  const slug = page === undefined || path === homePathFor(language) ? "home" : page;
+  return `web_${slug}_${HREFLANG[language].toLowerCase()}`;
+}
+
+/** A link to the bot that says which page sent the reader (§8.4). */
+export function botStartUrl(username: string, path: string, language: Language): string {
+  return `https://t.me/${username}?start=${webStartParam(path, language)}`;
 }

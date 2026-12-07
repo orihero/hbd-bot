@@ -1,26 +1,22 @@
-import { type FormEvent, useId, useState } from "react";
-
 import { useApp } from "@/app/AppContext";
-import {
-  CUSTOM_OCCASION,
-  FALLBACK_GENRES,
-  FALLBACK_OCCASIONS,
-  GENRE_EMOJI,
-  OCCASION_EMOJI,
-  genreLabel,
-  occasionLabel,
-} from "@/app/labels";
+import { FALLBACK_GENRES, GENRE_EMOJI, genreLabel } from "@/app/labels";
 import { PATHS, navigate } from "@/app/router";
 import { ROBOT_LARGE, ROBOT_SMALL } from "@/components/Header";
 import { SiteFooter } from "@/components/SiteFooter";
+import { HubCards } from "@/features/hubs/HubLinks";
+import { HUB_CHROME } from "@/features/hubs/hubs";
 import { BAKED_PRICE } from "@/seo/price";
+import { DEFAULT_BOT_USERNAME, botStartUrl, homePathFor } from "@/seo/registry";
 
 import styles from "./Landing.module.css";
+import { TryItForm } from "./TryItForm";
 
 /** What the try-it widget hands the wizard (MOCKUP_SPEC W-1: "opens W-2 … with the fields filled"). */
 export interface LandingStart {
   readonly recipientName: string;
   readonly occasion: string;
+  /** A first line for the note: an occasion hub's day, e.g. "Yangi yil." (hubs/types.ts). */
+  readonly note?: string;
 }
 
 export interface LandingProps {
@@ -32,36 +28,24 @@ const HOW_STEPS = [1, 2, 3] as const;
 
 /**
  * MOCKUP_SPEC W-1: the hero with the try-it widget, how it works, the ten styles, the one
- * price and the Telegram band. The sample carousel is not drawn: the spec allows only real
- * Bayram samples with consent, and none are cleared yet.
+ * price, the occasion hubs and the Telegram band. The sample carousel is not drawn: the spec
+ * allows only real Bayram samples with consent, and none are cleared yet.
  *
  * It is prerendered (entry-server.tsx), so the first render must not depend on the catalog:
  * the price is the baked one until the catalog answers, and the bot link its known username.
  * The H1 carries the query people type; the emotional line is the lead under it
- * (SEO_AND_LLM_SEO_RESEARCH §5.4 "H1 copy").
+ * (SEO_AND_LLM_SEO_RESEARCH §5.4 "H1 copy"). The hub cards are the internal links to the
+ * occasion pages (§6.1), and the bot link says it came from here (§8.4).
  */
 export function Landing({ onStart }: LandingProps) {
-  const { t, catalog } = useApp();
-  const nameId = useId();
-  const occasionId = useId();
-  const hintId = useId();
-  const occasions = (catalog?.occasions ?? [...FALLBACK_OCCASIONS]).filter(
-    (value) => value !== CUSTOM_OCCASION,
-  );
+  const { t, catalog, language } = useApp();
   const genres = catalog?.genres ?? FALLBACK_GENRES;
-  const [name, setName] = useState("");
-  const [occasion, setOccasion] = useState(occasions[0] ?? "birthday");
-  const bot = catalog?.client.telegramBotUsername ?? "bayram_uzbot";
+  const bot = catalog?.client.telegramBotUsername ?? DEFAULT_BOT_USERNAME;
   const price = catalog?.price.amount ?? BAKED_PRICE;
 
   const start = (value: LandingStart | null) => {
     if (onStart !== undefined) onStart(value);
     else navigate(PATHS.newSong);
-  };
-
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    start({ recipientName: name.trim(), occasion });
   };
 
   return (
@@ -73,41 +57,7 @@ export function Landing({ onStart }: LandingProps) {
             <h1 className={styles["title"]}>{t("web.landing.h1")}</h1>
             <p className={styles["lead"]}>{t("web.landing.title")}</p>
             <p className={styles["subtitle"]}>{t("web.landing.subtitle")}</p>
-            <form className={styles["tryIt"]} onSubmit={submit} aria-describedby={hintId}>
-              <label htmlFor={nameId} className={styles["tryField"]}>
-                {t("web.landing.try.name_label")}
-                <input
-                  id={nameId}
-                  className={styles["tryInput"]}
-                  value={name}
-                  maxLength={catalog?.limits.recipientNameMaxChars ?? 40}
-                  autoComplete="off"
-                  placeholder={t("web.wizard.name.placeholder")}
-                  onChange={(event) => setName(event.target.value)}
-                />
-              </label>
-              <label htmlFor={occasionId} className={`${styles["tryField"] ?? ""} ${styles["trySelectField"] ?? ""}`}>
-                {t("web.landing.try.occasion_label")}
-                <select
-                  id={occasionId}
-                  className={styles["trySelect"]}
-                  value={occasion}
-                  onChange={(event) => setOccasion(event.target.value)}
-                >
-                  {occasions.map((value) => (
-                    <option key={value} value={value}>
-                      {`${OCCASION_EMOJI[value] ?? ""} ${occasionLabel(t, value)}`.trim()}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <button type="submit" className={styles["trySubmit"]}>
-                {t("web.landing.try.submit")}
-              </button>
-            </form>
-            <p id={hintId} className={styles["tryHint"]}>
-              {t("web.landing.try.hint")}
-            </p>
+            <TryItForm onSubmit={start} hint={t("web.landing.try.hint")} />
           </div>
           <div className={styles["heroArt"]}>
             <img
@@ -166,6 +116,8 @@ export function Landing({ onStart }: LandingProps) {
         </div>
       </section>
 
+      <HubCards language={language} title={HUB_CHROME[language].hubsTitle} />
+
       <section className={styles["telegram"]}>
         <div className={styles["telegramInner"]}>
           <div className={styles["telegramCopy"]}>
@@ -175,7 +127,11 @@ export function Landing({ onStart }: LandingProps) {
               <p className={styles["telegramBody"]}>{t("web.landing.telegram.body", { bot })}</p>
             </div>
           </div>
-          <a className={styles["telegramCta"]} href={`https://t.me/${bot}`} rel="noopener">
+          <a
+            className={styles["telegramCta"]}
+            href={botStartUrl(bot, homePathFor(language), language)}
+            rel="noopener"
+          >
             {t("web.landing.telegram.cta")}
           </a>
         </div>

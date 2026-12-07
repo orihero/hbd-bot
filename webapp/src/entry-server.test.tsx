@@ -18,7 +18,17 @@ import {
   prerenderSite,
   renderBody,
 } from "./entry-server";
-import { PUBLIC_ROUTES, findPublicRoute } from "./seo/registry";
+import { COMMON_FAQ, HUBS, hubFor, hubRoutesIn } from "./features/hubs/hubs";
+import type { HubCopy } from "./features/hubs/types";
+import type { Language } from "./i18n";
+import {
+  HREFLANG as HREFLANG_OF,
+  PUBLIC_ROUTES,
+  absoluteUrl,
+  alternatesOf,
+  findPublicRoute,
+  webStartParam,
+} from "./seo/registry";
 
 const SHELL = readFileSync(new URL("../index.html", import.meta.url), "utf8");
 const FILES = new Map(prerenderSite(SHELL).map(({ file, contents }) => [file, contents]));
@@ -31,18 +41,59 @@ function page(file: string): string {
 
 /** The text a crawler would index: the body with its tags dropped. */
 function visibleText(html: string): string {
-  const body = html.slice(html.indexOf("<body>"));
-  return body
+  return stripTags(html.slice(html.indexOf("<body>")));
+}
+
+function stripTags(html: string): string {
+  return html
     .replace(/<[^>]+>/g, " ")
     .replace(/&#x27;|&#39;/g, "'")
     .replace(/&amp;/g, "&")
     .replace(/[ \t\r\n]+/g, " ");
 }
 
-function jsonLd(html: string): { "@graph": { "@type": string }[] } {
+type LdNode = { "@type": string } & Record<string, unknown>;
+
+function jsonLd(html: string): { "@graph": LdNode[] } {
   const match = /<script type="application\/ld\+json">(.*?)<\/script>/s.exec(html);
   if (match?.[1] === undefined) throw new Error("no JSON-LD");
-  return JSON.parse(match[1]) as { "@graph": { "@type": string }[] };
+  return JSON.parse(match[1]) as { "@graph": LdNode[] };
+}
+
+function ldNode(html: string, type: string): LdNode {
+  const node = jsonLd(html)["@graph"].find((candidate) => candidate["@type"] === type);
+  if (node === undefined) throw new Error(`no ${type} node`);
+  return node;
+}
+
+/** Every string a hub's copy holds, for the checks that read the words themselves. */
+function copyStrings(copy: HubCopy): string[] {
+  return [
+    copy.navLabel,
+    copy.teaser,
+    copy.title,
+    copy.description,
+    copy.h1,
+    copy.lead,
+    ...copy.intro,
+    ...copy.sections.flatMap((section) => [
+      section.heading,
+      ...(section.paragraphs ?? []),
+      ...(section.items ?? []).flatMap((item) => [item.title, item.body]),
+    ]),
+    ...copy.how.flatMap((step) => [step.title, step.body]),
+    copy.genresLine,
+    ...copy.faq.flatMap((item) => [item.question, item.answer]),
+  ];
+}
+
+function wordCount(text: string): number {
+  return text.split(/\s+/).filter((word) => /[\p{L}\p{N}]/u.test(word)).length;
+}
+
+/** The prerendered text from `<main>` up to the footer. */
+function mainText(html: string): string {
+  return stripTags(html.slice(html.indexOf("<main"), html.indexOf("<footer")));
 }
 
 describe("prerender (SEO_AND_LLM_SEO_RESEARCH §5.1)", () => {
@@ -54,16 +105,24 @@ describe("prerender (SEO_AND_LLM_SEO_RESEARCH §5.1)", () => {
   it("writes one file per registered route, the 404, the sitemap, llms.txt and the manifest", () => {
     expect([...FILES.keys()].sort()).toEqual(
       [
-        "prerender/index.html",
-        "prerender/ru/index.html",
-        "prerender/en/index.html",
-        "prerender/uz-cyrl/index.html",
+        ...PUBLIC_ROUTES.map((route) => fileFor(route.path)),
         "prerender/404.html",
         "prerender/sitemap.xml",
         "prerender/llms.txt",
         MANIFEST_FILE,
       ].sort(),
     );
+    for (const file of [
+      "prerender/index.html",
+      "prerender/ru/index.html",
+      "prerender/en/index.html",
+      "prerender/uz-cyrl/index.html",
+      "prerender/yangi-yil/index.html",
+      "prerender/ru/pesnya-na-novyj-god/index.html",
+      "prerender/uz-cyrl/tugilgan-kun/index.html",
+    ]) {
+      expect(FILES.has(file)).toBe(true);
+    }
     expect(fileFor("/tugilgan-kun")).toBe("prerender/tugilgan-kun/index.html");
   });
 
@@ -75,7 +134,8 @@ describe("prerender (SEO_AND_LLM_SEO_RESEARCH §5.1)", () => {
     expect(text).toContain("Qanday ishlaydi");
     expect(text).toContain("15\u00a0000 soʻm");
     expect(text).not.toContain("—\u00a0soʻm");
-    expect(html).toContain('href="https://t.me/bayram_uzbot"');
+    // The bot link says which page sent the reader (§8.4).
+    expect(html).toContain('href="https://t.me/bayram_uzbot?start=web_home_uz"');
     expect(html).toContain('<div id="root" data-prerendered="">');
   });
 
@@ -108,19 +168,31 @@ describe("prerender (SEO_AND_LLM_SEO_RESEARCH §5.1)", () => {
     expect(visibleText(page("prerender/ru/index.html"))).toContain("15\u00a0000 сум");
   });
 
-  it("lists every language version reciprocally, plus x-default → `/` (§5.3)", () => {
-    for (const route of PUBLIC_ROUTES) {
-      const html = page(fileFor(route.path));
-      const links = [...html.matchAll(/<link rel="alternate" hreflang="([^"]+)" href="([^"]+)" \/>/g)].map(
+  it("lists every language version reciprocally, plus x-default → the Uzbek page (§5.3)", () => {
+    const alternates = (path: string) =>
+      [...page(fileFor(path)).matchAll(/<link rel="alternate" hreflang="([^"]+)" href="([^"]+)" \/>/g)].map(
         ([, hreflang, href]) => `${hreflang ?? ""} ${href ?? ""}`,
       );
-      expect(links).toEqual([
-        "uz https://bayrambot.uz/",
-        "ru https://bayrambot.uz/ru/",
-        "en https://bayrambot.uz/en/",
-        "uz-Cyrl https://bayrambot.uz/uz-cyrl/",
-        "x-default https://bayrambot.uz/",
-      ]);
+    expect(alternates("/")).toEqual([
+      "uz https://bayrambot.uz/",
+      "ru https://bayrambot.uz/ru/",
+      "en https://bayrambot.uz/en/",
+      "uz-Cyrl https://bayrambot.uz/uz-cyrl/",
+      "x-default https://bayrambot.uz/",
+    ]);
+    expect(alternates("/ru/pesnya-na-novyj-god")).toEqual([
+      "uz https://bayrambot.uz/yangi-yil",
+      "ru https://bayrambot.uz/ru/pesnya-na-novyj-god",
+      "x-default https://bayrambot.uz/yangi-yil",
+    ]);
+    // Reciprocity: every page lists each of its versions, and each of those lists it back.
+    for (const route of PUBLIC_ROUTES) {
+      const links = alternates(route.path);
+      for (const version of alternatesOf(route)) {
+        expect(links).toContain(`${HREFLANG_OF[version.language]} ${absoluteUrl(version.path)}`);
+        expect(alternates(version.path)).toContain(`${HREFLANG_OF[route.language]} ${absoluteUrl(route.path)}`);
+      }
+      expect(links.filter((link) => link.startsWith("x-default "))).toHaveLength(1);
     }
   });
 
@@ -166,16 +238,22 @@ describe("prerender (SEO_AND_LLM_SEO_RESEARCH §5.1)", () => {
   it("writes a sitemap of the public pages only, with hreflang alternates and lastmod (§5.5)", () => {
     const xml = page("prerender/sitemap.xml");
     const locs = [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map(([, loc]) => loc);
-    expect(locs).toEqual([
+    expect(locs).toEqual(PUBLIC_ROUTES.map((route) => absoluteUrl(route.path)));
+    expect(locs.slice(0, 4)).toEqual([
       "https://bayrambot.uz/",
       "https://bayrambot.uz/ru/",
       "https://bayrambot.uz/en/",
       "https://bayrambot.uz/uz-cyrl/",
     ]);
+    expect(locs).toContain("https://bayrambot.uz/yangi-yil");
     expect(xml).toContain('xmlns:xhtml="http://www.w3.org/1999/xhtml"');
-    expect(xml.match(/<lastmod>\d{4}-\d{2}-\d{2}<\/lastmod>/g)).toHaveLength(4);
-    expect(xml.match(/hreflang="x-default"/g)).toHaveLength(4);
-    for (const app of ["/yangi", "/tolov", "/kirish", "/qoshiq", "/o/", "/g/"]) expect(xml).not.toContain(app);
+    expect(xml.match(/<lastmod>\d{4}-\d{2}-\d{2}<\/lastmod>/g)).toHaveLength(PUBLIC_ROUTES.length);
+    expect(xml.match(/hreflang="x-default"/g)).toHaveLength(PUBLIC_ROUTES.length);
+    // No app route (§5.2) — matched by path, as `/yangi` is a prefix of the `/yangi-yil` hub.
+    const paths = [...xml.matchAll(/href="https:\/\/bayrambot\.uz([^"]*)"/g)].map(([, path]) => path ?? "");
+    for (const path of [...locs.map((loc) => new URL(loc ?? "").pathname), ...paths]) {
+      expect(path).not.toMatch(/^\/(yangi|tolov|kirish|qoshiqlarim|qoshiq|o|g|m|api)(\/|$)/);
+    }
   });
 
   it("writes the manifest the web API serves from", () => {
@@ -206,5 +284,155 @@ describe("prerender (SEO_AND_LLM_SEO_RESEARCH §5.1)", () => {
 
   it("renders the same body for both slash forms of a page", () => {
     expect(renderBody("/ru", "ru")).toBe(renderBody("/ru/", "ru"));
+  });
+});
+
+describe("occasion hubs (SEO_AND_LLM_SEO_RESEARCH §6.1)", () => {
+  const hubRoutes = PUBLIC_ROUTES.filter((route) => route.page !== "home");
+
+  it("registers the wave-1 hubs in uz and ru, the birthday hub in uz-Cyrl, and en for hubs 2–4", () => {
+    expect(hubRoutes.map((route) => route.path)).toEqual([
+      "/yangi-yil",
+      "/ru/pesnya-na-novyj-god",
+      "/tugilgan-kun",
+      "/ru/pesnya-na-den-rozhdeniya",
+      "/en/birthday-song",
+      "/uz-cyrl/tugilgan-kun",
+      "/onamga",
+      "/ru/pesnya-mame",
+      "/en/song-for-mom",
+      "/toy",
+      "/ru/pesnya-na-svadbu",
+      "/en/wedding-song",
+      "/8-mart",
+      "/ru/pesnya-na-8-marta",
+    ]);
+    // Slugs are ASCII, hyphenated, apostrophe-free (§3.2, §5.3), and pages end without a slash.
+    for (const route of hubRoutes) expect(route.path).toMatch(/^(\/(ru|en|uz-cyrl))?\/[a-z0-9]+(-[a-z0-9]+)*$/);
+  });
+
+  it.each(hubRoutes.map((route) => [route.path, route] as const))(
+    "%s: keyword H1, head tags with the price, and the copy in the HTML without JavaScript",
+    (_path, route) => {
+      const hub = hubFor(route);
+      if (hub === null) throw new Error("not a hub");
+      const html = page(fileFor(route.path));
+      expect(html).toContain(`<html lang="${HREFLANG_OF[route.language]}">`);
+      expect(html.match(/<h1[^>]*>/g)).toHaveLength(1);
+      expect(mainText(html)).toContain(hub.copy.h1);
+      const title = /<title>([^<]+)<\/title>/.exec(html)?.[1] ?? "";
+      expect(title.length).toBeLessThanOrEqual(65);
+      expect(title.endsWith(" · Bayram")).toBe(true);
+      const description = /<meta name="description" content="([^"]+)"/.exec(html)?.[1] ?? "";
+      expect(description).toContain("15\u00a0000");
+      expect(description.length).toBeLessThanOrEqual(160);
+      expect(html).toContain(`<link rel="canonical" href="${absoluteUrl(route.path)}" />`);
+      // The price, in the body, before any catalog call; never a typed number.
+      expect(mainText(html)).toContain("15\u00a0000");
+      // 300–700 words of copy on the page — the hub's own, its FAQ and the shared FAQ (§6.1:
+      // enough to be useful, not padded).
+      const { copy } = hub;
+      const words = wordCount(
+        [
+          ...copyStrings(copy).filter((text) => ![copy.navLabel, copy.teaser, copy.title, copy.description].includes(text)),
+          ...COMMON_FAQ[route.language].flatMap((item) => [item.question, item.answer]),
+        ].join(" "),
+      );
+      expect(words).toBeGreaterThanOrEqual(300);
+      expect(words).toBeLessThanOrEqual(700);
+    },
+  );
+
+  it.each(hubRoutes.map((route) => [route.path, route] as const))(
+    "%s: Service + Offer, a FAQPage that matches the visible FAQ, and a breadcrumb (§5.6)",
+    (_path, route) => {
+      const html = page(fileFor(route.path));
+      const text = mainText(html);
+      expect(jsonLd(html)["@graph"].map((node) => node["@type"])).toEqual(["Service", "FAQPage", "BreadcrumbList"]);
+      expect(ldNode(html, "Service")).toMatchObject({
+        url: absoluteUrl(route.path),
+        inLanguage: HREFLANG_OF[route.language],
+        offers: { "@type": "Offer", price: "15000", priceCurrency: "UZS" },
+      });
+      const faq = ldNode(html, "FAQPage")["mainEntity"] as { name: string; acceptedAnswer: { text: string } }[];
+      expect(faq.length).toBeGreaterThanOrEqual(6);
+      const visibleQuestions = [...html.matchAll(/<h3 class="[^"]*faqQuestion[^"]*">([^<]+)<\/h3>/g)].map(
+        ([, question]) => stripTags(question ?? "").trim(),
+      );
+      expect(visibleQuestions).toEqual(faq.map((item) => item.name));
+      for (const item of faq) expect(text).toContain(item.acceptedAnswer.text);
+      const crumbs = ldNode(html, "BreadcrumbList")["itemListElement"] as { item: string }[];
+      expect(crumbs.map((crumb) => crumb.item)).toEqual([
+        absoluteUrl(route.language === "uz_latn" ? "/" : `/${route.path.split("/")[1] ?? ""}/`),
+        absoluteUrl(route.path),
+      ]);
+    },
+  );
+
+  it.each(hubRoutes.map((route) => [route.path, route] as const))(
+    "%s: links to the bot with the page's start payload, and across to the sibling hubs",
+    (_path, route) => {
+      const html = page(fileFor(route.path));
+      const payload = webStartParam(route.path, route.language);
+      expect(payload).toMatch(/^web_[a-z0-9-]+_[a-z-]+$/);
+      expect(payload.length).toBeLessThanOrEqual(64);
+      expect(html).toContain(`href="https://t.me/bayram_uzbot?start=${payload}"`);
+      for (const { route: sibling } of hubRoutesIn(route.language)) {
+        expect(html).toContain(`href="${sibling.path}"`);
+      }
+    },
+  );
+
+  it("names the start payloads the way the bot stores them (§8.4)", () => {
+    expect(webStartParam("/yangi-yil", "uz_latn")).toBe("web_yangi-yil_uz");
+    expect(webStartParam("/ru/pesnya-na-novyj-god", "ru")).toBe("web_pesnya-na-novyj-god_ru");
+    expect(webStartParam("/uz-cyrl/tugilgan-kun", "uz_cyrl")).toBe("web_tugilgan-kun_uz-cyrl");
+    expect(webStartParam("/ru/", "ru")).toBe("web_home_ru");
+    expect(webStartParam("/", "uz_latn")).toBe("web_home_uz");
+  });
+
+  it.each([
+    ["prerender/index.html", "uz_latn"],
+    ["prerender/ru/index.html", "ru"],
+    ["prerender/en/index.html", "en"],
+    ["prerender/uz-cyrl/index.html", "uz_cyrl"],
+  ] as const)("%s links down to every hub in its language", (file, language: Language) => {
+    const html = page(file);
+    const hubs = hubRoutesIn(language);
+    expect(hubs.length).toBeGreaterThan(0);
+    for (const { route, hub } of hubs) {
+      expect(html).toContain(`href="${route.path}"`);
+      expect(html).toContain(hub.copy.navLabel);
+    }
+  });
+
+  it("lists the hubs in the sitemap and in llms.txt", () => {
+    const xml = page("prerender/sitemap.xml");
+    const llms = page("prerender/llms.txt");
+    for (const route of hubRoutes) {
+      expect(xml).toContain(`<loc>${absoluteUrl(route.path)}</loc>`);
+      expect(llms).toContain(`(${absoluteUrl(route.path)})`);
+    }
+  });
+
+  it("types no price into the copy and writes Uzbek in the site's letters", () => {
+    for (const [id, config] of Object.entries(HUBS)) {
+      for (const [language, copy] of Object.entries(config.copy)) {
+        const strings = copyStrings(copy);
+        for (const text of strings) {
+          // The one price comes from `{price}` (seo/price.ts), never a number in the words.
+          expect(text, `${id}/${language}`).not.toMatch(/\d[\d\s\u00a0]{2,}\s*(soʻm|so'm|сум|сўм|UZS)/i);
+        }
+        if (language === "uz_latn") {
+          // oʻ and gʻ with U+02BB, as the catalogues write them — never ' or ‘ or ’.
+          for (const text of strings) expect(text, `${id}/${language}`).not.toMatch(/[oOgG]['‘’`]/);
+        }
+        if (language === "uz_cyrl") {
+          // Cyrillic throughout; only the names that are always Latin stay so.
+          const latin = strings.flatMap((text) => text.replaceAll("{price}", "").match(/[A-Za-z][A-Za-z0-9]*/g) ?? []);
+          for (const word of latin) expect(["Bayram", "MP3", "Rahmat"], `${id}/${language}`).toContain(word);
+        }
+      }
+    }
   });
 });

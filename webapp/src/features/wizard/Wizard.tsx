@@ -179,7 +179,9 @@ export function Wizard({ seed = null, onSeedUsed }: WizardProps) {
   );
 
   // The landing's two answers (or MA-1's tile): one create, then the furthest step they reach,
-  // through the same committed-draft navigation as goTo.
+  // through the same committed-draft navigation as goTo. An occasion hub's seed also carries
+  // the first words of the note ("Yangi yil."); that one stops on step 2, where the note is,
+  // so the reader sees it and adds to it (SEO_AND_LLM_SEO_RESEARCH §6.1).
   const seeded = useRef(false);
   const setSeedStep = useCallback(
     (step: WizardStepNumber) => setPendingStep({ step, replace: true }),
@@ -189,22 +191,30 @@ export function Wizard({ seed = null, onSeedUsed }: WizardProps) {
     if (seed === null || seeded.current || status !== "ready") return;
     seeded.current = true;
     onSeedUsed?.();
+    const note = seed.note === undefined ? {} : { note: seed.note };
+    const stopAtNote = seed.note !== undefined;
     const answers: DraftAnswers =
       seed.recipientName === ""
-        ? { occasion: seed.occasion, uiLanguage: language, step: "name" }
-        : { occasion: seed.occasion, recipientName: seed.recipientName, uiLanguage: language, step: "genre" };
+        ? { occasion: seed.occasion, ...note, uiLanguage: language, step: "name" }
+        : {
+            occasion: seed.occasion,
+            recipientName: seed.recipientName,
+            ...note,
+            uiLanguage: language,
+            step: stopAtNote ? "name" : "genre",
+          };
     void persist(answers).then((saved) => {
       if (saved === null && seed.recipientName !== "") {
         // The name was refused: keep what was typed, on the step that explains why.
         setOccasion(seed.occasion);
         setName(seed.recipientName);
         keptName.current = seed.recipientName;
-        void save({ occasion: seed.occasion, uiLanguage: language, step: "name" }).then((made) => {
+        void save({ occasion: seed.occasion, ...note, uiLanguage: language, step: "name" }).then((made) => {
           setSeedStep(made.ok ? 2 : 1);
         });
         return;
       }
-      setSeedStep(saved === null ? 1 : furthestStep(saved) === 2 ? 2 : 3);
+      setSeedStep(saved === null ? 1 : stopAtNote || furthestStep(saved) === 2 ? 2 : 3);
     });
   }, [seed, status, persist, save, language, onSeedUsed, setSeedStep]);
 

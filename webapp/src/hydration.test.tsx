@@ -46,6 +46,11 @@ describe("hydrating the prerender", () => {
     ["/ru/", "ru"],
     ["/en/", "en"],
     ["/uz-cyrl/", "uz_cyrl"],
+    ["/yangi-yil", "uz_latn"],
+    ["/ru/pesnya-na-novyj-god", "ru"],
+    ["/en/birthday-song", "en"],
+    ["/uz-cyrl/tugilgan-kun", "uz_cyrl"],
+    ["/onamga", "uz_latn"],
     ["/no-such-page", "uz_latn"],
   ] as const)("%s hydrates with no mismatch, even with another language stored", async (path, language) => {
     window.localStorage.setItem("bayram.web.language", language === "en" ? "ru" : "en");
