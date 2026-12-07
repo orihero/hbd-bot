@@ -17,7 +17,7 @@ import {
   type PublicRoute,
   homePathFor,
 } from "@/seo/registry";
-import { type FaqItem, breadcrumbLd, faqPageLd, serviceLd } from "@/seo/structuredData";
+import { type FaqItem, breadcrumbLd, faqPageLd, organizationLd, serviceLd } from "@/seo/structuredData";
 
 import { BIRTHDAY } from "./content/birthday";
 import { MUM } from "./content/mum";
@@ -93,7 +93,7 @@ export const COMMON_FAQ: Readonly<Record<Language, readonly FaqItem[]>> = {
     {
       question: "Qoʻshiq sunʼiy intellekt bilan yaratiladimi?",
       answer:
-        "Ha. Matn va musiqani sunʼiy intellekt siz yozgan gaplar asosida yaratadi, ism qanday kuylanganini esa alohida tekshiradi. Taniqli xonandalar ovoziga taqlid qilinmaydi.",
+        "Ha. Matn va musiqani sunʼiy intellekt siz yozgan gaplar asosida yaratadi. Taniqli xonandalar ovoziga taqlid qilinmaydi.",
     },
     {
       question: "Qoʻshiq qaysi tillarda boʻladi?",
@@ -120,7 +120,7 @@ export const COMMON_FAQ: Readonly<Record<Language, readonly FaqItem[]>> = {
     {
       question: "Қўшиқ сунъий интеллект билан яратиладими?",
       answer:
-        "Ҳа. Матн ва мусиқани сунъий интеллект сиз ёзган гаплар асосида яратади, исм қандай куйланганини эса алоҳида текширади. Таниқли хонандалар овозига тақлид қилинмайди.",
+        "Ҳа. Матн ва мусиқани сунъий интеллект сиз ёзган гаплар асосида яратади. Таниқли хонандалар овозига тақлид қилинмайди.",
     },
     {
       question: "Қўшиқ қайси тилларда бўлади?",
@@ -147,7 +147,7 @@ export const COMMON_FAQ: Readonly<Record<Language, readonly FaqItem[]>> = {
     {
       question: "Песню создаёт искусственный интеллект?",
       answer:
-        "Да. Текст и музыку по вашим словам создаёт искусственный интеллект, а то, как спето имя, проверяется отдельно. Голоса известных исполнителей не подделываются.",
+        "Да. Текст и музыку по вашим словам создаёт искусственный интеллект. Голоса известных исполнителей не подделываются.",
     },
     {
       question: "На каких языках может быть песня?",
@@ -174,7 +174,7 @@ export const COMMON_FAQ: Readonly<Record<Language, readonly FaqItem[]>> = {
     {
       question: "Is the song made with AI?",
       answer:
-        "Yes. AI writes the lyrics and the music from what you tell it, and the way the name is sung is checked separately. No famous singer's voice is imitated.",
+        "Yes. AI writes the lyrics and the music from what you tell it. No famous singer's voice is imitated.",
     },
     {
       question: "Which languages can the song be in?",
@@ -239,8 +239,9 @@ export function hubFaq(copy: HubCopy, language: Language, price: string): readon
 }
 
 /**
- * A hub's `<head>` (§5.4) and JSON-LD (§5.6): `Service` with the one `Offer`, `FAQPage` for
- * the FAQ the page shows, and `BreadcrumbList` home → hub. Always the baked price: it is what
+ * A hub's `<head>` (§5.4) and JSON-LD (§5.6): the `Organization` its `Service` names as the
+ * provider (by `@id`, so the node must be on this page too), `Service` with the one `Offer`,
+ * `FAQPage` for the FAQ the page shows, and `BreadcrumbList` home → hub. Always the baked price: it is what
  * the prerendered body says too.
  */
 export function hubHead(route: PublicRoute): HeadCopy {
@@ -252,6 +253,7 @@ export function hubHead(route: PublicRoute): HeadCopy {
     title: copy.title,
     description,
     jsonLd: [
+      organizationLd(),
       serviceLd({
         name: copy.serviceName,
         description,

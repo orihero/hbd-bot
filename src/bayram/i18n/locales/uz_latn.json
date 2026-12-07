@@ -114,7 +114,7 @@
     "other": "Kuniga {count} ta toʻplam tayyorlash mumkin. Ertaga urinib koʻring."
   },
 
-  "web.landing.h1": "Ismingiz kuylangan qoʻshiq — tugʻilgan kun, toʻy va har qanday sana uchun",
+  "web.landing.h1": "Yaqiningiz ismi kuylangan qoʻshiq — tugʻilgan kun, toʻy va har qanday sana uchun",
   "web.landing.title": "Siz yaxshi koʻrgan odam hali birorta qoʻshiqda oʻz ismini eshitmagan.",
   "web.landing.subtitle": "Faqat unga atab yozilgan qoʻshiq. Ismi pasportda yozilganidek emas, onasi chaqirgandek kuylanadi.",
   "web.landing.cta": "Qoʻshiq yaratish",
@@ -138,8 +138,9 @@
   "web.landing.telegram.title": "Telegramda ham bor",
   "web.landing.telegram.body": "@{bot} — oʻsha qoʻshiq, chatning oʻzida.",
   "web.landing.telegram.cta": "Telegramda ochish",
-  "web.seo.home.title": "Ismli qoʻshiq buyurtma — tugʻilgan kun qoʻshigʻi · Bayram",
-  "web.seo.home.description": "Yaqiningiz ismi kuylangan shaxsiy qoʻshiq: tugʻilgan kun, toʻy, yubiley. Matn bepul, faqat yozuv uchun {price} soʻm.",
+  "web.seo.home.title": "Ismli qoʻshiq buyurtmasi — tugʻilgan kun uchun · Bayram",
+  "web.seo.home.description": "Yaqiningiz ismi kuylangan shaxsiy qoʻshiq: tugʻilgan kun, toʻy, yubiley. Matn bepul, pul faqat yozib olish uchun: {price} soʻm.",
+  "web.seo.home.service_name": "Ismli shaxsiy qoʻshiq",
   "web.seo.robot_alt": "Bayram roboti va @bayram_uzbot yozuvi",
   "web.not_found.title": "Bu sahifa topilmadi",
   "web.not_found.body": "Havola eskirgan yoki manzilda xato bor.",

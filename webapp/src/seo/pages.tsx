@@ -18,9 +18,9 @@ import { type LandingStart, Landing } from "@/features/landing/Landing";
 import { translate } from "@/i18n";
 
 import type { HeadCopy } from "./head";
-import { BAKED_PRICE } from "./price";
-import type { PublicPageId, PublicRoute } from "./registry";
-import { organizationLd, webSiteLd } from "./structuredData";
+import { BAKED_PRICE, BAKED_PRICE_MINOR } from "./price";
+import { HREFLANG, type PublicPageId, type PublicRoute } from "./registry";
+import { organizationLd, serviceLd, webSiteLd } from "./structuredData";
 
 export interface PublicPageProps {
   readonly route: PublicRoute;
@@ -49,11 +49,25 @@ function HomePage({ onStart }: PublicPageProps) {
 export const PUBLIC_PAGES: Readonly<Record<PublicPageId, PublicPageDefinition>> = {
   home: {
     component: HomePage,
-    head: (route) => ({
-      title: translate(route.language, "web.seo.home.title"),
-      description: translate(route.language, "web.seo.home.description", { price: BAKED_PRICE }),
-      jsonLd: [organizationLd(), webSiteLd()],
-    }),
+    head: (route) => {
+      const description = translate(route.language, "web.seo.home.description", { price: BAKED_PRICE });
+      return {
+        title: translate(route.language, "web.seo.home.title"),
+        description,
+        // The front page sells the song too, at the price its copy shows (§5.6).
+        jsonLd: [
+          organizationLd(),
+          webSiteLd(),
+          serviceLd({
+            name: translate(route.language, "web.seo.home.service_name"),
+            description,
+            path: route.path,
+            inLanguage: HREFLANG[route.language],
+            priceMinor: BAKED_PRICE_MINOR,
+          }),
+        ],
+      };
+    },
   },
   newYear: { component: HubPage, head: hubHead },
   birthday: { component: HubPage, head: hubHead },

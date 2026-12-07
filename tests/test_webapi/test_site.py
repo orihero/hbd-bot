@@ -466,7 +466,7 @@ async def test_the_built_site_serves_real_html_to_a_crawler_that_runs_no_javascr
 
     # Assert
     assert home.status_code == 200
-    assert re.search(r"<h1[^>]*>Ismingiz kuylangan qoʻshiq", home.text)
+    assert re.search(r"<h1[^>]*>Yaqiningiz ismi kuylangan qoʻshiq", home.text)
     assert '<link rel="canonical" href="https://bayrambot.uz/" />' in home.text
     assert 'hreflang="x-default"' in home.text
     assert '<html lang="ru">' in russian.text

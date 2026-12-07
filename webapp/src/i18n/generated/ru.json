@@ -203,6 +203,7 @@
   "web.progress.writing_lyrics": "✍️ Пишу текст песни…",
   "web.progress.writing_scripts": "📝 Пишу тексты поздравлений…",
   "web.seo.home.description": "Персональная песня с именем близкого человека: на день рождения, свадьбу, юбилей. Текст — бесплатно, платите только за запись: {price} сум.",
+  "web.seo.home.service_name": "Персональная песня с именем на заказ",
   "web.seo.home.title": "Песня с именем на заказ — на день рождения, свадьбу · Bayram",
   "web.seo.robot_alt": "Робот Bayram и надпись @bayram_uzbot",
   "web.share.about": "О Bayram",

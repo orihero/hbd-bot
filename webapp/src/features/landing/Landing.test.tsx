@@ -10,7 +10,7 @@ describe("Landing (W-1)", () => {
     renderWithApp(<Landing />);
     // The H1 carries the query; the emotional line is the lead (SEO_AND_LLM_SEO_RESEARCH §5.4).
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
-      "Ismingiz kuylangan qoʻshiq — tugʻilgan kun, toʻy va har qanday sana uchun",
+      "Yaqiningiz ismi kuylangan qoʻshiq — tugʻilgan kun, toʻy va har qanday sana uchun",
     );
     expect(
       screen.getByText("Siz yaxshi koʻrgan odam hali birorta qoʻshiqda oʻz ismini eshitmagan."),

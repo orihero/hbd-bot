@@ -129,7 +129,7 @@ describe("prerender (SEO_AND_LLM_SEO_RESEARCH §5.1)", () => {
   it("puts the H1, the copy, the price and the bot link in the HTML of `/`", () => {
     const html = page("prerender/index.html");
     const text = visibleText(html);
-    expect(html).toMatch(/<h1[^>]*>Ismingiz kuylangan qoʻshiq — tugʻilgan kun, toʻy va har qanday sana uchun<\/h1>/);
+    expect(html).toMatch(/<h1[^>]*>Yaqiningiz ismi kuylangan qoʻshiq — tugʻilgan kun, toʻy va har qanday sana uchun<\/h1>/);
     expect(text).toContain("Siz yaxshi koʻrgan odam hali birorta qoʻshiqda oʻz ismini eshitmagan.");
     expect(text).toContain("Qanday ishlaydi");
     expect(text).toContain("15\u00a0000 soʻm");
@@ -140,10 +140,10 @@ describe("prerender (SEO_AND_LLM_SEO_RESEARCH §5.1)", () => {
   });
 
   it.each([
-    ["prerender/index.html", "uz", "Ismli qoʻshiq buyurtma — tugʻilgan kun qoʻshigʻi · Bayram", "https://bayrambot.uz/"],
+    ["prerender/index.html", "uz", "Ismli qoʻshiq buyurtmasi — tugʻilgan kun uchun · Bayram", "https://bayrambot.uz/"],
     ["prerender/ru/index.html", "ru", "Песня с именем на заказ — на день рождения, свадьбу · Bayram", "https://bayrambot.uz/ru/"],
-    ["prerender/en/index.html", "en", "Personalized birthday song with a name · Bayram", "https://bayrambot.uz/en/"],
-    ["prerender/uz-cyrl/index.html", "uz-Cyrl", "Исмли қўшиқ буюртма — туғилган кун қўшиғи · Bayram", "https://bayrambot.uz/uz-cyrl/"],
+    ["prerender/en/index.html", "en", "Personalized song with a name — birthday, wedding · Bayram", "https://bayrambot.uz/en/"],
+    ["prerender/uz-cyrl/index.html", "uz-Cyrl", "Исмли қўшиқ буюртмаси — туғилган кун учун · Bayram", "https://bayrambot.uz/uz-cyrl/"],
   ])("%s: <html lang>, title, description, canonical and OG tags", (file, lang, title, canonical) => {
     const html = page(file);
     expect(html).toContain(`<html lang="${lang}">`);
@@ -164,7 +164,7 @@ describe("prerender (SEO_AND_LLM_SEO_RESEARCH §5.1)", () => {
       "Песня с именем близкого человека — в подарок на день рождения, свадьбу, юбилей",
     );
     expect(visibleText(page("prerender/en/index.html"))).toContain("How it works");
-    expect(visibleText(page("prerender/uz-cyrl/index.html"))).toContain("Исмингиз куйланган қўшиқ");
+    expect(visibleText(page("prerender/uz-cyrl/index.html"))).toContain("Яқинингиз исми куйланган қўшиқ");
     expect(visibleText(page("prerender/ru/index.html"))).toContain("15\u00a0000 сум");
   });
 
@@ -205,11 +205,28 @@ describe("prerender (SEO_AND_LLM_SEO_RESEARCH §5.1)", () => {
 
   it("carries Organization + WebSite JSON-LD, with the bot and Instagram as sameAs (§5.6)", () => {
     const graph = jsonLd(page("prerender/index.html"))["@graph"];
-    expect(graph.map((node) => node["@type"])).toEqual(["Organization", "WebSite"]);
+    expect(graph.map((node) => node["@type"])).toEqual(["Organization", "WebSite", "Service"]);
     expect(graph[0]).toMatchObject({
       name: "Bayram",
       sameAs: ["https://t.me/bayram_uzbot", "https://www.instagram.com/bayrambot_uz/"],
     });
+  });
+
+  it.each([
+    ["prerender/index.html", "/", "uz"],
+    ["prerender/ru/index.html", "/ru/", "ru"],
+    ["prerender/en/index.html", "/en/", "en"],
+    ["prerender/uz-cyrl/index.html", "/uz-cyrl/", "uz-Cyrl"],
+  ])("%s sells the song: Service + Offer at the baked price, provided by the page's own Organization (§5.6)", (file, path, inLanguage) => {
+    const html = page(file);
+    const service = ldNode(html, "Service");
+    expect(service).toMatchObject({
+      url: absoluteUrl(path),
+      inLanguage,
+      provider: { "@id": ldNode(html, "Organization")["@id"] },
+      offers: { "@type": "Offer", price: "15000", priceCurrency: "UZS", availability: "https://schema.org/InStock" },
+    });
+    expect(typeof service["name"]).toBe("string");
   });
 
   it("guards the Mini App: the launch script loads before anything paints, from /assets/", () => {
@@ -348,8 +365,16 @@ describe("occasion hubs (SEO_AND_LLM_SEO_RESEARCH §6.1)", () => {
     (_path, route) => {
       const html = page(fileFor(route.path));
       const text = mainText(html);
-      expect(jsonLd(html)["@graph"].map((node) => node["@type"])).toEqual(["Service", "FAQPage", "BreadcrumbList"]);
+      expect(jsonLd(html)["@graph"].map((node) => node["@type"])).toEqual([
+        "Organization",
+        "Service",
+        "FAQPage",
+        "BreadcrumbList",
+      ]);
+      // The provider's @id resolves on this page: a crawler reading it alone sees who sells.
+      expect(ldNode(html, "Organization")).toMatchObject({ "@id": "https://bayrambot.uz/#organization", name: "Bayram" });
       expect(ldNode(html, "Service")).toMatchObject({
+        provider: { "@id": "https://bayrambot.uz/#organization" },
         url: absoluteUrl(route.path),
         inLanguage: HREFLANG_OF[route.language],
         offers: { "@type": "Offer", price: "15000", priceCurrency: "UZS" },

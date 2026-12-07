@@ -3,9 +3,12 @@
  * into `<script type="application/ld+json">`, which the CSP leaves alone: a data block is
  * never executed, so `script-src` does not apply to it.
  *
- * Home carries `Organization` + `WebSite`. The occasion hubs (§6.1) add `Service` (with the
- * one `Offer`), `FAQPage` for a FAQ that is visible on the page, and `BreadcrumbList`. No
- * `AggregateRating`: self-served reviews are ineligible (§5.6).
+ * Home carries `Organization` + `WebSite` + `Service` (with the one `Offer`). The occasion
+ * hubs (§6.1) carry `Organization` + `Service`, `FAQPage` for a FAQ that is visible on the
+ * page, and `BreadcrumbList`. Every page that references the Organization by `@id` also
+ * defines it: a crawler reading one page alone must still see who the provider is (§5.6
+ * "disambiguation matters"). `Service`, not `Product`: one or the other per page, and a song
+ * made to order is a service. No `AggregateRating`: self-served reviews are ineligible (§5.6).
  *
  * Bare section numbers in this file are SEO_AND_LLM_SEO_RESEARCH's.
  */
@@ -72,7 +75,7 @@ export interface ServiceInput {
   readonly priceMinor: number;
 }
 
-/** For a hub: what is sold, and the one price (§5.6 "`Product` or `Service` with `Offer`"). */
+/** What is sold, and the one price (§5.6 "`Product` or `Service` with `Offer`"): home and hubs. */
 export function serviceLd({ name, description, path, inLanguage, priceMinor }: ServiceInput): JsonLd {
   return {
     "@type": "Service",
@@ -83,18 +86,6 @@ export function serviceLd({ name, description, path, inLanguage, priceMinor }: S
     serviceType: "Personalized song",
     areaServed: { "@type": "Country", name: "Uzbekistan" },
     provider: { "@id": ORGANIZATION_ID },
-    offers: offerLd(path, priceMinor),
-  };
-}
-
-/** The same offer as a `Product`, if a hub reads better that way. Pick one per page, not both. */
-export function productLd({ name, description, path, priceMinor }: Omit<ServiceInput, "inLanguage">): JsonLd {
-  return {
-    "@type": "Product",
-    name,
-    description,
-    image: LOGO_URL,
-    brand: { "@type": "Brand", name: "Bayram" },
     offers: offerLd(path, priceMinor),
   };
 }
