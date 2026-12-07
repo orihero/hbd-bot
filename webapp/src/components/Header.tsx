@@ -127,8 +127,9 @@ function AccountMenu() {
 /**
  * The switcher. On a public page each language is a real link to that page's counterpart
  * (`/` ↔ `/ru/` …), so a crawler can follow it and the URL stays the source of truth
- * (SEO_AND_LLM_SEO_RESEARCH §5.3). On an app route, whose URL has no language, it is the
- * old buttons: they set the stored preference the app routes read.
+ * (SEO_AND_LLM_SEO_RESEARCH §5.3); following one is a choice, so it is stored too. On an app
+ * route, whose URL has no language, it is the old buttons: they set the stored preference the
+ * app routes read.
  */
 function LanguageSwitcher({ page }: { readonly page: PublicRoute | null }) {
   const { t, language, setLanguage } = useApp();
@@ -156,6 +157,7 @@ function LanguageSwitcher({ page }: { readonly page: PublicRoute | null }) {
             className={styles["lang"]}
             aria-current={language === item.value ? "page" : undefined}
             aria-label={t(`language.${item.value}`)}
+            onClick={() => setLanguage(item.value)}
           >
             {item.short}
           </Link>

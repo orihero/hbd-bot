@@ -136,10 +136,14 @@ export function AppProvider({
     setPreferred(next);
   }, []);
 
-  // Reading a public page is choosing its language for what follows (the wizard, the library).
+  // Merely reading a public page never overwrites a preference: the URL decides the page's
+  // language, and the stored one only serves the app routes (SEO_AND_LLM_SEO_RESEARCH §5.3) —
+  // a Russian customer who opens `/` from a poster still gets a Russian library. A preference is
+  // changed by an action: starting the wizard from the page (App.tsx) or the switcher
+  // (Header.tsx). A first visit, with nothing stored yet, does adopt the page's language.
   useEffect(() => {
-    if (pageLanguage !== null && pageLanguage !== preferred) setLanguage(pageLanguage);
-  }, [pageLanguage, preferred, setLanguage]);
+    if (pageLanguage !== null && languageStore.get() === null) setLanguage(pageLanguage);
+  }, [pageLanguage, setLanguage]);
 
   const homePath = platform.kind === "telegram" ? "/" : homePathFor(language);
 

@@ -9,7 +9,7 @@ import { LoginReturn } from "@/features/auth/LoginReturn";
 import { Checkout } from "@/features/checkout/Checkout";
 import { MiniAppHome } from "@/features/home/MiniAppHome";
 import type { LandingStart } from "@/features/landing/Landing";
-import { LegalPage } from "@/features/legal/LegalPage";
+import { LegalPage, legalTitle } from "@/features/legal/LegalPage";
 import { Library } from "@/features/library/Library";
 import { NotFound } from "@/features/notfound/NotFound";
 import { OrderPage } from "@/features/order/OrderPage";
@@ -56,7 +56,7 @@ function useLaunch(startWizard: (start: LandingStart) => void): void {
 
 /** The route switch (router.tsx). The landing's try-it answers ride in memory to the wizard. */
 function Routes() {
-  const { platform } = useApp();
+  const { platform, language, setLanguage } = useApp();
   const { pathname } = useLocation();
   const route = matchRoute(pathname);
   const [seed, setSeed] = useState<LandingStart | null>(null);
@@ -68,11 +68,16 @@ function Routes() {
   useLaunch(startWizard);
 
   // The prerendered head is right on first load; this keeps the tab title right after an
-  // in-app navigation (a public page's own title, the shell's everywhere else).
-  const publicRoute = route.name === "public" && platform.kind === "web" ? route.route : null;
+  // in-app navigation (a public page's own title, a legal page's own, the shell's everywhere
+  // else — and always the shell's inside the Mini App).
+  const onWeb = platform.kind === "web";
+  const publicRoute = route.name === "public" && onWeb ? route.route : null;
+  const legalKind = (route.name === "terms" || route.name === "privacy") && onWeb ? route.name : null;
   useEffect(() => {
-    document.title = publicRoute === null ? APP_TITLE : PUBLIC_PAGES[publicRoute.page].head(publicRoute).title;
-  }, [publicRoute]);
+    if (publicRoute !== null) document.title = PUBLIC_PAGES[publicRoute.page].head(publicRoute).title;
+    else if (legalKind !== null) document.title = legalTitle(language, legalKind);
+    else document.title = APP_TITLE;
+  }, [publicRoute, legalKind, language]);
 
   switch (route.name) {
     case "public": {
@@ -82,7 +87,14 @@ function Routes() {
         return <MiniAppHome onStart={startWizard} />;
       }
       const Page = PUBLIC_PAGES[route.route.page].component;
-      return <Page route={route.route} onStart={startWizard} />;
+      const page = route.route;
+      // Starting a song from a page is choosing its language for the wizard and what follows;
+      // reading the page alone is not (AppContext.tsx).
+      const startFromPage = (start: LandingStart | null) => {
+        setLanguage(page.language);
+        startWizard(start);
+      };
+      return <Page route={page} onStart={startFromPage} />;
     }
     case "wizard":
       return <Wizard seed={seed} onSeedUsed={clearSeed} />;

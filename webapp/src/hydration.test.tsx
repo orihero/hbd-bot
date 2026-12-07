@@ -53,11 +53,14 @@ describe("hydrating the prerender", () => {
     ["/onamga", "uz_latn"],
     ["/no-such-page", "uz_latn"],
   ] as const)("%s hydrates with no mismatch, even with another language stored", async (path, language) => {
-    window.localStorage.setItem("bayram.web.language", language === "en" ? "ru" : "en");
+    const stored = language === "en" ? "ru" : "en";
+    window.localStorage.setItem("bayram.web.language", stored);
     const { errors, root } = hydrate(path, language);
     // The catalog and the session land after hydration, as in a browser.
     await waitFor(() => expect(screen.queryAllByRole("heading", { level: 1 })).not.toHaveLength(0));
     expect(errors).not.toHaveBeenCalled();
+    // Reading the page is not choosing its language: the app routes keep the stored one.
+    expect(window.localStorage.getItem("bayram.web.language")).toBe(stored);
     root.unmount();
   });
 

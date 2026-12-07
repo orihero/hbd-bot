@@ -1,7 +1,8 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import { matchRoute } from "@/app/router";
+import { PATHS, matchRoute, navigate } from "@/app/router";
+import { APP_TITLE } from "@/seo/pages";
 import { DRAFT_ID, draft, fakeApi, fakeEventSource, ok, webPlatform } from "@/test/fakes";
 
 import { App } from "./App";
@@ -56,18 +57,66 @@ describe("App", () => {
 
     await waitFor(() => expect(document.documentElement.lang).toBe("ru"));
     expect(window.location.pathname).toBe("/ru/");
+    // Following the switcher is a choice, so the app routes get it too.
+    expect(window.localStorage.getItem("bayram.web.language")).toBe("ru");
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Песня с именем близкого человека");
     expect(document.title).toBe("Песня с именем на заказ — на день рождения, свадьбу · Bayram");
   });
 
-  it("takes a public page's language from the URL, not storage, and remembers it", async () => {
+  it("takes a public page's language from the URL, not storage, and leaves storage alone", async () => {
     window.localStorage.setItem("bayram.web.language", "en");
     window.history.replaceState(null, "", "/uz-cyrl/");
     render(<App platform={webPlatform()} api={fakeApi()} eventSource={fakeEventSource} />);
-    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Исмингиз куйланган қўшиқ");
-    await waitFor(() => expect(window.localStorage.getItem("bayram.web.language")).toBe("uz_cyrl"));
-    // The logo goes home in the reader's language.
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("куйланган қўшиқ");
+    await waitFor(() => expect(document.documentElement.lang).toBe("uz-Cyrl"));
+    expect(window.localStorage.getItem("bayram.web.language")).toBe("en");
+    // The logo goes home in the page's language.
     expect(document.querySelector("header a")).toHaveAttribute("href", "/uz-cyrl/");
+  });
+
+  it("keeps a returning reader's language for the app routes after a public page in another", async () => {
+    window.localStorage.setItem("bayram.web.language", "ru");
+    window.history.replaceState(null, "", "/");
+    render(<App platform={webPlatform()} api={fakeApi()} eventSource={fakeEventSource} />);
+    await waitFor(() => expect(document.documentElement.lang).toBe("uz"));
+
+    act(() => navigate(PATHS.library));
+
+    await waitFor(() => expect(document.documentElement.lang).toBe("ru"));
+    expect(window.localStorage.getItem("bayram.web.language")).toBe("ru");
+  });
+
+  it("adopts a public page's language on a first visit, with nothing stored", async () => {
+    window.localStorage.removeItem("bayram.web.language");
+    window.history.replaceState(null, "", "/ru/");
+    render(<App platform={webPlatform()} api={fakeApi()} eventSource={fakeEventSource} />);
+    await waitFor(() => expect(window.localStorage.getItem("bayram.web.language")).toBe("ru"));
+  });
+
+  it("stores the page's language when the reader starts a song from it", async () => {
+    window.localStorage.setItem("bayram.web.language", "uz_latn");
+    window.history.replaceState(null, "", "/ru/");
+    const created = draft({ step: "genre" }, { occasion: "birthday", recipientName: "Malika" });
+    const api = fakeApi({ createDraft: () => ok(created), getDraft: () => ok(created) });
+    render(<App platform={webPlatform()} api={api} eventSource={fakeEventSource} />);
+    expect(window.localStorage.getItem("bayram.web.language")).toBe("uz_latn");
+
+    fireEvent.change(screen.getByRole("textbox", { name: "Для кого песня?" }), {
+      target: { value: "Malika" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Посмотреть слова →" }));
+
+    await waitFor(() => expect(window.localStorage.getItem("bayram.web.language")).toBe("ru"));
+    await waitFor(() => expect(api.createDraft).toHaveBeenCalledWith(expect.objectContaining({ uiLanguage: "ru" })));
+  });
+
+  it("gives the legal pages their own tab title on the website", async () => {
+    window.localStorage.setItem("bayram.web.language", "ru");
+    window.history.replaceState(null, "", "/maxfiylik");
+    render(<App platform={webPlatform()} api={fakeApi()} eventSource={fakeEventSource} />);
+    await waitFor(() => expect(document.title).toMatch(/ · Bayram$/));
+    expect(document.title).not.toBe(APP_TITLE);
+    expect(document.title).toBe(`${screen.getByRole("heading", { level: 1 }).textContent ?? ""} · Bayram`);
   });
 
   it("keeps the stored preference on an app route, where the switcher sets it", async () => {
