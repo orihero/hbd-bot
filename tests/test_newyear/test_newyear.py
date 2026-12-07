@@ -1,0 +1,111 @@
+"""New Year name-videos: name rules, fitting, determinism, and one real end-to-end render."""
+
+from __future__ import annotations
+
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+from PIL import Image
+
+from bayram.newyear import fx
+from bayram.newyear.render import NameRefused, build_master, cache_key, prepare_name, render
+from bayram.newyear.templates.yarim_tun import TEMPLATE
+from bayram.newyear.typeset import FONT_DISPLAY, FONT_SERIF, covers, fit_text, text_mask
+
+UZBEK_LETTERS = "OʻoʻGʻgʻЎўҚқҒғҲҳЁё"
+
+
+@pytest.mark.parametrize("face", [FONT_DISPLAY, FONT_SERIF])
+def test_bundled_fonts_cover_uzbek_latin_and_cyrillic(face: str) -> None:
+    assert covers(face, UZBEK_LETTERS)
+
+
+def test_covers_detects_a_missing_glyph() -> None:
+    assert not covers(FONT_DISPLAY, "Ali 漢")
+
+
+def test_prepare_name_reuses_bot_normalisation() -> None:
+    assert prepare_name("  aziza ") == "Aziza"
+    assert prepare_name("G'uncha") == "Gʻuncha"
+
+
+@pytest.mark.parametrize(
+    ("raw", "reason"),
+    [
+        ("Alisher Навоий", "mixed_script"),
+        ("", "empty"),
+        ("Ali2024", "unsupported_character"),
+        ("@handle", "unsupported_character"),
+    ],
+)
+def test_prepare_name_refuses(raw: str, reason: str) -> None:
+    with pytest.raises(NameRefused) as caught:
+        prepare_name(raw)
+    assert caught.value.reason == reason
+
+
+def test_long_two_word_name_splits_onto_two_lines() -> None:
+    layout = TEMPLATE.layout("Oʻktamjon Abdurahmonov")
+    assert layout is not None
+    assert len(layout.window.lines) == 2
+
+
+def test_fit_returns_none_when_nothing_fits() -> None:
+    assert (
+        fit_text(
+            "W" * 40, font_name=FONT_DISPLAY, weight=800, box=(200, 50), max_size=80, min_size=60
+        )
+        is None
+    )
+
+
+def test_name_firework_is_deterministic_per_seed() -> None:
+    fitted = TEMPLATE.layout("Gʻuncha")
+    assert fitted is not None
+    mask = text_mask(
+        fitted.window, font_name=FONT_DISPLAY, weight=850, canvas=(720, 1280), center=(360, 430)
+    )
+    plate = Image.new("RGB", (720, 1280), (10, 20, 40))
+    first = fx.NameFirework(mask, seed=7, origin=(360, 1180)).frame(plate, 1.4)
+    second = fx.NameFirework(mask, seed=7, origin=(360, 1180)).frame(plate, 1.4)
+    assert first.tobytes() == second.tobytes()
+
+
+def test_cache_key_separates_template_version_and_language() -> None:
+    keys = {
+        cache_key("yarim_tun", "v1", "uz", "Ali"),
+        cache_key("yarim_tun", "v1", "ru", "Ali"),
+        cache_key("yarim_tun", "v2", "uz", "Ali"),
+        cache_key("yarim_tun", "v1", "uz", "Aли"),
+    }
+    assert len(keys) == 4
+
+
+@pytest.mark.integration
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg not installed")
+def test_end_to_end_render_is_22_seconds_with_audio(tmp_path: Path) -> None:
+    plates = tmp_path / "plates" / "yarim_tun"
+    plates.mkdir(parents=True)
+    for stem, color in (("windows", (60, 40, 30)), ("sky", (10, 20, 50)), ("city", (30, 30, 40))):
+        Image.new("RGB", (576, 1024), color).save(plates / f"{stem}.png")
+    subprocess.run(
+        ["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "sine=f=440:d=30",
+         str(plates / "music.mp3")],
+        check=True,
+    )  # fmt: skip
+
+    build_master(tmp_path, "yarim_tun")
+    out = tmp_path / "out.mp4"
+    done = render(tmp_path, "yarim_tun", "uz", "gʻuncha", out)
+
+    assert done.display == "Gʻuncha"
+    probe = subprocess.run(
+        ["ffprobe", "-v", "error", "-show_entries", "format=duration:stream=codec_type",
+         "-of", "csv=p=0", str(out)],
+        check=True, capture_output=True, text=True,
+    ).stdout  # fmt: skip
+    assert "video" in probe and "audio" in probe
+    duration = float([line for line in probe.splitlines() if line.replace(".", "").isdigit()][-1])
+    assert abs(duration - 22.0) < 0.1
