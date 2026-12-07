@@ -11,7 +11,7 @@ import ui from "@/components/ui.module.css";
 import { useBackAction } from "@/components/useBackAction";
 import type { LandingStart } from "@/features/landing/Landing";
 import { statusOf } from "@/features/library/Library";
-import { DEFAULT_BOT_USERNAME, botAppStartUrl } from "@/seo/registry";
+import { DEFAULT_BOT_USERNAME } from "@/seo/registry";
 
 import styles from "./MiniAppHome.module.css";
 
@@ -30,7 +30,7 @@ export interface MiniAppHomeProps {
  * landing instead; App.tsx picks by platform.
  */
 export function MiniAppHome({ onStart }: MiniAppHomeProps) {
-  const { t, api, catalog, session, platform, language } = useApp();
+  const { t, api, catalog, session, platform } = useApp();
   const gridId = useId();
   const songsId = useId();
   const [recent, setRecent] = useState<readonly Order[] | null>(null);
@@ -119,7 +119,9 @@ export function MiniAppHome({ onStart }: MiniAppHomeProps) {
       )}
 
       <footer className={styles["footer"]}>
-        <ExternalLink href={botAppStartUrl(bot, "miniapp-home", language)} rel="noopener">
+        {/* A plain chat link, never `?start=…`: a /start resets the customer's bot session
+            and redraws the menu (bot/handlers/start.py), which is not help. */}
+        <ExternalLink href={`https://t.me/${bot}`} rel="noopener">
           ❓ {t("web.common.help")}
         </ExternalLink>
       </footer>

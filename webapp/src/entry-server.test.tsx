@@ -26,8 +26,6 @@ import {
   PUBLIC_ROUTES,
   absoluteUrl,
   alternatesOf,
-  appStartParam,
-  botAppStartUrl,
   findPublicRoute,
   webStartParam,
 } from "./seo/registry";
@@ -391,14 +389,6 @@ describe("occasion hubs (SEO_AND_LLM_SEO_RESEARCH §6.1)", () => {
     expect(webStartParam("/uz-cyrl/tugilgan-kun", "uz_cyrl")).toBe("web_tugilgan-kun_uz-cyrl");
     expect(webStartParam("/ru/", "ru")).toBe("web_home_ru");
     expect(webStartParam("/", "uz_latn")).toBe("web_home_uz");
-  });
-
-  it("tags the app screens' help links with a fixed slug, not the route's id (§8.4)", () => {
-    expect(appStartParam("checkout", "ru")).toBe("web_checkout_ru");
-    expect(appStartParam("miniapp-home", "uz_cyrl")).toBe("web_miniapp-home_uz-cyrl");
-    expect(botAppStartUrl("bayram_uzbot", "progress", "uz_latn")).toBe(
-      "https://t.me/bayram_uzbot?start=web_progress_uz",
-    );
   });
 
   it.each([
