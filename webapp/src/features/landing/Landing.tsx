@@ -3,10 +3,9 @@ import { FALLBACK_GENRES, GENRE_EMOJI, genreLabel } from "@/app/labels";
 import { PATHS, navigate } from "@/app/router";
 import { ROBOT_LARGE, ROBOT_SMALL } from "@/components/Header";
 import { SiteFooter } from "@/components/SiteFooter";
-import { CopySections, FaqSection } from "@/features/hubs/CopySections";
+import { CopySections, FaqSection, type LinkTarget } from "@/features/hubs/CopySections";
 import { HubCards } from "@/features/hubs/HubLinks";
 import { HUB_CHROME, withPrice } from "@/features/hubs/hubs";
-import type { HubItem } from "@/features/hubs/types";
 import { BAKED_PRICE } from "@/seo/price";
 import { DEFAULT_BOT_USERNAME, PUBLIC_ROUTES, botStartUrl, homePathFor } from "@/seo/registry";
 
@@ -20,6 +19,8 @@ export interface LandingStart {
   readonly occasion: string;
   /** A first line for the note: an occasion hub's day, e.g. "Yangi yil." (hubs/types.ts). */
   readonly note?: string;
+  /** The song's language, when the page is about one (hubs.ts `HubConfig.outputLanguage`). */
+  readonly outputLanguage?: string;
 }
 
 export interface LandingProps {
@@ -49,9 +50,9 @@ export function Landing({ onStart }: LandingProps) {
   const price = catalog?.price.amount ?? BAKED_PRICE;
 
   const fill = (text: string) => withPrice(text, price);
-  /** A hub an item is about, if it has a page in this language. */
-  const hubPath = (item: HubItem): string | null =>
-    PUBLIC_ROUTES.find((route) => route.page === item.link && route.language === language)?.path ?? null;
+  /** A hub an item or a section points at, if it has a page in this language. */
+  const hubPath = (target: LinkTarget): string | null =>
+    PUBLIC_ROUTES.find((route) => route.page === target.link && route.language === language)?.path ?? null;
 
   const start = (value: LandingStart | null) => {
     if (onStart !== undefined) onStart(value);

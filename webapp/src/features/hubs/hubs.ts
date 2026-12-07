@@ -22,6 +22,7 @@ import { type FaqItem, breadcrumbLd, faqPageLd, organizationLd, serviceLd, webPa
 import { BIRTHDAY } from "./content/birthday";
 import { MUM } from "./content/mum";
 import { NEW_YEAR } from "./content/newYear";
+import { UZBEK_SONG } from "./content/uzbekSong";
 import { WEDDING } from "./content/wedding";
 import { WOMENS_DAY } from "./content/womensDay";
 import type { HubChrome, HubCopy } from "./types";
@@ -32,12 +33,20 @@ export interface HubConfig {
    * reader pick it in the hero, as on the landing.
    */
   readonly occasion: string | null;
+  /**
+   * The song's language the wizard starts on, for a page that is about the language itself
+   * (/ru/pesnya-na-uzbekskom: a Russian page selling an Uzbek song, KEYWORD_RESEARCH_2026-12
+   * §4 W3). Omitted, the song takes the page's language, as everywhere else.
+   */
+  readonly outputLanguage?: Language;
   readonly copy: Partial<Record<Language, HubCopy>>;
 }
 
 export const HUBS: Readonly<Record<HubId, HubConfig>> = {
   newYear: { occasion: "holiday", copy: NEW_YEAR },
   birthday: { occasion: "birthday", copy: BIRTHDAY },
+  // A Russian page selling an Uzbek song (KEYWORD_RESEARCH_2026-12 §4 W3).
+  uzbekSong: { occasion: "birthday", outputLanguage: "uz_latn", copy: UZBEK_SONG },
   mum: { occasion: null, copy: MUM },
   wedding: { occasion: "wedding", copy: WEDDING },
   womensDay: { occasion: "holiday", copy: WOMENS_DAY },

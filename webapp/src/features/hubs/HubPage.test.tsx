@@ -80,6 +80,28 @@ describe("a hub in the app", () => {
     expect(await screen.findByDisplayValue("8 Марта.")).toBeInTheDocument();
   });
 
+  it("starts the Uzbek-language page's song in Uzbek, whatever the page's language (KEYWORD_RESEARCH_2026-12 §4 W3)", async () => {
+    window.history.replaceState(null, "", "/ru/pesnya-na-uzbekskom");
+    const created = draft(
+      { step: "genre" },
+      { occasion: "birthday", recipientName: "Лола", outputLanguage: "uz_latn" },
+    );
+    const api = fakeApi({ createDraft: () => ok(created), getDraft: () => ok(created) });
+    render(<App platform={webPlatform()} api={api} eventSource={fakeEventSource} />);
+
+    fireEvent.change(screen.getByRole("textbox", { name: "Для кого песня?" }), { target: { value: "Лола" } });
+    fireEvent.click(screen.getByRole("button", { name: "Посмотреть слова →" }));
+
+    await waitFor(() => expect(api.createDraft).toHaveBeenCalledTimes(1));
+    expect(api.createDraft).toHaveBeenCalledWith({
+      occasion: "birthday",
+      recipientName: "Лола",
+      outputLanguage: "uz_latn",
+      uiLanguage: "ru",
+      step: "genre",
+    });
+  });
+
   it("links the hubs from the website's footer, never from the Mini App's", () => {
     window.history.replaceState(null, "", "/ru/");
     const { unmount } = render(<App platform={webPlatform()} api={fakeApi()} eventSource={fakeEventSource} />);

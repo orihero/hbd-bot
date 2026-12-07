@@ -12,9 +12,9 @@
  * KEYWORD_RESEARCH_2026-12 §3.7–§3.10: the recipient items open with the vocative people type
  * (`tugʻilgan kuning bilan, qizim`), with Sevgilimga, Jiyanimga and (uz-Cyrl) Неварамга added;
  * a block of original greeting lines for the free-text intent, ending in "make it a song";
- * the ru page carries the name-greeting cluster and an Uzbek-language section until
- * /ru/pesnya-na-uzbekskom exists (§4 W3, §6.2). The mother items stay short and link to the
- * mother page, which owns `onajonim…` / `песня маме от дочери` (§6.2); the uz-Cyrl `Онамга`
+ * the ru page carries the name-greeting cluster and a two-sentence Uzbek-language section that
+ * links to /ru/pesnya-na-uzbekskom, which owns those phrases (§4 W3, §6.2). The mother items
+ * stay short and link to the mother page, which owns `onajonim…` / `песня маме от дочери` (§6.2); the uz-Cyrl `Онамга`
  * item holds `онажоним, туғилган кунингиз билан` only until /uz-cyrl/onamga ships (§4 W11).
  * Uz-Cyrl stays correctly spelt outside the description and first paragraph (§3.3 fallback).
  * No item or line promises a romantic song: the lyric rules forbid romance, so the partner
@@ -385,9 +385,12 @@ export const BIRTHDAY: Partial<Record<Language, HubCopy>> = {
       },
       {
         heading: "Песня с днём рождения на узбекском языке",
+        // Shrunk to two sentences and a link now that /ru/pesnya-na-uzbekskom owns the phrase
+        // (KEYWORD_RESEARCH_2026-12 §6.2 "Uzbek-language RU page").
         paragraphs: [
-          "Песню можно заказать на узбекском, даже если вы читаете эту страницу по-русски: язык песни выбирается отдельно от языка сайта, а текст бывает латиницей или кириллицей. Это хороший подарок бабушке, дедушке или родителям, для которых родной язык — узбекский. К узбекской песне подходят узбекская эстрада, народный мотив и шашмаком.",
+          "Язык песни выбирается отдельно от языка сайта: страницу можно читать по-русски, а песню заказать на узбекском, латиницей или кириллицей. Как заказать её, не зная узбекского, и кому её дарят — на отдельной странице.",
         ],
+        more: { label: "Песня на узбекском языке", link: "uzbekSong" },
       },
       {
         heading: "Что написать, чтобы песня получилась личной",

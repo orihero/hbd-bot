@@ -23,10 +23,18 @@ export interface HubItem {
   readonly link?: PublicPageId;
 }
 
+/** A link from a section to the sibling page that now owns its keyword (KEYWORD_RESEARCH_2026-12 §6.2). */
+export interface HubSectionLink {
+  readonly label: string;
+  readonly link: PublicPageId;
+}
+
 export interface HubSection {
   readonly heading: string;
   readonly paragraphs?: readonly string[];
   readonly items?: readonly HubItem[];
+  /** Drawn under the section when the page exists in the section's language. */
+  readonly more?: HubSectionLink;
 }
 
 export interface HubStep {

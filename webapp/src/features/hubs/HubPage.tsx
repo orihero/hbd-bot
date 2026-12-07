@@ -13,10 +13,9 @@ import { BAKED_PRICE } from "@/seo/price";
 import { DEFAULT_BOT_USERNAME, alternatesOf, botStartUrl, homePathFor } from "@/seo/registry";
 
 import styles from "./Hub.module.css";
-import { CopySections, FaqSection } from "./CopySections";
+import { CopySections, FaqSection, type LinkTarget } from "./CopySections";
 import { HubCards } from "./HubLinks";
 import { HUB_CHROME, hubFaq, hubFor, updatedLine, withPrice } from "./hubs";
-import type { HubItem } from "./types";
 
 /**
  * SAMPLE SONGS SLOT (SEO_AND_LLM_SEO_RESEARCH §6.1 "3–6 real sample songs", §6.4). Empty on
@@ -51,15 +50,21 @@ export function HubPage({ route, onStart }: PublicPageProps) {
   const bot = botStartUrl(catalog?.client.telegramBotUsername ?? DEFAULT_BOT_USERNAME, route.path, language);
   const fill = (text: string) => withPrice(text, price);
 
+  // The hub's day as the note's first words, and the song's language where the page is about
+  // one (/ru/pesnya-na-uzbekskom, KEYWORD_RESEARCH_2026-12 §4 W3).
   const start = (value: Pick<LandingStart, "recipientName" | "occasion">) =>
-    onStart({ ...value, ...(copy.noteSeed === undefined ? {} : { note: copy.noteSeed }) });
+    onStart({
+      ...value,
+      ...(copy.noteSeed === undefined ? {} : { note: copy.noteSeed }),
+      ...(config.outputLanguage === undefined ? {} : { outputLanguage: config.outputLanguage }),
+    });
   // The price card's button has no name to carry; a hub with no one occasion starts at step 1.
   const startBlank = () => (config.occasion === null ? onStart(null) : start({ recipientName: "", occasion: config.occasion }));
 
-  /** A sibling hub an item is about, if it has a page in this language. */
-  const siblingPath = (item: HubItem): string | null => {
-    if (item.link === undefined) return null;
-    const sibling = alternatesOf({ ...route, page: item.link }).find((candidate) => candidate.language === language);
+  /** A sibling hub an item or a section points at, if it has a page in this language. */
+  const siblingPath = (target: LinkTarget): string | null => {
+    if (target.link === undefined) return null;
+    const sibling = alternatesOf({ ...route, page: target.link }).find((candidate) => candidate.language === language);
     return sibling?.path ?? null;
   };
 

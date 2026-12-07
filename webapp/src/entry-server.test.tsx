@@ -81,6 +81,7 @@ function copyStrings(copy: HubCopy): string[] {
       section.heading,
       ...(section.paragraphs ?? []),
       ...(section.items ?? []).flatMap((item) => [item.title, item.body]),
+      ...(section.more === undefined ? [] : [section.more.label]),
     ]),
     ...copy.how.flatMap((step) => [step.title, step.body]),
     copy.genresLine,
@@ -96,9 +97,30 @@ function homeStrings(language: Language): string[] {
       section.heading,
       ...(section.paragraphs ?? []),
       ...(section.items ?? []).flatMap((item) => [item.title, item.body]),
+      ...(section.more === undefined ? [] : [section.more.label]),
     ]),
     ...copy.faq.flatMap((item) => [item.question, item.answer]),
   ];
+}
+
+/** The words a hub's page counts as its copy: its own, its FAQ and the shared FAQ (§6.1). */
+function hubWords(route: (typeof PUBLIC_ROUTES)[number]): number {
+  const hub = hubFor(route);
+  if (hub === null) throw new Error("not a hub");
+  const { copy } = hub;
+  return wordCount(
+    [
+      ...copyStrings(copy).filter((text) => ![copy.navLabel, copy.teaser, copy.title, copy.description].includes(text)),
+      ...COMMON_FAQ[route.language].flatMap((item) => [item.question, item.answer]),
+    ].join(" "),
+  );
+}
+
+/** The `<link rel="alternate">`s of the prerendered page at `path`, as `hreflang href`. */
+function alternatesIn(path: string): string[] {
+  return [...page(fileFor(path)).matchAll(/<link rel="alternate" hreflang="([^"]+)" href="([^"]+)" \/>/g)].map(
+    ([, hreflang, href]) => `${hreflang ?? ""} ${href ?? ""}`,
+  );
 }
 
 function wordCount(text: string): number {
@@ -321,7 +343,7 @@ describe("prerender (SEO_AND_LLM_SEO_RESEARCH §5.1)", () => {
 describe("occasion hubs (SEO_AND_LLM_SEO_RESEARCH §6.1)", () => {
   const hubRoutes = PUBLIC_ROUTES.filter((route) => route.page !== "home");
 
-  it("registers the wave-1 hubs in uz and ru, the birthday hub in uz-Cyrl, and en for hubs 2–4", () => {
+  it("registers the wave-1 hubs in uz and ru, the birthday hub in uz-Cyrl, en for hubs 2–4, and the wave-2 pages", () => {
     expect(hubRoutes.map((route) => route.path)).toEqual([
       "/yangi-yil",
       "/ru/pesnya-na-novyj-god",
@@ -329,6 +351,7 @@ describe("occasion hubs (SEO_AND_LLM_SEO_RESEARCH §6.1)", () => {
       "/ru/pesnya-na-den-rozhdeniya",
       "/en/birthday-song",
       "/uz-cyrl/tugilgan-kun",
+      "/ru/pesnya-na-uzbekskom",
       "/onamga",
       "/ru/pesnya-mame",
       "/en/song-for-mom",
@@ -364,13 +387,7 @@ describe("occasion hubs (SEO_AND_LLM_SEO_RESEARCH §6.1)", () => {
       // enough to be useful, not padded). The ceiling was 700 until KEYWORD_RESEARCH_2026-12 §3
       // added the greeting-line blocks and recipient sections the searches ask for; the
       // competitors that rank run 1,700–2,000 words a page (§4.2).
-      const { copy } = hub;
-      const words = wordCount(
-        [
-          ...copyStrings(copy).filter((text) => ![copy.navLabel, copy.teaser, copy.title, copy.description].includes(text)),
-          ...COMMON_FAQ[route.language].flatMap((item) => [item.question, item.answer]),
-        ].join(" "),
-      );
+      const words = hubWords(route);
       expect(words).toBeGreaterThanOrEqual(300);
       expect(words).toBeLessThanOrEqual(1300);
     },
@@ -696,5 +713,50 @@ describe("occasion hubs (SEO_AND_LLM_SEO_RESEARCH §6.1)", () => {
         }
       }
     }
+  });
+});
+
+/**
+ * The wave-2 pages (KEYWORD_RESEARCH_2026-12 §4): each a hub on the same system, so the
+ * per-hub checks above (head, JSON-LD, FAQPage, breadcrumb, bot payload, sitemap, llms.txt)
+ * already run on them. These are what is particular to each.
+ */
+describe("wave-2 pages (KEYWORD_RESEARCH_2026-12 §4)", () => {
+  const WAVE_2 = ["/ru/pesnya-na-uzbekskom"];
+
+  it.each(WAVE_2)("%s: 300–700 words of copy, as §6.1 of SEO_AND_LLM_SEO_RESEARCH asks of a new page", (path) => {
+    const route = findPublicRoute(path);
+    if (route === null) throw new Error(`no route ${path}`);
+    const words = hubWords(route);
+    expect(words).toBeGreaterThanOrEqual(300);
+    expect(words).toBeLessThanOrEqual(700);
+  });
+
+  it("/ru/pesnya-na-uzbekskom: the W3 title and H1, its own hreflang only, and the pages that now link to it", () => {
+    const html = page("prerender/ru/pesnya-na-uzbekskom/index.html");
+    expect(html).toContain("<title>Песня с днём рождения на узбекском — с именем · Bayram</title>");
+    expect(html).toMatch(/<h1[^>]*>Песня с днём рождения на узбекском языке — с именем<\/h1>/);
+    expect(/<meta name="description" content="([^"]+)"/.exec(html)?.[1]).toMatch(
+      /^Музыкальное поздравление с днём рождения на узбекском языке/,
+    );
+    const text = mainText(html);
+    for (const heading of [
+      "Как заказать песню на узбекском, если вы пишете по-русски",
+      "Кому дарят песню на узбекском",
+      "ИИ-песня на узбекском: что получится",
+    ]) {
+      expect(text).toContain(heading);
+    }
+    // A Russian page with no Uzbek twin: it is not a translation, so no uz alternate.
+    expect(alternatesIn("/ru/pesnya-na-uzbekskom")).toEqual([
+      "ru https://bayrambot.uz/ru/pesnya-na-uzbekskom",
+      "x-default https://bayrambot.uz/ru/pesnya-na-uzbekskom",
+    ]);
+    // The ru birthday hub's interim section shrinks to a link (§6.2); the ru home links here (§3.2).
+    for (const file of ["prerender/ru/pesnya-na-den-rozhdeniya/index.html", "prerender/ru/index.html"]) {
+      expect(page(file)).toMatch(/<p class="[^"]*more[^"]*"><a href="\/ru\/pesnya-na-uzbekskom"/);
+    }
+    // No translation is promised: the product shows none.
+    expect(text).toContain("Перевода рядом с текстом нет.");
   });
 });

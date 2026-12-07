@@ -77,6 +77,16 @@
   color: var(--color-text-muted);
 }
 
+/* A section's onward link to the page that owns its keyword (KEYWORD_RESEARCH_2026-12 §6.2). */
+.more {
+  margin: var(--space-4) 0 0;
+  font-weight: 800;
+}
+
+.more a {
+  color: var(--color-accent-text);
+}
+
 /* -- FAQ: every answer visible, as FAQPage markup requires (§5.6) ---------------------------- */
 .faq {
   max-width: 860px;

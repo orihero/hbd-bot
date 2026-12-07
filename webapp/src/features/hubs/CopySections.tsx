@@ -2,17 +2,23 @@ import { useId } from "react";
 
 import { Link } from "@/app/router";
 import landing from "@/features/landing/Landing.module.css";
+import type { PublicPageId } from "@/seo/registry";
 import type { FaqItem } from "@/seo/structuredData";
 
 import styles from "./Hub.module.css";
-import type { HubItem, HubSection } from "./types";
+import type { HubSection } from "./types";
+
+/** Anything that may point at a sibling page: an item, or a section's `more` link. */
+export interface LinkTarget {
+  readonly link?: PublicPageId;
+}
 
 export interface CopySectionsProps {
   readonly sections: readonly HubSection[];
   /** `{price}` filled in (hubs.ts `withPrice`). */
   readonly fill: (text: string) => string;
-  /** Where an item's `link` points in this page's language, or `null` to draw no link. */
-  readonly linkFor: (item: HubItem) => string | null;
+  /** Where a `link` points in this page's language, or `null` to draw no link. */
+  readonly linkFor: (target: LinkTarget) => string | null;
 }
 
 /**
@@ -48,9 +54,22 @@ export function CopySections({ sections, fill, linkFor }: CopySectionsProps) {
               })}
             </ul>
           )}
+          <MoreLink section={section} linkFor={linkFor} />
         </section>
       ))}
     </>
+  );
+}
+
+/** A section's onward link, only when the page it names exists in this language. */
+function MoreLink({ section, linkFor }: { readonly section: HubSection; readonly linkFor: CopySectionsProps["linkFor"] }) {
+  if (section.more === undefined) return null;
+  const path = linkFor(section.more);
+  if (path === null) return null;
+  return (
+    <p className={styles["more"]}>
+      <Link to={path}>{section.more.label} →</Link>
+    </p>
   );
 }
 

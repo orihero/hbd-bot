@@ -25,7 +25,7 @@ import type { Language } from "@/i18n";
 export const SITE_ORIGIN = "https://bayrambot.uz";
 
 /** The occasion and recipient hubs (§6.1); features/hubs/hubs.ts holds what each one says. */
-export type HubId = "newYear" | "birthday" | "mum" | "wedding" | "womensDay";
+export type HubId = "newYear" | "birthday" | "uzbekSong" | "mum" | "wedding" | "womensDay";
 
 /** One id per page, shared by its language versions. */
 export type PublicPageId = "home" | HubId;
@@ -71,6 +71,9 @@ export const PUBLIC_ROUTES: readonly PublicRoute[] = [
   { path: "/ru/pesnya-na-den-rozhdeniya", page: "birthday", language: "ru", lastmod: "2026-12-07" },
   { path: "/en/birthday-song", page: "birthday", language: "en", lastmod: "2026-12-07" },
   { path: "/uz-cyrl/tugilgan-kun", page: "birthday", language: "uz_cyrl", lastmod: "2026-12-07" },
+  // Wave 2 (KEYWORD_RESEARCH_2026-12 §4). A page in one language only has no alternates: it is
+  // not a translation of anything, so it lists itself and x-default → itself.
+  { path: "/ru/pesnya-na-uzbekskom", page: "uzbekSong", language: "ru", lastmod: "2026-12-07" },
   { path: "/onamga", page: "mum", language: "uz_latn", lastmod: "2026-12-07" },
   { path: "/ru/pesnya-mame", page: "mum", language: "ru", lastmod: "2026-12-07" },
   { path: "/en/song-for-mom", page: "mum", language: "en", lastmod: "2026-12-07" },
