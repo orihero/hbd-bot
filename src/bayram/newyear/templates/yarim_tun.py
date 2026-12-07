@@ -306,6 +306,30 @@ class YarimTun:
             lines.append(current)
         return lines
 
+    # ------------------------------------------------------------------ common interface
+
+    def build(self, plates: Path, master: Path, lang: str, cache: Path) -> list[Path]:
+        master.mkdir(parents=True, exist_ok=True)
+        built = list(self.build_static(plates, master, lang).values())
+        built.append(self.build_audio(plates, master / "audio.m4a"))
+        return built
+
+    def render_order(
+        self,
+        name: str,
+        layout: NameLayout,
+        plates: Path,
+        master: Path,
+        work: Path,
+        lang: str,
+        *,
+        seed: int,
+        cache: Path,
+    ) -> tuple[list[Path], Path]:
+        dynamic = self.render_dynamic(name, layout, plates, work, lang, seed=seed)
+        segments = [dynamic[s] if s in self.dynamic else master / f"{s}.mp4" for s in self.segments]
+        return segments, master / "audio.m4a"
+
     # ------------------------------------------------------------------ dynamic segments
 
     def render_dynamic(

@@ -1,0 +1,213 @@
+"""Pieces shared by the character templates: plates, clips, the gold end card and the audio mix."""
+
+from __future__ import annotations
+
+import math
+import random
+import subprocess
+from collections.abc import Iterator, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Final
+
+from PIL import Image, ImageDraw, ImageFilter
+
+from bayram.newyear import fx
+from bayram.newyear.typeset import FONT_DISPLAY, FONT_SERIF, FittedText, font, text_mask
+from bayram.newyear.video import ENCODE_ARGS, FPS, HEIGHT, WIDTH, RenderError
+
+__all__ = [
+    "HANDLE",
+    "SIZE",
+    "Cue",
+    "build_bed",
+    "cover",
+    "darken",
+    "frames",
+    "gold_endcard",
+    "last_frame",
+    "mix_order_audio",
+    "normalize_clip",
+    "vertical_shade",
+]
+
+SIZE: Final[tuple[int, int]] = (WIDTH, HEIGHT)
+HANDLE: Final[str] = "@bayram_uzbot"
+AUDIO_RATE: Final[int] = 48_000
+
+
+def frames(seconds: float) -> int:
+    return round(seconds * FPS)
+
+
+def cover(image: Image.Image) -> Image.Image:
+    w, h = image.size
+    scale = max(WIDTH / w, HEIGHT / h)
+    resized = image.resize((math.ceil(w * scale), math.ceil(h * scale)), Image.Resampling.LANCZOS)
+    left = (resized.width - WIDTH) // 2
+    top = (resized.height - HEIGHT) // 2
+    return resized.crop((left, top, left + WIDTH, top + HEIGHT))
+
+
+def vertical_shade(size: tuple[int, int], *, top: float, bottom: float) -> Image.Image:
+    w, h = size
+    column = Image.new("L", (1, h))
+    for y in range(h):
+        column.putpixel((0, y), int(255 * (top + (bottom - top) * y / (h - 1))))
+    return column.resize(size)
+
+
+def darken(
+    image: Image.Image, mask: Image.Image, color: tuple[int, int, int] = (4, 6, 18)
+) -> Image.Image:
+    return Image.composite(Image.new("RGB", image.size, color), image, mask)
+
+
+def _run(argv: Sequence[str], what: str) -> None:
+    result = subprocess.run(list(argv), capture_output=True, check=False, timeout=600)
+    if result.returncode != 0:
+        raise RenderError(f"{what}: {result.stderr.decode(errors='replace')[-2000:]}")
+
+
+def normalize_clip(
+    src: Path, out: Path, *, start: float, duration: float, speed: float = 1.0
+) -> Path:
+    """Cut ``duration`` seconds of ``src`` from ``start`` and re-encode with the shared args.
+
+    ``speed`` < 1 slows the clip (a 4 s clip filling 5.2 s); any shortfall is padded by holding
+    the last frame, so the segment is always exactly ``duration`` long.
+    """
+    vf = (
+        f"trim=start={start},setpts=(PTS-STARTPTS)/{speed},fps={FPS},"
+        f"scale={WIDTH}:{HEIGHT}:force_original_aspect_ratio=increase,crop={WIDTH}:{HEIGHT},"
+        f"setsar=1,tpad=stop_mode=clone:stop_duration={duration},trim=duration={duration}"
+    )
+    out.parent.mkdir(parents=True, exist_ok=True)
+    _run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", str(src), "-vf", vf,
+          *ENCODE_ARGS, str(out)], f"normalize {src.name}")  # fmt: skip
+    return out
+
+
+def last_frame(clip: Path) -> Image.Image:
+    result = subprocess.run(
+        ["ffmpeg", "-hide_banner", "-loglevel", "error", "-sseof", "-0.2", "-i", str(clip),
+         "-frames:v", "1", "-f", "image2pipe", "-vcodec", "png", "-"],
+        capture_output=True, check=False, timeout=60,
+    )  # fmt: skip
+    if result.returncode != 0 or not result.stdout:
+        raise RenderError(
+            f"last frame of {clip.name}: {result.stderr.decode(errors='replace')[-500:]}"
+        )
+    import io
+
+    return cover(Image.open(io.BytesIO(result.stdout)).convert("RGB"))
+
+
+def gold_endcard(
+    base: Image.Image,
+    fitted: FittedText,
+    *,
+    weight: int,
+    center: tuple[int, int],
+    greeting: str,
+    footer: str,
+    seconds: float,
+    seed: int,
+) -> Iterator[Image.Image]:
+    """The name in gold on a blurred, darkened still, the greeting under it, the handle below."""
+    backdrop = darken(base.filter(ImageFilter.GaussianBlur(7)), Image.new("L", SIZE, 165))
+    mask = text_mask(fitted, font_name=FONT_SERIF, weight=weight, canvas=SIZE, center=center)
+    bbox = mask.getbbox() or (0, 0, 1, 1)
+    fill = fx.gold_fill(SIZE, bbox[1], bbox[3])
+    greet_face = font(FONT_SERIF, 46, 600)
+    handle_face = font(FONT_DISPLAY, 44, 700)
+    foot_face = font(FONT_DISPLAY, 28, 500)
+    snow = fx.Snow(SIZE, seed=seed + 3, count=110)
+    rng = random.Random(seed + 4)
+    twinkles = [
+        (
+            rng.uniform(bbox[0] - 40, bbox[2] + 40),
+            rng.uniform(bbox[1] - 50, bbox[3] + 40),
+            rng.uniform(0, 6.28),
+        )
+        for _ in range(26)
+    ]
+    greet_y = bbox[3] + 72
+    for i in range(frames(seconds)):
+        t = i / FPS
+        a_name = fx.smoothstep(t / 0.5)
+        frame = Image.composite(fill, backdrop, mask.point(lambda v, a=a_name: v * a))
+        layer = Image.new("RGB", SIZE, (0, 0, 0))
+        draw = ImageDraw.Draw(layer)
+        for x, y, ph in twinkles:
+            k = max(0.0, math.sin(ph + t * 4.0)) ** 3 * a_name
+            if k > 0.05:
+                r = 1 + 4 * k
+                c = fx._scale((255, 240, 200), k)
+                draw.line((x - r * 2, y, x + r * 2, y), fill=c, width=1)
+                draw.line((x, y - r * 2, x, y + r * 2), fill=c, width=1)
+        frame = fx.add_glow(frame, layer, radius=4)
+        snow.draw(frame, t, opacity=0.6)
+        draw = ImageDraw.Draw(frame)
+        a2 = fx.smoothstep((t - 0.4) / 0.5)
+        draw.text(
+            (360, greet_y),
+            greeting,
+            font=greet_face,
+            fill=fx._scale((250, 246, 236), a2),
+            anchor="mm",
+        )
+        a3 = fx.smoothstep((t - 0.8) / 0.5)
+        draw.text(
+            (360, 1060), HANDLE, font=handle_face, fill=fx._scale((255, 214, 120), a3), anchor="mm"
+        )
+        draw.text(
+            (360, 1112), footer, font=foot_face, fill=fx._scale((220, 220, 230), a3), anchor="mm"
+        )
+        yield frame
+
+
+# --------------------------------------------------------------------------- audio
+
+
+@dataclass(frozen=True, slots=True)
+class Cue:
+    """A sound placed at ``at`` seconds, at ``gain``."""
+
+    path: Path
+    at: float
+    gain: float = 1.0
+
+
+def _mix(inputs: Sequence[Cue], out: Path, *, duration: float, codec: Sequence[str]) -> Path:
+    argv = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y"]
+    for cue in inputs:
+        argv += ["-i", str(cue.path)]
+    parts = []
+    for index, cue in enumerate(inputs):
+        delay = max(0, int(cue.at * 1000))
+        parts.append(
+            f"[{index}:a]aresample={AUDIO_RATE},aformat=channel_layouts=stereo,"
+            f"volume={cue.gain},adelay={delay}|{delay}[a{index}]"
+        )
+    labels = "".join(f"[a{index}]" for index in range(len(inputs)))
+    graph = ";".join(parts) + (
+        f";{labels}amix=inputs={len(inputs)}:normalize=0:duration=longest,apad,"
+        f"atrim=0:{duration},alimiter=limit=0.95[out]"
+    )
+    argv += ["-filter_complex", graph, "-map", "[out]", *codec, str(out)]
+    out.parent.mkdir(parents=True, exist_ok=True)
+    _run(argv, f"mix {out.name}")
+    return out
+
+
+def build_bed(cues: Sequence[Cue], out: Path, *, duration: float) -> Path:
+    """The name-free master audio (music, fixed lines, SFX) as lossless WAV, built once."""
+    return _mix(cues, out, duration=duration, codec=["-c:a", "pcm_s16le", "-ar", str(AUDIO_RATE)])
+
+
+def mix_order_audio(bed: Path, cues: Sequence[Cue], out: Path, *, duration: float) -> Path:
+    """Per order: the bed plus the name (and whatever follows it), encoded once to AAC."""
+    return _mix(
+        [Cue(bed, 0.0), *cues], out, duration=duration, codec=["-c:a", "aac", "-b:a", "160k"]
+    )

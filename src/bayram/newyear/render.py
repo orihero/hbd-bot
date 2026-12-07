@@ -17,8 +17,7 @@ from pathlib import Path
 from bayram.contracts import Language, NameStrategy, is_ok
 from bayram.names.resolve import resolve_name
 from bayram.names.script import detect_script
-from bayram.newyear.templates import TEMPLATES
-from bayram.newyear.templates.yarim_tun import YarimTun
+from bayram.newyear.templates import TEMPLATES, Template
 from bayram.newyear.typeset import FONT_DISPLAY, FONT_SERIF, covers
 from bayram.newyear.video import assemble
 
@@ -56,7 +55,7 @@ def cache_key(template_id: str, version: str, lang: str, display: str) -> str:
     return f"{template_id}:{version}:{lang}:{digest}"
 
 
-def _template(template_id: str) -> YarimTun:
+def _template(template_id: str) -> Template:
     try:
         return TEMPLATES[template_id]
     except KeyError as exc:
@@ -67,16 +66,17 @@ def _master_dir(root: Path, template_id: str, version: str, lang: str) -> Path:
     return root / "masters" / template_id / version / lang
 
 
+def _cache(root: Path) -> Path:
+    return root / "tts-cache"
+
+
 def build_master(root: Path, template_id: str) -> list[Path]:
-    """Build every static segment and the audio for every language. Run once per version."""
+    """Build every static segment and the name-free audio for every language. Once per version."""
     tpl = _template(template_id)
     plates = root / "plates" / template_id
     built: list[Path] = []
     for lang in tpl.languages:
-        out = _master_dir(root, tpl.id, tpl.version, lang)
-        out.mkdir(parents=True, exist_ok=True)
-        built += list(tpl.build_static(plates, out, lang).values())
-        built.append(tpl.build_audio(plates, out / "audio.m4a"))
+        built += tpl.build(plates, _master_dir(root, tpl.id, tpl.version, lang), lang, _cache(root))
     return built
 
 
@@ -101,14 +101,14 @@ def render(root: Path, template_id: str, lang: str, raw_name: str, out: Path) ->
     seed = int(hashlib.sha256(display.encode()).hexdigest()[:8], 16)
     work = Path(tempfile.mkdtemp(prefix="ny-"))
     try:
-        dynamic = tpl.render_dynamic(
-            display, layout, root / "plates" / tpl.id, work, lang, seed=seed
-        )
-        segments = [dynamic[s] if s in tpl.dynamic else master / f"{s}.mp4" for s in tpl.segments]
+        segments, audio = tpl.render_order(
+            display, layout, root / "plates" / tpl.id, master, work, lang,
+            seed=seed, cache=_cache(root),
+        )  # fmt: skip
         missing = [s for s in segments if not s.exists()]
         if missing:
             raise FileNotFoundError(f"master segments missing (run build): {missing}")
-        assemble(segments, master / "audio.m4a", out)
+        assemble(segments, audio, out)
     finally:
         shutil.rmtree(work, ignore_errors=True)
     return Rendered(path=out, display=display, key=key)
