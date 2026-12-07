@@ -437,6 +437,8 @@ async def test_the_built_site_serves_real_html_to_a_crawler_that_runs_no_javascr
     bare = await client.get("/ru")
     missing = await client.get("/nope")
     sitemap = await client.get("/sitemap.xml")
+    hub = await client.get("/yangi-yil", headers={"User-Agent": "GPTBot/1.2"})
+    russian_hub = await client.get("/ru/pesnya-na-novyj-god/")
     guard = await client.get("/assets/boot/tg-launch-v1.js")
     card = await client.get("/assets/og/site-card-v1.jpg")
 
@@ -450,6 +452,15 @@ async def test_the_built_site_serves_real_html_to_a_crawler_that_runs_no_javascr
     assert missing.status_code == 404
     assert "Bu sahifa topilmadi" in missing.text
     assert "https://bayrambot.uz/uz-cyrl/" in sitemap.text
+    # An occasion hub (SEO_AND_LLM_SEO_RESEARCH §6.1) is a public page, not the `/yangi`
+    # app route its path begins with: prerendered, indexable, in the sitemap.
+    assert hub.status_code == 200
+    assert "x-robots-tag" not in hub.headers
+    assert re.search(r"<h1[^>]*>Yangi yil tabrik qoʻshigʻi", hub.text)
+    assert '"@type":"FAQPage"' in hub.text
+    assert "https://bayrambot.uz/yangi-yil" in sitemap.text
+    assert russian_hub.status_code == 301
+    assert russian_hub.headers["location"] == "/ru/pesnya-na-novyj-god"
     assert guard.status_code == 200
     assert guard.headers["cache-control"] == IMMUTABLE_CACHE_CONTROL.decode()
     assert card.status_code == 200
