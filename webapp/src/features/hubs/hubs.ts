@@ -23,7 +23,7 @@ import { BIRTHDAY } from "./content/birthday";
 import { DAD } from "./content/dad";
 import { MUM } from "./content/mum";
 import { NEW_YEAR } from "./content/newYear";
-import { HUSBAND, SWEETHEART } from "./content/partner";
+import { HUSBAND, SWEETHEART, WIFE } from "./content/partner";
 import { UZBEK_SONG } from "./content/uzbekSong";
 import { WEDDING } from "./content/wedding";
 import { WOMENS_DAY } from "./content/womensDay";
@@ -55,6 +55,7 @@ export const HUBS: Readonly<Record<HubId, HubConfig>> = {
   // Birthday, New Year or 14 February: the reader picks (KEYWORD_RESEARCH_2026-12 §4 W7).
   sweetheart: { occasion: null, copy: SWEETHEART },
   husband: { occasion: null, copy: HUSBAND },
+  wife: { occasion: null, copy: WIFE },
   wedding: { occasion: "wedding", copy: WEDDING },
   womensDay: { occasion: "holiday", copy: WOMENS_DAY },
 };

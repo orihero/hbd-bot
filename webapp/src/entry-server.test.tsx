@@ -359,6 +359,7 @@ describe("occasion hubs (SEO_AND_LLM_SEO_RESEARCH §6.1)", () => {
       "/ru/pesnya-pape",
       "/sevgilimga",
       "/ru/pesnya-muzhu",
+      "/ru/pesnya-zhene",
       "/toy",
       "/ru/pesnya-na-svadbu",
       "/en/wedding-song",
@@ -726,7 +727,7 @@ describe("occasion hubs (SEO_AND_LLM_SEO_RESEARCH §6.1)", () => {
  * already run on them. These are what is particular to each.
  */
 describe("wave-2 pages (KEYWORD_RESEARCH_2026-12 §4)", () => {
-  const WAVE_2 = ["/ru/pesnya-na-uzbekskom", "/dadamga", "/ru/pesnya-pape", "/sevgilimga", "/ru/pesnya-muzhu"];
+  const WAVE_2 = ["/ru/pesnya-na-uzbekskom", "/dadamga", "/ru/pesnya-pape", "/sevgilimga", "/ru/pesnya-muzhu", "/ru/pesnya-zhene"];
 
   it.each(WAVE_2)("%s: 300–700 words of copy, as §6.1 of SEO_AND_LLM_SEO_RESEARCH asks of a new page", (path) => {
     const route = findPublicRoute(path);
@@ -826,6 +827,13 @@ describe("wave-2 pages (KEYWORD_RESEARCH_2026-12 §4)", () => {
       ["Песня любимому мужу — за что вы ему благодарны", "Песня мужу от жены и детей", "На 14 февраля"],
       "Мужу",
     ],
+    [
+      "/ru/pesnya-zhene",
+      "Песня жене на день рождения — от мужа, с именем · Bayram",
+      "Песня жене на день рождения — с её именем",
+      ["Песня жене от мужа — что в неё написать", "Песня жене от мужа и детей", "На 8 Марта"],
+      "Жене",
+    ],
   ])("%s: a W7 spouse page, alone in its language, linked from the ru birthday hub", (path, title, h1, headings, item) => {
     const html = page(fileFor(path));
     expect(html).toContain(`<title>${title}</title>`);
@@ -836,6 +844,15 @@ describe("wave-2 pages (KEYWORD_RESEARCH_2026-12 §4)", () => {
     expect(text).toContain("Откровенно романтических признаний в текстах нет");
     expect(alternatesIn(path)).toEqual([`ru ${absoluteUrl(path)}`, `x-default ${absoluteUrl(path)}`]);
     expect(page("prerender/ru/pesnya-na-den-rozhdeniya/index.html")).toContain(`<a href="${path}">${item}</a>`);
+  });
+
+  it("never targets the bare «песня жене» (KEYWORD_RESEARCH_2026-12 §6.1)", () => {
+    const html = page("prerender/ru/pesnya-zhene/index.html");
+    for (const [, text] of html.matchAll(/<(?:title|h1|h2|h3)[^>]*>(.*?)<\/(?:title|h1|h2|h3)>/g)) {
+      expect(stripTags(text ?? "").trim()).not.toMatch(/^Песня жене$/i);
+    }
+    // The 8 March hub's Жене item links here too.
+    expect(page("prerender/ru/pesnya-na-8-marta/index.html")).toContain('<a href="/ru/pesnya-zhene">Жене</a>');
   });
 });
 

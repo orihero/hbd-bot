@@ -367,6 +367,7 @@ export const BIRTHDAY: Partial<Record<Language, HubCopy>> = {
           {
             title: "Жене",
             body: "О доме, который она держит, о детях и о том, за что вы ей благодарны, — поп-песней или дуэтом.",
+            link: "wife",
           },
           {
             title: "Девушке или парню",

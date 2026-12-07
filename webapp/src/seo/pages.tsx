@@ -79,6 +79,7 @@ export const PUBLIC_PAGES: Readonly<Record<PublicPageId, PublicPageDefinition>> 
   dad: { component: HubPage, head: hubHead },
   sweetheart: { component: HubPage, head: hubHead },
   husband: { component: HubPage, head: hubHead },
+  wife: { component: HubPage, head: hubHead },
   wedding: { component: HubPage, head: hubHead },
   womensDay: { component: HubPage, head: hubHead },
 };

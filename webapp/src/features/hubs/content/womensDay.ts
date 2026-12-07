@@ -161,6 +161,7 @@ export const WOMENS_DAY: Partial<Record<Language, HubCopy>> = {
           {
             title: "Жене",
             body: "О семье, о годах вместе и о том, за что вы ей благодарны, — акустической балладой или дуэтом.",
+            link: "wife",
           },
           {
             title: "Сестре",
