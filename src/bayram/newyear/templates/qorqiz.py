@@ -33,7 +33,9 @@ from typing import Final
 from PIL import Image, ImageChops, ImageDraw, ImageEnhance, ImageFilter
 
 from bayram.newyear import fx, tts
+from bayram.newyear.photo import oval_frame
 from bayram.newyear.templates.common import (
+    PHOTO_END_NAME_Y,
     SIZE,
     Cue,
     build_bed,
@@ -95,6 +97,11 @@ CLIP_S: Final[float] = 5.9  # usable length of a 6 s Flow clip
 
 PANE_BOX: Final[tuple[int, int]] = (600, 420)
 PANE_CENTER: Final[tuple[int, int]] = (360, 600)
+#: With a photo: the face thaws out of the frost first, the name under it.
+PHOTO_H: Final[int] = 470
+PHOTO_CENTER: Final[tuple[int, int]] = (360, 470)
+PHOTO_NAME_CENTER: Final[tuple[int, int]] = (360, 940)
+PHOTO_NAME_BOX: Final[tuple[int, int]] = (600, 300)
 PANE_WEIGHT: Final[int] = 800
 PANE_SIZES: Final[tuple[int, int]] = (60, 170)
 END_BOX: Final[tuple[int, int]] = (630, 270)
@@ -160,6 +167,7 @@ class Qorqiz:
     id: Final[str] = "qorqiz"
     version: Final[str] = "v1"
     languages: Final[tuple[str, ...]] = ("uz", "ru")
+    takes_photo: Final[bool] = True
 
     def layout(self, name: str) -> NameLayout | None:
         pane = fit_text(
@@ -173,6 +181,14 @@ class Qorqiz:
         if pane is None or end is None:
             return None
         return NameLayout(pane=pane, endcard=end)
+
+    def photo_layout(self, layout: NameLayout, name: str) -> NameLayout | None:
+        """The same name re-fitted for the shorter box under a photo."""
+        pane = fit_text(
+            name, font_name=FONT_DISPLAY, weight=PANE_WEIGHT, box=PHOTO_NAME_BOX,
+            min_size=PANE_SIZES[0], max_size=PANE_SIZES[1],
+        )  # fmt: skip
+        return None if pane is None else NameLayout(pane=pane, endcard=layout.endcard)
 
     # ------------------------------------------------------------------ build
 
@@ -251,8 +267,11 @@ class Qorqiz:
         *,
         seed: int,
         cache: Path,
+        photo: Image.Image | None = None,
     ) -> tuple[list[Path], Path]:
         tl = Timeline(**json.loads((master / "layout.json").read_text(encoding="utf-8")))
+        if photo is not None:
+            layout = self.photo_layout(layout, name) or layout
         sfx = _sfx(master.parent / "sfx")
         spoken = tts.speak_name(name, tts.Voice(VOICE, NAME_STYLE), cache)
         spoken_s = tts.duration_s(spoken) if spoken else 0.8
@@ -262,7 +281,7 @@ class Qorqiz:
         encode_frames(
             _thaw(
                 plates, layout.pane, seconds=tl.window,
-                thaw_at=tl.name_at - tl.window_start - 0.3, seed=seed,
+                thaw_at=tl.name_at - tl.window_start - 0.3, seed=seed, photo=photo,
             ),
             window,
         )  # fmt: skip
@@ -271,8 +290,9 @@ class Qorqiz:
         encode_frames(
             gold_endcard(
                 Image.open(master / "endcard_base.png").convert("RGB"), layout.endcard,
-                weight=END_WEIGHT, center=END_CENTER, greeting=greeting, footer=footer,
-                seconds=tl.endcard, seed=seed,
+                weight=END_WEIGHT,
+                center=END_CENTER if photo is None else (360, PHOTO_END_NAME_Y),
+                greeting=greeting, footer=footer, seconds=tl.endcard, seed=seed, photo=photo,
             ),
             endcard,
         )  # fmt: skip
@@ -340,13 +360,28 @@ def _hook(plates: Path, text: str) -> Iterator[Image.Image]:
 
 
 def _thaw(
-    plates: Path, fitted: FittedText, *, seconds: float, thaw_at: float, seed: int
+    plates: Path,
+    fitted: FittedText,
+    *,
+    seconds: float,
+    thaw_at: float,
+    seed: int,
+    photo: Image.Image | None = None,
 ) -> Iterator[Image.Image]:
     frost = _frost(plates)
     room = _room(plates)
-    mask = text_mask(
-        fitted, font_name=FONT_DISPLAY, weight=PANE_WEIGHT, canvas=SIZE, center=PANE_CENTER
-    )
+    center = PANE_CENTER if photo is None else PHOTO_NAME_CENTER
+    mask = text_mask(fitted, font_name=FONT_DISPLAY, weight=PANE_WEIGHT, canvas=SIZE, center=center)
+    face: tuple[Image.Image, Image.Image] | None = None
+    if photo is not None:  # full-canvas photo layer + its soft oval alpha
+        sprite = oval_frame(photo, PHOTO_H, warmth=0.22, feather=0.06)
+        layer_rgb = Image.new("RGB", SIZE, (0, 0, 0))
+        layer_a = Image.new("L", SIZE, 0)
+        xy = (PHOTO_CENTER[0] - sprite.width // 2, PHOTO_CENTER[1] - sprite.height // 2)
+        layer_rgb.paste(sprite.convert("RGB"), xy)
+        layer_a.paste(sprite.getchannel("A"), xy)
+        face = (layer_rgb, layer_a)
+    face_at = max(0.4, thaw_at - 1.8)
     melt = mask.filter(ImageFilter.MaxFilter(3))
     halo = mask.filter(ImageFilter.MaxFilter(25)).filter(ImageFilter.GaussianBlur(26))
     halo = halo.point(lambda v: min(255, v * 2))
@@ -373,6 +408,10 @@ def _thaw(
         t = i / FPS
         u = fx.smoothstep((t - thaw_at) / thaw_s)
         frame = frost
+        if face is not None:  # the face melts through first; a breath of frost stays on it
+            v = fx.smoothstep((t - face_at) / 1.6)
+            if v > 0:
+                frame = Image.composite(face[0], frame, face[1].point(lambda a, k=v: a * 0.88 * k))
         if u > 0:
             frame = Image.composite(night, frame, halo.point(lambda v, k=u: v * 0.72 * k))
             frame = Image.composite(night, frame, rim.point(lambda v, k=u: v * 0.8 * k))

@@ -17,6 +17,7 @@ from pathlib import Path
 from bayram.contracts import Language, NameStrategy, is_ok
 from bayram.names.resolve import resolve_name
 from bayram.names.script import detect_script
+from bayram.newyear.photo import load_portrait
 from bayram.newyear.templates import TEMPLATES, Template
 from bayram.newyear.typeset import FONT_DISPLAY, FONT_SERIF, covers
 from bayram.newyear.video import assemble
@@ -84,12 +85,28 @@ def build_master(root: Path, template_id: str) -> list[Path]:
 class Rendered:
     path: Path
     display: str
-    key: str
+    #: The reuse key for a name-only video; ``None`` when a photo was used — a video with
+    #: someone's face is never served to another order.
+    key: str | None
+    photo_used: bool = False
 
 
-def render(root: Path, template_id: str, lang: str, raw_name: str, out: Path) -> Rendered:
-    """Render one order to ``out``. Raises :class:`NameRefused` for an unusable name."""
+def render(
+    root: Path,
+    template_id: str,
+    lang: str,
+    raw_name: str,
+    out: Path,
+    *,
+    photo: Path | bytes | None = None,
+) -> Rendered:
+    """Render one order to ``out``. Raises :class:`NameRefused` for an unusable name and
+    :class:`bayram.newyear.photo.PhotoRefused` for an unusable photo.
+
+    ``photo`` is optional; a template without a photo slot (``takes_photo``) ignores it.
+    """
     tpl = _template(template_id)
+    portrait = load_portrait(photo).image if photo is not None and tpl.takes_photo else None
     if lang not in tpl.languages:
         raise ValueError(f"{template_id} has no {lang!r} master")
     display = prepare_name(raw_name)
@@ -103,7 +120,7 @@ def render(root: Path, template_id: str, lang: str, raw_name: str, out: Path) ->
     try:
         segments, audio = tpl.render_order(
             display, layout, root / "plates" / tpl.id, master, work, lang,
-            seed=seed, cache=_cache(root),
+            seed=seed, cache=_cache(root), photo=portrait,
         )  # fmt: skip
         missing = [s for s in segments if not s.exists()]
         if missing:
@@ -111,4 +128,6 @@ def render(root: Path, template_id: str, lang: str, raw_name: str, out: Path) ->
         assemble(segments, audio, out)
     finally:
         shutil.rmtree(work, ignore_errors=True)
+    if portrait is not None:
+        return Rendered(path=out, display=display, key=None, photo_used=True)
     return Rendered(path=out, display=display, key=key)

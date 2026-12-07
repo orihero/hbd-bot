@@ -13,11 +13,13 @@ from typing import Final
 from PIL import Image, ImageDraw, ImageFilter
 
 from bayram.newyear import fx
+from bayram.newyear.photo import appear, oval_frame
 from bayram.newyear.typeset import FONT_DISPLAY, FONT_SERIF, FittedText, font, text_mask
 from bayram.newyear.video import ENCODE_ARGS, FPS, HEIGHT, WIDTH, RenderError
 
 __all__ = [
     "HANDLE",
+    "PHOTO_END_NAME_Y",
     "SIZE",
     "Cue",
     "build_bed",
@@ -34,6 +36,10 @@ __all__ = [
 
 SIZE: Final[tuple[int, int]] = (WIDTH, HEIGHT)
 HANDLE: Final[str] = "@bayram_uzbot"
+#: End card with a photo: the oval's height and centre, and where the name moves to.
+PHOTO_END_H: Final[int] = 330
+PHOTO_END_Y: Final[int] = 330
+PHOTO_END_NAME_Y: Final[int] = 650
 AUDIO_RATE: Final[int] = 48_000
 
 
@@ -114,9 +120,15 @@ def gold_endcard(
     footer: str,
     seconds: float,
     seed: int,
+    photo: Image.Image | None = None,
 ) -> Iterator[Image.Image]:
-    """The name in gold on a blurred, darkened still, the greeting under it, the handle below."""
+    """The name in gold on a blurred, darkened still, the greeting under it, the handle below.
+
+    With ``photo`` the portrait sits in a gold oval above the name; pass a ``center`` that
+    leaves room for it (:data:`PHOTO_END_NAME_Y`).
+    """
     backdrop = darken(base.filter(ImageFilter.GaussianBlur(7)), Image.new("L", SIZE, 165))
+    sprite = oval_frame(photo, PHOTO_END_H, warmth=0.08) if photo is not None else None
     mask = text_mask(fitted, font_name=FONT_SERIF, weight=weight, canvas=SIZE, center=center)
     bbox = mask.getbbox() or (0, 0, 1, 1)
     fill = fx.gold_fill(SIZE, bbox[1], bbox[3])
@@ -138,6 +150,13 @@ def gold_endcard(
         t = i / FPS
         a_name = fx.smoothstep(t / 0.5)
         frame = Image.composite(fill, backdrop, mask.point(lambda v, a=a_name: v * a))
+        if sprite is not None:
+            shown = appear(sprite, fx.smoothstep(t / 0.6))
+            frame.paste(
+                shown.convert("RGB"),
+                (360 - sprite.width // 2, PHOTO_END_Y - sprite.height // 2),
+                shown.getchannel("A"),
+            )
         layer = Image.new("RGB", SIZE, (0, 0, 0))
         draw = ImageDraw.Draw(layer)
         for x, y, ph in twinkles:

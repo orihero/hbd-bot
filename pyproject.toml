@@ -76,6 +76,9 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+# New Year name videos: face detection to crop the recipient's photo (bayram.newyear.photo).
+# Optional so the bot wheel stays small; without it the photo is centre-cropped instead.
+newyear = ["opencv-python-headless>=4.10,<5"]
 dev = [
     "pytest>=8.3,<9",
     "pytest-asyncio>=0.24,<0.26",

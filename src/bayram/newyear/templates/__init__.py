@@ -6,6 +6,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Final, Protocol
 
+from PIL import Image
+
 from bayram.newyear.templates.qorbobo import TEMPLATE as QORBOBO
 from bayram.newyear.templates.qorqiz import TEMPLATE as QORQIZ
 from bayram.newyear.templates.yarim_tun import TEMPLATE as YARIM_TUN
@@ -17,6 +19,8 @@ class Template(Protocol):
     id: str
     version: str
     languages: tuple[str, ...]
+    #: Whether the template can place the recipient's photo (``render_order(photo=...)``).
+    takes_photo: bool
 
     def layout(self, name: str) -> object | None: ...
 
@@ -33,6 +37,7 @@ class Template(Protocol):
         *,
         seed: int,
         cache: Path,
+        photo: Image.Image | None = None,
     ) -> tuple[list[Path], Path]: ...
 
 

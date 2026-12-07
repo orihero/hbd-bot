@@ -130,6 +130,7 @@ class YarimTun:
     id: Final[str] = "yarim_tun"
     version: Final[str] = "v1"
     languages: Final[tuple[str, ...]] = ("uz", "ru")
+    takes_photo: Final[bool] = False
     segments: Final[tuple[str, ...]] = ("countdown", "name", "blessing", "endcard")
     dynamic: Final[frozenset[str]] = frozenset({"name", "endcard"})
 
@@ -325,7 +326,9 @@ class YarimTun:
         *,
         seed: int,
         cache: Path,
+        photo: Image.Image | None = None,
     ) -> tuple[list[Path], Path]:
+        del cache, photo  # fixed audio; no photo slot in the night sky
         dynamic = self.render_dynamic(name, layout, plates, work, lang, seed=seed)
         segments = [dynamic[s] if s in self.dynamic else master / f"{s}.mp4" for s in self.segments]
         return segments, master / "audio.m4a"

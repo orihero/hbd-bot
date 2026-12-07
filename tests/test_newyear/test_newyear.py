@@ -135,3 +135,45 @@ def test_templates_registered():
     for tpl in TEMPLATES.values():
         assert tpl.layout("Oʻktamjon Abdurahmonov") is not None
         assert tpl.layout("Екатерина") is not None
+
+
+def _png(size, color=(200, 120, 90)):
+    import io
+
+    from PIL import Image
+
+    buf = io.BytesIO()
+    Image.new("RGB", size, color).save(buf, "PNG")
+    return buf.getvalue()
+
+
+def test_photo_refuses_garbage_and_tiny():
+    import pytest
+
+    from bayram.newyear.photo import PhotoRefused, load_portrait
+
+    with pytest.raises(PhotoRefused) as bad:
+        load_portrait(b"not an image")
+    assert bad.value.reason == "not_an_image"
+    with pytest.raises(PhotoRefused) as tiny:
+        load_portrait(_png((100, 100)))
+    assert tiny.value.reason == "too_small"
+
+
+def test_photo_without_face_falls_back_to_upper_centre():
+    from bayram.newyear.photo import ASPECT, OUT_HEIGHT, load_portrait, oval_frame
+
+    portrait = load_portrait(_png((1200, 800)))
+    assert not portrait.face_found
+    assert portrait.image.size == (round(OUT_HEIGHT * ASPECT), OUT_HEIGHT)
+    sprite = oval_frame(portrait.image, 300)
+    assert sprite.mode == "RGBA"
+    assert sprite.getpixel((0, 0))[3] == 0  # outside the oval is transparent
+
+
+def test_photo_templates_declare_support():
+    from bayram.newyear.templates import TEMPLATES
+
+    assert TEMPLATES["qorbobo"].takes_photo
+    assert TEMPLATES["qorqiz"].takes_photo
+    assert not TEMPLATES["yarim_tun"].takes_photo

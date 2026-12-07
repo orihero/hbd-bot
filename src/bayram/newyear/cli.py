@@ -8,6 +8,7 @@ import sys
 import time
 from pathlib import Path
 
+from bayram.newyear.photo import PhotoRefused
 from bayram.newyear.render import NameRefused, build_master, render
 
 
@@ -25,6 +26,7 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("template")
     r.add_argument("--lang", default="uz")
     r.add_argument("--out", default="var/newyear/out")
+    r.add_argument("--photo", type=Path, help="the recipient's photo (optional)")
     r.add_argument("names", nargs="+")
     args = parser.parse_args(argv)
     root = _root(args.root)
@@ -40,10 +42,11 @@ def main(argv: list[str] | None = None) -> int:
     for name in args.names:
         started = time.perf_counter()
         safe = "".join(c if c.isalnum() else "_" for c in name)
-        out = Path(args.out) / f"{args.template}-{args.lang}-{safe}.mp4"
+        tag = "-photo" if args.photo else ""
+        out = Path(args.out) / f"{args.template}-{args.lang}-{safe}{tag}.mp4"
         try:
-            done = render(root, args.template, args.lang, name, out)
-        except NameRefused as refused:
+            done = render(root, args.template, args.lang, name, out, photo=args.photo)
+        except (NameRefused, PhotoRefused) as refused:
             print(f"REFUSED {name!r}: {refused.reason}")
             status = 1
             continue

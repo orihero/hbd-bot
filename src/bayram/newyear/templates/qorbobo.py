@@ -35,7 +35,9 @@ from typing import Final
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 from bayram.newyear import fx, tts
+from bayram.newyear.photo import appear, oval_frame
 from bayram.newyear.templates.common import (
+    PHOTO_END_NAME_Y,
     SIZE,
     Cue,
     build_bed,
@@ -92,6 +94,10 @@ NAME_SLOT_S: Final[float] = tts.MAX_NAME_SECONDS
 
 PAGE_BOX: Final[tuple[int, int]] = (540, 300)
 PAGE_CENTER: Final[tuple[int, int]] = (360, 600)
+#: With a photo: the oval portrait is drawn into the page above the name.
+PHOTO_H: Final[int] = 400
+PHOTO_CENTER: Final[tuple[int, int]] = (360, 450)
+PHOTO_NAME_CENTER: Final[tuple[int, int]] = (360, 830)
 PAGE_WEIGHT: Final[int] = 700
 PAGE_SIZES: Final[tuple[int, int]] = (52, 150)
 END_BOX: Final[tuple[int, int]] = (630, 270)
@@ -162,6 +168,7 @@ class Qorbobo:
     id: Final[str] = "qorbobo"
     version: Final[str] = "v1"
     languages: Final[tuple[str, ...]] = ("uz", "ru")
+    takes_photo: Final[bool] = True
     order: Final[tuple[str, ...]] = (
         "hook",
         "descent",
@@ -271,6 +278,7 @@ class Qorbobo:
         *,
         seed: int,
         cache: Path,
+        photo: Image.Image | None = None,
     ) -> tuple[list[Path], Path]:
         tl = Timeline(**json.loads((master / "layout.json").read_text(encoding="utf-8")))
         spoken = tts.speak_name(name, _name_voice(), cache)
@@ -288,6 +296,7 @@ class Qorbobo:
                 tl=tl,
                 write_at=tl.name_at - tl.window_start - 0.25,
                 seal_at=seal_at,
+                photo=photo,
             ),
             window,
         )
@@ -296,8 +305,9 @@ class Qorbobo:
         encode_frames(
             gold_endcard(
                 Image.open(master / "endcard_base.png").convert("RGB"), layout.endcard,
-                weight=END_WEIGHT, center=END_CENTER, greeting=greeting, footer=footer,
-                seconds=tl.endcard, seed=seed,
+                weight=END_WEIGHT,
+                center=END_CENTER if photo is None else (360, PHOTO_END_NAME_Y),
+                greeting=greeting, footer=footer, seconds=tl.endcard, seed=seed, photo=photo,
             ),
             endcard,
         )  # fmt: skip
@@ -331,17 +341,26 @@ class Qorbobo:
         tl: Timeline,
         write_at: float,
         seal_at: float,
+        photo: Image.Image | None = None,
     ) -> Iterator[Image.Image]:
         page = cover(Image.open(plates / "page.png").convert("RGB"))
+        center = PAGE_CENTER if photo is None else PHOTO_NAME_CENTER
         mask = text_mask(
-            fitted, font_name=FONT_SERIF, weight=PAGE_WEIGHT, canvas=SIZE, center=PAGE_CENTER
+            fitted, font_name=FONT_SERIF, weight=PAGE_WEIGHT, canvas=SIZE, center=center
         )
+        portrait = oval_frame(photo, PHOTO_H, warmth=0.3) if photo is not None else None
         bbox = mask.getbbox() or (0, 0, 1, 1)
         gold = _ink_gold(bbox[1], bbox[3])
         ink = Image.new("RGB", SIZE, (70, 36, 8))
         shadow = ImageChops.offset(mask, 2, 3).filter(ImageFilter.GaussianBlur(2.5))
         seal = _seal(plates / "seal.png", 150)
         seal_xy = (360 - 75, bbox[3] + 50)
+        if portrait is not None:  # the seal presses onto the portrait's lower-right edge
+            seal_xy = (
+                360 + portrait.width // 2 - 110,
+                PHOTO_CENTER[1] + portrait.height // 2 - 120,
+            )
+        photo_at = 0.5
         rng = random.Random(seed)
         dust = [
             (rng.uniform(60, 660), rng.uniform(150, 1150), rng.uniform(8, 25), rng.uniform(0, 6.28))
@@ -351,6 +370,13 @@ class Qorbobo:
         for i in range(frames(tl.window)):
             t = i / FPS
             frame = page.copy()
+            if portrait is not None and t >= photo_at:
+                shown = appear(portrait, fx.smoothstep((t - photo_at) / 0.9))
+                frame.paste(
+                    shown.convert("RGB"),
+                    (PHOTO_CENTER[0] - portrait.width // 2, PHOTO_CENTER[1] - portrait.height // 2),
+                    shown.getchannel("A"),
+                )
             u = fx.smoothstep((t - write_at) / write_s)
             if u > 0:
                 edge = bbox[0] + (bbox[2] - bbox[0]) * u
