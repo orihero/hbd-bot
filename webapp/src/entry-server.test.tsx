@@ -18,8 +18,9 @@ import {
   prerenderSite,
   renderBody,
 } from "./entry-server";
-import { COMMON_FAQ, HUBS, hubFor, hubRoutesIn } from "./features/hubs/hubs";
+import { COMMON_FAQ, HUBS, hubFor, hubRoutesIn, updatedLine } from "./features/hubs/hubs";
 import type { HubCopy } from "./features/hubs/types";
+import { HOME_COPY } from "./features/landing/homeCopy";
 import type { Language } from "./i18n";
 import {
   HREFLANG as HREFLANG_OF,
@@ -87,6 +88,19 @@ function copyStrings(copy: HubCopy): string[] {
   ];
 }
 
+/** Every string a home's own copy holds (features/landing/homeCopy.ts). */
+function homeStrings(language: Language): string[] {
+  const copy = HOME_COPY[language];
+  return [
+    ...copy.sections.flatMap((section) => [
+      section.heading,
+      ...(section.paragraphs ?? []),
+      ...(section.items ?? []).flatMap((item) => [item.title, item.body]),
+    ]),
+    ...copy.faq.flatMap((item) => [item.question, item.answer]),
+  ];
+}
+
 function wordCount(text: string): number {
   return text.split(/\s+/).filter((word) => /[\p{L}\p{N}]/u.test(word)).length;
 }
@@ -148,7 +162,7 @@ describe("prerender (SEO_AND_LLM_SEO_RESEARCH §5.1)", () => {
     const html = page(file);
     expect(html).toContain(`<html lang="${lang}">`);
     expect(html).toContain(`<title>${title}</title>`);
-    expect(title.length).toBeLessThanOrEqual(65);
+    expect(title.length).toBeLessThanOrEqual(60);
     const description = /<meta name="description" content="([^"]+)"/.exec(html)?.[1] ?? "";
     expect(description).toContain("15\u00a0000");
     expect(description.length).toBeLessThanOrEqual(160);
@@ -205,7 +219,7 @@ describe("prerender (SEO_AND_LLM_SEO_RESEARCH §5.1)", () => {
 
   it("carries Organization + WebSite JSON-LD, with the bot and Instagram as sameAs (§5.6)", () => {
     const graph = jsonLd(page("prerender/index.html"))["@graph"];
-    expect(graph.map((node) => node["@type"])).toEqual(["Organization", "WebSite", "Service"]);
+    expect(graph.map((node) => node["@type"])).toEqual(["Organization", "WebSite", "Service", "FAQPage"]);
     expect(graph[0]).toMatchObject({
       name: "Bayram",
       sameAs: ["https://t.me/bayram_uzbot", "https://www.instagram.com/bayrambot_uz/"],
@@ -338,7 +352,7 @@ describe("occasion hubs (SEO_AND_LLM_SEO_RESEARCH §6.1)", () => {
       expect(html.match(/<h1[^>]*>/g)).toHaveLength(1);
       expect(mainText(html)).toContain(hub.copy.h1);
       const title = /<title>([^<]+)<\/title>/.exec(html)?.[1] ?? "";
-      expect(title.length).toBeLessThanOrEqual(65);
+      expect(title.length).toBeLessThanOrEqual(60);
       expect(title.endsWith(" · Bayram")).toBe(true);
       const description = /<meta name="description" content="([^"]+)"/.exec(html)?.[1] ?? "";
       expect(description).toContain("15\u00a0000");
@@ -346,8 +360,10 @@ describe("occasion hubs (SEO_AND_LLM_SEO_RESEARCH §6.1)", () => {
       expect(html).toContain(`<link rel="canonical" href="${absoluteUrl(route.path)}" />`);
       // The price, in the body, before any catalog call; never a typed number.
       expect(mainText(html)).toContain("15\u00a0000");
-      // 300–700 words of copy on the page — the hub's own, its FAQ and the shared FAQ (§6.1:
-      // enough to be useful, not padded).
+      // 300–1300 words of copy on the page — the hub's own, its FAQ and the shared FAQ (§6.1:
+      // enough to be useful, not padded). The ceiling was 700 until KEYWORD_RESEARCH_2026-12 §3
+      // added the greeting-line blocks and recipient sections the searches ask for; the
+      // competitors that rank run 1,700–2,000 words a page (§4.2).
       const { copy } = hub;
       const words = wordCount(
         [
@@ -356,7 +372,7 @@ describe("occasion hubs (SEO_AND_LLM_SEO_RESEARCH §6.1)", () => {
         ].join(" "),
       );
       expect(words).toBeGreaterThanOrEqual(300);
-      expect(words).toBeLessThanOrEqual(700);
+      expect(words).toBeLessThanOrEqual(1300);
     },
   );
 
@@ -367,10 +383,15 @@ describe("occasion hubs (SEO_AND_LLM_SEO_RESEARCH §6.1)", () => {
       const text = mainText(html);
       expect(jsonLd(html)["@graph"].map((node) => node["@type"])).toEqual([
         "Organization",
+        "WebPage",
         "Service",
         "FAQPage",
         "BreadcrumbList",
       ]);
+      // dateModified is the route's lastmod, and the page says the same date in words
+      // (KEYWORD_RESEARCH_2026-12 §3.5).
+      expect(ldNode(html, "WebPage")).toMatchObject({ url: absoluteUrl(route.path), dateModified: route.lastmod });
+      expect(html).toContain(`<time dateTime="${route.lastmod}">${updatedLine(route.language, route.lastmod)}</time>`);
       // The provider's @id resolves on this page: a crawler reading it alone sees who sells.
       expect(ldNode(html, "Organization")).toMatchObject({ "@id": "https://bayrambot.uz/#organization", name: "Bayram" });
       expect(ldNode(html, "Service")).toMatchObject({
@@ -438,6 +459,95 @@ describe("occasion hubs (SEO_AND_LLM_SEO_RESEARCH §6.1)", () => {
       expect(xml).toContain(`<loc>${absoluteUrl(route.path)}</loc>`);
       expect(llms).toContain(`(${absoluteUrl(route.path)})`);
     }
+  });
+
+  it("leads /yangi-yil and /ru/pesnya-na-novyj-god with the 2027 searches (KEYWORD_RESEARCH_2026-12 §3.5–§3.6)", () => {
+    const uz = page("prerender/yangi-yil/index.html");
+    expect(uz).toContain("<title>Yangi yil qoʻshiqlari 2027 — ismi bilan tabrik · Bayram</title>");
+    expect(uz).toMatch(/<h1[^>]*>Yangi yil qoʻshigʻi 2027 — yaqiningiz ismi bilan<\/h1>/);
+    const uzText = mainText(uz);
+    expect(uzText).toContain("Yangi yil tabriklari 2027: sevgilimga, onamga, dadamga");
+    expect(uzText).toContain("Yangi yil qoʻshiqlari: bolalar uchun ham");
+    // `2027` only (§6.2 "Year stamps"); the page's "updated" date is the one 2026 on it.
+    for (const copy of [HUBS.newYear.copy.uz_latn, HUBS.newYear.copy.ru]) {
+      for (const text of copy === undefined ? [] : copyStrings(copy)) expect(text).not.toContain("2026");
+    }
+
+    const ru = page("prerender/ru/pesnya-na-novyj-god/index.html");
+    // The fallback title: the lyrics carry Дед Мороз only when the reader asks (§3.6).
+    expect(ru).toContain("<title>Новогодняя песня с именем — поздравление 2027 · Bayram</title>");
+    const ruText = mainText(ru);
+    expect(ruText).toContain("Именное поздравление от Деда Мороза — песней");
+    expect(ruText).toContain("Голос Деда Мороза мы не изображаем");
+    expect(/<meta name="description" content="([^"]+)"/.exec(ru)?.[1]).toMatch(/2027.*ребёнку/);
+  });
+
+  it("carries the Cyrillic New Year section on /uz-cyrl/ until the hub exists (KEYWORD_RESEARCH_2026-12 §3.3)", () => {
+    const text = mainText(page("prerender/uz-cyrl/index.html"));
+    expect(text).toContain("Янги йил табриги 2027 — исми билан қўшиқ");
+    for (const recipient of ["Онамга", "Дадамга", "Акажонимга", "Қудамга"]) expect(text).toContain(recipient);
+  });
+
+  it.each([
+    ["prerender/index.html", "uz_latn"],
+    ["prerender/ru/index.html", "ru"],
+    ["prerender/en/index.html", "en"],
+    ["prerender/uz-cyrl/index.html", "uz_cyrl"],
+  ] as const)("%s: a FAQPage that matches the visible FAQ, home questions first (§5.6)", (file, language: Language) => {
+    const html = page(file);
+    const faq = ldNode(html, "FAQPage")["mainEntity"] as { name: string; acceptedAnswer: { text: string } }[];
+    const visibleQuestions = [...html.matchAll(/<h3 class="[^"]*faqQuestion[^"]*">([^<]+)<\/h3>/g)].map(
+      ([, question]) => stripTags(question ?? "").trim(),
+    );
+    expect(visibleQuestions).toEqual(faq.map((item) => item.name));
+    expect(faq).toHaveLength(HOME_COPY[language].faq.length + COMMON_FAQ[language].length);
+    const text = mainText(html);
+    for (const item of faq) expect(text).toContain(item.acceptedAnswer.text);
+  });
+
+  it("keeps the brand rule: no bare common-noun «bayram» on the Uzbek pages (bc681be)", () => {
+    const uzbek = [
+      ...Object.values(HUBS).flatMap((config) => [config.copy.uz_latn, config.copy.uz_cyrl]),
+    ].flatMap((copy) => (copy === undefined ? [] : copyStrings(copy)));
+    const homes = (["uz_latn", "uz_cyrl"] as const).flatMap((language) => homeStrings(language));
+    for (const text of [...uzbek, ...homes]) {
+      expect(text).not.toMatch(/(^|[^\p{L}])bayram/u);
+      expect(text).not.toMatch(/(^|[^\p{L}])байрам/iu);
+    }
+  });
+
+  it("writes the typed spellings only where KEYWORD_RESEARCH_2026-12 §3.3 allows them", () => {
+    // Uzbek Latin: the apostrophe-free forms people type, at most once a page, inside one quoted
+    // search phrase — never a bare misspelling (§3.2 of SEO_AND_LLM_SEO_RESEARCH).
+    const typedLatin = /(^|[^\p{L}])(tugilgan|qoshiq)/iu;
+    const latinPages = [
+      ...Object.values(HUBS).flatMap((config) => (config.copy.uz_latn === undefined ? [] : [copyStrings(config.copy.uz_latn)])),
+      homeStrings("uz_latn"),
+    ];
+    for (const strings of latinPages) {
+      const text = strings.join("\n");
+      const quoted = [...text.matchAll(/«[^»]*»/g)].map(([quote]) => quote).filter((quote) => typedLatin.test(quote));
+      expect(quoted.length).toBeLessThanOrEqual(1);
+      expect(text.replace(/«[^»]*»/g, "")).not.toMatch(typedLatin);
+    }
+    // Uzbek Cyrillic: the owner has not approved a misspelt title (§3.3), so the Russian-keyboard
+    // spellings appear only in the description and the first paragraph; title, H1, headings and
+    // FAQ are spelt correctly.
+    const typedCyrillic = /(тугилган|кушик)/iu;
+    for (const config of Object.values(HUBS)) {
+      const copy = config.copy.uz_cyrl;
+      if (copy === undefined) continue;
+      const allowed = [copy.description, copy.intro[0]];
+      for (const text of copyStrings(copy).filter((candidate) => !allowed.includes(candidate))) {
+        expect(text).not.toMatch(typedCyrillic);
+      }
+    }
+    const home = HOME_COPY.uz_cyrl;
+    const firstParagraph = home.sections[0]?.paragraphs?.[0];
+    for (const text of homeStrings("uz_cyrl").filter((candidate) => candidate !== firstParagraph)) {
+      expect(text).not.toMatch(typedCyrillic);
+    }
+    expect(page("prerender/uz-cyrl/index.html")).not.toMatch(/<(title|h1|h2)[^>]*>[^<]*(тугилган|кушик)/iu);
   });
 
   it("types no price into the copy and writes Uzbek in the site's letters", () => {

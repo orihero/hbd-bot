@@ -3,9 +3,9 @@
  * into `<script type="application/ld+json">`, which the CSP leaves alone: a data block is
  * never executed, so `script-src` does not apply to it.
  *
- * Home carries `Organization` + `WebSite` + `Service` (with the one `Offer`). The occasion
- * hubs (§6.1) carry `Organization` + `Service`, `FAQPage` for a FAQ that is visible on the
- * page, and `BreadcrumbList`. Every page that references the Organization by `@id` also
+ * Home carries `Organization` + `WebSite` + `Service` (with the one `Offer`) + `FAQPage`. The
+ * occasion hubs (§6.1) carry `Organization` + `WebPage` (its `dateModified`) + `Service`,
+ * `FAQPage` for a FAQ that is visible on the page, and `BreadcrumbList`. Every page that references the Organization by `@id` also
  * defines it: a crawler reading one page alone must still see who the provider is (§5.6
  * "disambiguation matters"). `Service`, not `Product`: one or the other per page, and a song
  * made to order is a service. No `AggregateRating`: self-served reviews are ineligible (§5.6).
@@ -97,6 +97,29 @@ function offerLd(path: string, priceMinor: number): JsonLd {
     priceCurrency: "UZS",
     availability: "https://schema.org/InStock",
     url: absoluteUrl(path),
+  };
+}
+
+export interface WebPageInput {
+  readonly path: string;
+  readonly name: string;
+  readonly inLanguage: string;
+  /** `YYYY-MM-DD`: the route's `lastmod`, which the page also shows. */
+  readonly dateModified: string;
+}
+
+/**
+ * The page itself, for its `dateModified` (KEYWORD_RESEARCH_2026-12 §3.5: a seasonal page
+ * says how fresh it is). The same date is visible on the page, as Google asks.
+ */
+export function webPageLd({ path, name, inLanguage, dateModified }: WebPageInput): JsonLd {
+  return {
+    "@type": "WebPage",
+    "@id": `${absoluteUrl(path)}#webpage`,
+    url: absoluteUrl(path),
+    name,
+    inLanguage,
+    dateModified,
   };
 }
 

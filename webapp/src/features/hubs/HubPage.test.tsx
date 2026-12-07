@@ -17,7 +17,7 @@ describe("HubPage (SEO_AND_LLM_SEO_RESEARCH §6.1)", () => {
   it("opens the wizard on the hub's occasion, with the day's name as the first words of the note", () => {
     const onStart = vi.fn();
     renderWithApp(<HubPage route={route("/yangi-yil")} onStart={onStart} />);
-    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Yangi yil tabrik qoʻshigʻi — ismi bilan");
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Yangi yil qoʻshigʻi 2027 — yaqiningiz ismi bilan");
     // The occasion is the page's: no picker.
     expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
     fireEvent.change(screen.getByRole("textbox", { name: "Qoʻshiq kim uchun?" }), { target: { value: " Aziza " } });

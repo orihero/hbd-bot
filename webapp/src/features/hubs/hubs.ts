@@ -17,7 +17,7 @@ import {
   type PublicRoute,
   homePathFor,
 } from "@/seo/registry";
-import { type FaqItem, breadcrumbLd, faqPageLd, organizationLd, serviceLd } from "@/seo/structuredData";
+import { type FaqItem, breadcrumbLd, faqPageLd, organizationLd, serviceLd, webPageLd } from "@/seo/structuredData";
 
 import { BIRTHDAY } from "./content/birthday";
 import { MUM } from "./content/mum";
@@ -199,6 +199,35 @@ export const COMMON_FAQ: Readonly<Record<Language, readonly FaqItem[]>> = {
   ],
 };
 
+const MONTHS: Readonly<Record<Language, readonly string[]>> = {
+  uz_latn: ["yanvar", "fevral", "mart", "aprel", "may", "iyun", "iyul", "avgust", "sentabr", "oktabr", "noyabr", "dekabr"],
+  uz_cyrl: ["январь", "февраль", "март", "апрель", "май", "июнь", "июль", "август", "сентябрь", "октябрь", "ноябрь", "декабрь"],
+  // Genitive: «7 декабря».
+  ru: ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"],
+  en: ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"],
+};
+
+/**
+ * "Updated <date>" for a `YYYY-MM-DD` (the route's `lastmod`), spelt out per language by hand
+ * rather than by `Intl`, so the prerender and the browser cannot disagree
+ * (KEYWORD_RESEARCH_2026-12 §3.5: a visible date beside `dateModified`).
+ */
+export function updatedLine(language: Language, isoDate: string): string {
+  const [year, month, day] = isoDate.split("-").map(Number);
+  const name = MONTHS[language][(month ?? 1) - 1] ?? "";
+  const date = { year: String(year), day: String(day), month: name };
+  switch (language) {
+    case "uz_latn":
+      return `Yangilangan: ${date.year}-yil ${date.day}-${date.month}`;
+    case "uz_cyrl":
+      return `Янгиланган: ${date.year} йил ${date.day} ${date.month}`;
+    case "ru":
+      return `Обновлено ${date.day} ${date.month} ${date.year} г.`;
+    case "en":
+      return `Updated ${date.day} ${date.month} ${date.year}`;
+  }
+}
+
 /** `{price}` filled in. The price is the one price (§5.4), never a number typed into copy. */
 export function withPrice(text: string, price: string): string {
   return text.replaceAll("{price}", price);
@@ -240,7 +269,8 @@ export function hubFaq(copy: HubCopy, language: Language, price: string): readon
 
 /**
  * A hub's `<head>` (§5.4) and JSON-LD (§5.6): the `Organization` its `Service` names as the
- * provider (by `@id`, so the node must be on this page too), `Service` with the one `Offer`,
+ * provider (by `@id`, so the node must be on this page too), the `WebPage` with its
+ * `dateModified` (the route's `lastmod`, shown on the page too), `Service` with the one `Offer`,
  * `FAQPage` for the FAQ the page shows, and `BreadcrumbList` home → hub. Always the baked price: it is what
  * the prerendered body says too.
  */
@@ -254,6 +284,7 @@ export function hubHead(route: PublicRoute): HeadCopy {
     description,
     jsonLd: [
       organizationLd(),
+      webPageLd({ path: route.path, name: copy.title, inLanguage: HREFLANG[route.language], dateModified: route.lastmod }),
       serviceLd({
         name: copy.serviceName,
         description,

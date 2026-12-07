@@ -13,8 +13,9 @@ import { BAKED_PRICE } from "@/seo/price";
 import { DEFAULT_BOT_USERNAME, alternatesOf, botStartUrl, homePathFor } from "@/seo/registry";
 
 import styles from "./Hub.module.css";
+import { CopySections, FaqSection } from "./CopySections";
 import { HubCards } from "./HubLinks";
-import { HUB_CHROME, hubFaq, hubFor, withPrice } from "./hubs";
+import { HUB_CHROME, hubFaq, hubFor, updatedLine, withPrice } from "./hubs";
 import type { HubItem } from "./types";
 
 /**
@@ -41,7 +42,6 @@ export function HubPage({ route, onStart }: PublicPageProps) {
   const { t, catalog } = useApp();
   const hub = hubFor(route);
   const howId = useId();
-  const faqId = useId();
   if (hub === null) throw new Error(`HubPage on a page that is not a hub: ${route.path}`);
   const { copy, config } = hub;
   const { language } = route;
@@ -104,38 +104,16 @@ export function HubPage({ route, onStart }: PublicPageProps) {
             {copy.intro.map((paragraph) => (
               <p key={paragraph}>{fill(paragraph)}</p>
             ))}
+            {/* The visible twin of the WebPage `dateModified` (KEYWORD_RESEARCH_2026-12 §3.5). */}
+            <p className={landing["muted"]}>
+              <time dateTime={route.lastmod}>{updatedLine(language, route.lastmod)}</time>
+            </p>
           </div>
         </section>
 
         <SampleSongsSlot />
 
-        {copy.sections.map((section) => (
-          <section key={section.heading} className={landing["section"]}>
-            <h2 className={landing["h2"]}>{section.heading}</h2>
-            {section.paragraphs === undefined ? null : (
-              <div className={styles["prose"]}>
-                {section.paragraphs.map((paragraph) => (
-                  <p key={paragraph}>{fill(paragraph)}</p>
-                ))}
-              </div>
-            )}
-            {section.items === undefined ? null : (
-              <ul className={styles["items"]}>
-                {section.items.map((item) => {
-                  const path = siblingPath(item);
-                  return (
-                    <li key={item.title} className={styles["item"]}>
-                      <h3 className={styles["itemTitle"]}>
-                        {path === null ? item.title : <Link to={path}>{item.title}</Link>}
-                      </h3>
-                      <p className={styles["itemBody"]}>{fill(item.body)}</p>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </section>
-        ))}
+        <CopySections sections={copy.sections} fill={fill} linkFor={siblingPath} />
 
         <section className={landing["section"]} aria-labelledby={howId}>
           <h2 id={howId} className={landing["h2"]}>
@@ -177,19 +155,7 @@ export function HubPage({ route, onStart }: PublicPageProps) {
           </div>
         </section>
 
-        <section className={landing["section"]} aria-labelledby={faqId}>
-          <h2 id={faqId} className={landing["h2"]}>
-            {chrome.faqTitle}
-          </h2>
-          <div className={styles["faq"]}>
-            {hubFaq(copy, language, price).map(({ question, answer }) => (
-              <div key={question} className={styles["faqItem"]}>
-                <h3 className={styles["faqQuestion"]}>{question}</h3>
-                <p className={styles["faqAnswer"]}>{answer}</p>
-              </div>
-            ))}
-          </div>
-        </section>
+        <FaqSection title={chrome.faqTitle} items={hubFaq(copy, language, price)} />
 
         <HubCards language={language} title={chrome.moreTitle} exclude={hub.id} />
 

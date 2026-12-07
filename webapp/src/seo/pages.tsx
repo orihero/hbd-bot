@@ -15,12 +15,13 @@ import { Header } from "@/components/Header";
 import { HubPage } from "@/features/hubs/HubPage";
 import { hubHead } from "@/features/hubs/hubs";
 import { type LandingStart, Landing } from "@/features/landing/Landing";
+import { homeFaq } from "@/features/landing/homeCopy";
 import { translate } from "@/i18n";
 
 import type { HeadCopy } from "./head";
 import { BAKED_PRICE, BAKED_PRICE_MINOR } from "./price";
 import { HREFLANG, type PublicPageId, type PublicRoute } from "./registry";
-import { organizationLd, serviceLd, webSiteLd } from "./structuredData";
+import { faqPageLd, organizationLd, serviceLd, webSiteLd } from "./structuredData";
 
 export interface PublicPageProps {
   readonly route: PublicRoute;
@@ -65,6 +66,8 @@ export const PUBLIC_PAGES: Readonly<Record<PublicPageId, PublicPageDefinition>> 
             inLanguage: HREFLANG[route.language],
             priceMinor: BAKED_PRICE_MINOR,
           }),
+          // The FAQ the page shows (features/landing/homeCopy.ts), at the baked price.
+          faqPageLd(homeFaq(route.language, BAKED_PRICE)),
         ],
       };
     },
