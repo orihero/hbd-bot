@@ -82,6 +82,7 @@ export const PUBLIC_PAGES: Readonly<Record<PublicPageId, PublicPageDefinition>> 
   wife: { component: HubPage, head: hubHead },
   wedding: { component: HubPage, head: hubHead },
   womensDay: { component: HubPage, head: hubHead },
+  hayit: { component: HubPage, head: hubHead },
 };
 
 /** The title every non-public screen keeps: the shell's own (webapp/index.html). */

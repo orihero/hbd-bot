@@ -21,6 +21,7 @@ import { type FaqItem, breadcrumbLd, faqPageLd, organizationLd, serviceLd, webPa
 
 import { BIRTHDAY } from "./content/birthday";
 import { DAD } from "./content/dad";
+import { HAYIT } from "./content/hayit";
 import { MUM } from "./content/mum";
 import { NEW_YEAR } from "./content/newYear";
 import { HUSBAND, SWEETHEART, WIFE } from "./content/partner";
@@ -58,6 +59,8 @@ export const HUBS: Readonly<Record<HubId, HubConfig>> = {
   wife: { occasion: null, copy: WIFE },
   wedding: { occasion: "wedding", copy: WEDDING },
   womensDay: { occasion: "holiday", copy: WOMENS_DAY },
+  // The day's name rides in the note, as on the New Year hub (KEYWORD_RESEARCH_2026-12 §4 W4).
+  hayit: { occasion: "holiday", copy: HAYIT },
 };
 
 export const HUB_CHROME: Readonly<Record<Language, HubChrome>> = {

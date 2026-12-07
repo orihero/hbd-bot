@@ -48,6 +48,12 @@ export const MUM: Partial<Record<Language, HubCopy>> = {
             body: "Qoʻshiqda yosh aytilmaydi, shuning uchun oʻtgan yillar haqida yozing: nimalarni koʻrdi, nimalarga erishdi, oilani qanday birlashtirdi.",
           },
           {
+            // /hayit owns `hayit tabrigi onamga`; this only points there (KEYWORD_RESEARCH_2026-12 §6.2).
+            title: "Hayitda",
+            body: "Hayit kuni oila yigʻilganda qoʻyib beriladigan, onangizga rahmat aytadigan qoʻshiq.",
+            link: "hayit",
+          },
+          {
             title: "Shunchaki rahmat uchun",
             body: "Sabab shart emas: «Sababsiz»ni tanlab, unga minnatdorligingizni yozing.",
           },

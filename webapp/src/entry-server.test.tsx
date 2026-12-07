@@ -365,6 +365,7 @@ describe("occasion hubs (SEO_AND_LLM_SEO_RESEARCH §6.1)", () => {
       "/en/wedding-song",
       "/8-mart",
       "/ru/pesnya-na-8-marta",
+      "/hayit",
     ]);
     // Slugs are ASCII, hyphenated, apostrophe-free (§3.2, §5.3), and pages end without a slash.
     for (const route of hubRoutes) expect(route.path).toMatch(/^(\/(ru|en|uz-cyrl))?\/[a-z0-9]+(-[a-z0-9]+)*$/);
@@ -727,7 +728,7 @@ describe("occasion hubs (SEO_AND_LLM_SEO_RESEARCH §6.1)", () => {
  * already run on them. These are what is particular to each.
  */
 describe("wave-2 pages (KEYWORD_RESEARCH_2026-12 §4)", () => {
-  const WAVE_2 = ["/ru/pesnya-na-uzbekskom", "/dadamga", "/ru/pesnya-pape", "/sevgilimga", "/ru/pesnya-muzhu", "/ru/pesnya-zhene"];
+  const WAVE_2 = ["/ru/pesnya-na-uzbekskom", "/dadamga", "/ru/pesnya-pape", "/sevgilimga", "/ru/pesnya-muzhu", "/ru/pesnya-zhene", "/hayit"];
 
   it.each(WAVE_2)("%s: 300–700 words of copy, as §6.1 of SEO_AND_LLM_SEO_RESEARCH asks of a new page", (path) => {
     const route = findPublicRoute(path);
@@ -853,6 +854,32 @@ describe("wave-2 pages (KEYWORD_RESEARCH_2026-12 §4)", () => {
     }
     // The 8 March hub's Жене item links here too.
     expect(page("prerender/ru/pesnya-na-8-marta/index.html")).toContain('<a href="/ru/pesnya-zhene">Жене</a>');
+  });
+
+  it("/hayit: the W4 page opens with Ramadan, names both Hayits, and prints no date", () => {
+    const html = page("prerender/hayit/index.html");
+    expect(html).toContain("<title>Hayit tabrigi — yaqiningiz ismi bilan qoʻshiq · Bayram</title>");
+    expect(html).toMatch(/<h1[^>]*>Hayit tabrigi — yaqiningiz ismi kuylangan qoʻshiq<\/h1>/);
+    const headings = [...html.matchAll(/<h2[^>]*>(.*?)<\/h2>/g)].map(([, heading]) => stripTags(heading ?? "").trim());
+    // Searches build through Ramadan, so the Ramadan greetings come first (§4 W4).
+    expect(headings[0]).toBe("Ramazon tabriklari: Ramazon oyi muborak boʻlsin");
+    expect(headings).toContain("Ramazon hayiti va Qurbon hayiti");
+    expect(headings).toContain("Hayit tabrigi kimga");
+    // The date is the Muslim Board's to announce: no day, month or year anywhere in the copy
+    // (the visible "updated" line is the page's own date, not Hayit's).
+    const copy = HUBS.hayit.copy.uz_latn;
+    if (copy === undefined) throw new Error("no /hayit copy");
+    const months = /\b(yanvar|fevral|mart|aprel|may|iyun|iyul|avgust|sentabr|oktabr|noyabr|dekabr)/i;
+    for (const text of copyStrings(copy)) {
+      expect(text.replaceAll("{price}", "")).not.toMatch(/\d/);
+      expect(text).not.toMatch(months);
+    }
+    // The wizard learns the day from the note (as on /yangi-yil).
+    expect(copy.noteSeed).toBe("Hayit.");
+    expect(HUBS.hayit.occasion).toBe("holiday");
+    expect(alternatesIn("/hayit")).toEqual(["uz https://bayrambot.uz/hayit", "x-default https://bayrambot.uz/hayit"]);
+    // /onamga hands `hayit tabrigi onamga` over with a Hayitda item (§3.11, §6.2).
+    expect(page("prerender/onamga/index.html")).toContain('<a href="/hayit">Hayitda</a>');
   });
 });
 

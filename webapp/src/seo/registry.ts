@@ -25,7 +25,7 @@ import type { Language } from "@/i18n";
 export const SITE_ORIGIN = "https://bayrambot.uz";
 
 /** The occasion and recipient hubs (§6.1); features/hubs/hubs.ts holds what each one says. */
-export type HubId = "newYear" | "birthday" | "uzbekSong" | "mum" | "dad" | "sweetheart" | "husband" | "wife" | "wedding" | "womensDay";
+export type HubId = "newYear" | "birthday" | "uzbekSong" | "mum" | "dad" | "sweetheart" | "husband" | "wife" | "wedding" | "womensDay" | "hayit";
 
 /** One id per page, shared by its language versions. */
 export type PublicPageId = "home" | HubId;
@@ -90,6 +90,8 @@ export const PUBLIC_ROUTES: readonly PublicRoute[] = [
   { path: "/en/wedding-song", page: "wedding", language: "en", lastmod: "2026-12-07" },
   { path: "/8-mart", page: "womensDay", language: "uz_latn", lastmod: "2026-12-07" },
   { path: "/ru/pesnya-na-8-marta", page: "womensDay", language: "ru", lastmod: "2026-12-07" },
+  // §4 W4: Ramazon and Qurbon hayiti, uz-Latn first (`/uz-cyrl/hayit` later).
+  { path: "/hayit", page: "hayit", language: "uz_latn", lastmod: "2026-12-07" },
 ];
 
 /** `/ru` and `/ru/` are one page; the server redirects whichever is not canonical. */
