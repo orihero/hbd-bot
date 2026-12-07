@@ -283,9 +283,13 @@ PUSH_IN: Final[Move] = Move()
 def caption_png(text: str, out: Path, *, y: int = 1060, size: int = 46) -> Path:
     """A transparent full-frame PNG with ``text`` in white on a soft dark band (hook lines)."""
     layer = Image.new("RGBA", SIZE, (0, 0, 0, 0))
-    face = font(FONT_DISPLAY, size, 700)
     draw = ImageDraw.Draw(layer)
-    box = draw.multiline_textbbox((360, y), text, font=face, anchor="mm", align="center")
+    while True:  # shrink until it fits inside the frame with a margin
+        face = font(FONT_DISPLAY, size, 700)
+        box = draw.multiline_textbbox((360, y), text, font=face, anchor="mm", align="center")
+        if box[2] - box[0] <= WIDTH - 110 or size <= 24:
+            break
+        size -= 2
     band = Image.new("L", SIZE, 0)
     ImageDraw.Draw(band).rounded_rectangle(
         (box[0] - 28, box[1] - 18, box[2] + 28, box[3] + 18), radius=22, fill=150
@@ -391,8 +395,8 @@ def process_audio(src: Path, out: Path, audio_filter: str) -> Path:
 
 #: A mahalla horn loudspeaker: band-limited, a little crunch and a slapback off the houses.
 LOUDSPEAKER: Final[str] = (
-    "highpass=f=380,lowpass=f=3300,acompressor=threshold=0.1:ratio=6:makeup=2,"
-    "aecho=0.85:0.55:70|160:0.32|0.18,volume=1.1"
+    "highpass=f=300,lowpass=f=4200,acompressor=threshold=0.12:ratio=4:makeup=1.6,"
+    "aecho=0.9:0.5:45:0.18,volume=1.1"
 )
 #: A small cartoon helper: about +2.5 semitones at the same tempo.
 CHIPMUNK: Final[str] = "asetrate=24000*1.155,aresample=24000,atempo=0.866"

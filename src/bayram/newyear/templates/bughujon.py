@@ -58,9 +58,9 @@ __all__ = ["TEMPLATE", "Bughujon"]
 VOICE: Final[str] = "Sulafat"
 STYLE: Final[dict[str, str]] = {
     "uz": "Say in Uzbek, as Qorqiz, a kind, cheerful young woman telling a magical story to a "
-    "small child, warm, lively and smiling, at a natural pace",
+    "small child, warm, lively and smiling, at a brisk, lively pace",
     "ru": "Say in Russian, as Snegurochka, a kind, cheerful young woman telling a magical story "
-    "to a small child, warm, lively and smiling, at a natural pace",
+    "to a small child, warm, lively and smiling, at a brisk, lively pace",
 }
 NAME_STYLE: Final[str] = (
     "Say joyfully and warmly, like a kind young woman happily reading a child's name that just "
@@ -68,19 +68,19 @@ NAME_STYLE: Final[str] = (
 )
 LINES: Final[dict[str, dict[str, str]]] = {
     "uz": {
-        "intro": "Bu — Bugʻujon. Bugun u Qorboboning chanasini birinchi marta oʻzi olib uchyapti!",
-        "wobble": "Voy, ehtiyot boʻl, Bugʻujon! Barakalla, uddalading!",
+        "intro": "Bu — Bugʻujon. Bugun u birinchi marta uchyapti!",
+        "wobble": "Ehtiyot boʻl! Barakalla!",
         "ask": "Qara, osmonga kimning ismini yozyapti?",
         "found": "Bu — sening isming!",
-        "wish": "Yangi yilda senga sihat-salomatlik, quvonch va koʻp-koʻp sovgʻalar!",
+        "wish": "Senga quvonch va koʻp-koʻp sovgʻalar!",
         "close": "Yangi yil muborak!",
     },
     "ru": {
-        "intro": "Это оленёнок Бугу. Сегодня он впервые сам везёт сани Дедушки Мороза!",
-        "wobble": "Осторожно, Бугу! Молодец, справился!",
+        "intro": "Это оленёнок Бугу. Сегодня он впервые летит сам!",
+        "wobble": "Осторожно! Молодец!",
         "ask": "Смотри, чьё имя он пишет в небе?",
         "found": "Это твоё имя!",
-        "wish": "Здоровья, радости и много-много подарков в Новом году!",
+        "wish": "Радости тебе и много-много подарков!",
         "close": "С Новым годом!",
     },
 }
@@ -212,7 +212,9 @@ class Bughujon:
         )
 
     def build(self, plates: Path, master: Path, lang: str, cache: Path) -> list[Path]:
-        lines = {k: tts.speak(v, _voice(lang), cache) for k, v in LINES[lang].items()}
+        lines = {
+            k: tts.speak(tts.spoken_form(v), _voice(lang), cache) for k, v in LINES[lang].items()
+        }
         tl = self._timeline({k: tts.duration_s(p) for k, p in lines.items()})
         master.mkdir(parents=True, exist_ok=True)
         (master / "layout.json").write_text(json.dumps(asdict(tl), indent=1), encoding="utf-8")

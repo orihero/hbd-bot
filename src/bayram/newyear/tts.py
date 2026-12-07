@@ -57,10 +57,11 @@ _EXHAUSTED: dict[str, float] = {}
 
 
 def _api_keys() -> list[str]:
-    """The TTS keys in order: ``BAYRAM_GEMINI_TTS_API_KEYS`` (comma-separated), then
-    ``BAYRAM_GEMINI_API_KEY``. The daily cap is per Google Cloud project, so only keys from
-    different projects add capacity."""
+    """The TTS keys in order: ``BAYRAM_GEMINI_TTS_API_KEYS``, ``BAYRAM_GEMINI_API_KEYS``
+    (both comma-separated), then ``BAYRAM_GEMINI_API_KEY``. The daily cap is per Google Cloud
+    project, so only keys from different projects add capacity."""
     raw = os.environ.get("BAYRAM_GEMINI_TTS_API_KEYS", "").split(",")
+    raw += os.environ.get("BAYRAM_GEMINI_API_KEYS", "").split(",")
     raw.append(os.environ.get("BAYRAM_GEMINI_API_KEY", ""))
     keys = list(dict.fromkeys(k.strip() for k in raw if k.strip()))
     if not keys:
@@ -197,7 +198,7 @@ def speak_name(name: str, voice: Voice, cache: Path, *, line: str = "{NAME}!") -
     The Uzbek okina (ʻ U+02BB, or ’) is sent as an ASCII apostrophe: "Gʻuncha" was sometimes
     read as "Xuncha", while "G'uncha" — how most people type it — was read right every time.
     """
-    spoken = name.translate(_APOSTROPHES)
+    spoken = spoken_form(name)
     path: Path | None = None
     for _ in range(_ATTEMPTS):
         try:
@@ -207,6 +208,31 @@ def speak_name(name: str, voice: Voice, cache: Path, *, line: str = "{NAME}!") -
             continue
     if path is None:
         return None
-    if duration_s(path) > MAX_NAME_SECONDS:
+    seconds = duration_s(path)
+    if seconds <= MAX_NAME_SECONDS:
+        return path
+    if seconds > MAX_NAME_SECONDS * MAX_SPEEDUP:
         return None
-    return path
+    return _speed_up(path, seconds / MAX_NAME_SECONDS)
+
+
+#: A name a little longer than the slot is sped up (pitch kept) rather than dropped.
+MAX_SPEEDUP: Final[float] = 1.45
+
+
+def spoken_form(text: str) -> str:
+    """``text`` as sent to TTS: the okina as an ASCII apostrophe (see :func:`speak_name`)."""
+    return text.translate(_APOSTROPHES)
+
+
+def _speed_up(path: Path, factor: float) -> Path | None:
+    out = path.with_name(f"{path.stem}.x{factor:.2f}.wav")
+    if not out.exists():
+        result = subprocess.run(
+            ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", str(path),
+             "-af", f"atempo={factor + 0.02:.3f}", str(out)],
+            capture_output=True, check=False, timeout=60,
+        )  # fmt: skip
+        if result.returncode != 0:
+            return None
+    return out

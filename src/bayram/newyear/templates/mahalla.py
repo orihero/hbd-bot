@@ -23,6 +23,7 @@ is pinned to the notice above the name.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 from collections.abc import Iterator
@@ -30,7 +31,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Final
 
-from PIL import Image, ImageChops, ImageDraw
+from PIL import Image, ImageChops, ImageDraw, ImageFont
 
 from bayram.newyear import fx, tts
 from bayram.newyear.photo import snapshot
@@ -60,30 +61,31 @@ __all__ = ["TEMPLATE", "Mahalla"]
 VOICE: Final[str] = "Orus"
 STYLE: Final[dict[str, str]] = {
     "uz": "Say in Uzbek, as a cheerful, slightly pompous neighbourhood loudspeaker announcer "
-    "making a funny festive announcement, clear, theatrical and warm, at a lively pace",
+    "making a funny festive announcement, clear, theatrical and warm, "
+    "at a brisk, lively pace",
     "ru": "Say in Russian, as a cheerful, slightly pompous neighbourhood loudspeaker announcer "
-    "making a funny festive announcement, clear, theatrical and warm, at a lively pace",
+    "making a funny festive announcement, clear, theatrical and warm, "
+    "at a brisk, lively pace",
 }
 NAME_STYLE: Final[str] = (
-    "Announce this name loudly, proudly and warmly, like a festive loudspeaker announcer"
+    "Announce this name clearly, proudly and warmly but briskly, like a festive loudspeaker "
+    "announcer"
 )
 LINES: Final[dict[str, dict[str, str]]] = {
     "uz": {
-        "attn": "Diqqat, diqqat! Mahalla aholisiga muhim eʼlon!",
-        "news": "Ertaga — Yangi yil! Qor yogʻdi, palov damlandi, archa bezatildi.",
-        "tension": "Va yana bir muhim xabar… Butun mahalla kelishib oldi: "
-        "bu yilning eng aziz, eng mehribon insoni —",
-        "found": "Mana shu eʼlonda yozilgan! Qarsaklar!",
-        "wish": "Yangi yilingiz bilan! Uyingizdan baraka, dasturxoningizdan fayz arimasin!",
+        "attn": "Diqqat, diqqat! Muhim eʼlon!",
+        "news": "Ertaga — Yangi yil! Qor yogʻdi, palov damlandi!",
+        "tension": "Butun mahalla kelishib oldi: bu yilning eng aziz insoni —",
+        "found": "Mana shu eʼlonda! Qarsaklar!",
+        "wish": "Yangi yilingiz bilan! Uyingizdan baraka arimasin!",
         "close": "Eʼlon tugadi.",
     },
     "ru": {
-        "attn": "Внимание, внимание! Важное объявление для жителей махалли!",
-        "news": "Завтра — Новый год! Снег выпал, плов готов, ёлка наряжена.",
-        "tension": "И ещё одна важная новость… Вся махалля единогласно решила: "
-        "самый дорогой и самый добрый человек этого года —",
-        "found": "Написан в этом объявлении! Аплодисменты!",
-        "wish": "С Новым годом! Пусть в вашем доме всегда будут тепло и достаток!",
+        "attn": "Внимание, внимание! Важное объявление!",
+        "news": "Завтра — Новый год! Снег выпал, плов готов!",
+        "tension": "Вся махалля решила: самый дорогой человек года —",
+        "found": "Вот оно, объявление! Аплодисменты!",
+        "wish": "С Новым годом! Тепла и достатка вашему дому!",
         "close": "Конец объявления.",
     },
 }
@@ -144,7 +146,8 @@ def _voice(lang: str) -> tts.Voice:
 
 
 def _radio(path: Path) -> Path:
-    return process_audio(path, path.with_name(path.stem + ".radio.wav"), LOUDSPEAKER)
+    tag = hashlib.sha1(LOUDSPEAKER.encode()).hexdigest()[:8]  # a new filter, a new file
+    return process_audio(path, path.with_name(f"{path.stem}.radio-{tag}.wav"), LOUDSPEAKER)
 
 
 def _sfx(directory: Path) -> dict[str, Path]:
@@ -229,7 +232,10 @@ class Mahalla:
         )
 
     def build(self, plates: Path, master: Path, lang: str, cache: Path) -> list[Path]:
-        lines = {k: _radio(tts.speak(v, _voice(lang), cache)) for k, v in LINES[lang].items()}
+        lines = {
+            k: _radio(tts.speak(tts.spoken_form(v), _voice(lang), cache))
+            for k, v in LINES[lang].items()
+        }
         tl = self._timeline({k: tts.duration_s(p) for k, p in lines.items()})
         master.mkdir(parents=True, exist_ok=True)
         (master / "layout.json").write_text(json.dumps(asdict(tl), indent=1), encoding="utf-8")
@@ -329,6 +335,19 @@ class Mahalla:
         return segments, audio
 
 
+#: Widest line of print that stays on the notice paper, px.
+PAPER_TEXT_W: Final[int] = 380
+
+
+def _fit(draw: ImageDraw.ImageDraw, text: str, size: int, weight: int) -> ImageFont.FreeTypeFont:
+    """The display face at ``size`` or smaller, so ``text`` fits on the paper."""
+    while True:
+        face = font(FONT_DISPLAY, size, weight)
+        if draw.textlength(text, font=face) <= PAPER_TEXT_W or size <= 16:
+            return face
+        size -= 2
+
+
 def _board(
     plates: Path,
     fitted: FittedText,
@@ -341,10 +360,10 @@ def _board(
     board = cover(Image.open(plates / "board.jpg").convert("RGB"))
     draw = ImageDraw.Draw(board)
     header_y, typed_y = (440, 545) if photo is None else (425, 760)
-    draw.text((360, header_y), HEADER[lang], font=font(FONT_DISPLAY, 58, 900), anchor="mm",
+    draw.text((360, header_y), HEADER[lang], font=_fit(draw, HEADER[lang], 58, 900), anchor="mm",
               fill=PAPER_TEXT)  # fmt: skip
     draw.line((200, header_y + 42, 520, header_y + 42), fill=PAPER_TEXT, width=3)
-    draw.text((360, typed_y), TYPED[lang], font=font(FONT_DISPLAY, 30, 500), anchor="mm",
+    draw.text((360, typed_y), TYPED[lang], font=_fit(draw, TYPED[lang], 30, 500), anchor="mm",
               fill=PAPER_TEXT)  # fmt: skip
     if photo is not None:
         snap = snapshot(photo, PHOTO_H, angle=-3)
