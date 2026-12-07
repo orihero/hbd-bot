@@ -17,8 +17,8 @@
  *
  * Recipients with a page of their own (§6.2): the item stays short and links there, and the
  * page owns the phrase — the mother page `onajonim…` / `песня маме от дочери`, the father page
- * `dadajonim` / `песня папе от дочери`, /sevgilimga `tugʻilgan kuning bilan, sevgilim`. The uz-Cyrl `Онамга` item holds `онажоним, туғилган
- * кунингиз билан` only until /uz-cyrl/onamga ships (§4 W11).
+ * `dadajonim` / `песня папе от дочери`, /sevgilimga `tugʻilgan kuning bilan, sevgilim`, and
+ * /uz-cyrl/onamga `онажоним, туғилган кунингиз билан` (§4 W11).
  * Uz-Cyrl stays correctly spelt outside the description and first paragraph (§3.3 fallback).
  * No item or line promises a romantic song: the lyric rules forbid romance, so the partner
  * items ask for warm, specific details instead.
@@ -206,7 +206,8 @@ export const BIRTHDAY: Partial<Record<Language, HubCopy>> = {
         items: [
           {
             title: "Онамга",
-            body: "«Онажоним, туғилган кунингиз билан!» Онага энг яхши совға — унга раҳмат айтадиган қўшиқ. У қандай овқат пиширади, нимани такрор-такрор айтади — шуларни ёзинг.",
+            // Teaser + link: /uz-cyrl/onamga owns `онажоним…` (KEYWORD_RESEARCH_2026-12 §6.2).
+            body: "Онага энг яхши совға — унга раҳмат айтадиган қўшиқ. Онага атанган табрик сўзлари — алоҳида саҳифада.",
             link: "mum",
           },
           {

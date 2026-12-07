@@ -11,7 +11,8 @@
  * writes); nothing on the Python side needs editing.
  *
  * URL rules (owner decision, §5.3): Uzbek Latin at the root, Russian under `/ru/`, English
- * under `/en/`, Uzbek Cyrillic under `/uz-cyrl/` (home and the birthday hub only). Slugs are
+ * under `/en/`, Uzbek Cyrillic under `/uz-cyrl/` (home, the birthday hub and, since
+ * KEYWORD_RESEARCH_2026-12 §4 W11, the mother page, on the uz-Latn slug). Slugs are
  * ASCII, hyphenated and apostrophe-free (§3.2: the 2027 alphabet change). A language folder
  * ends in `/`; a page under it does not, as in `/tugilgan-kun` and `/ru/pesnya-na-den-rozhdeniya`
  * (§5.2 "trailing-slash variants"). The `path` written here IS the canonical form; the server
@@ -77,6 +78,8 @@ export const PUBLIC_ROUTES: readonly PublicRoute[] = [
   { path: "/onamga", page: "mum", language: "uz_latn", lastmod: "2026-12-07" },
   { path: "/ru/pesnya-mame", page: "mum", language: "ru", lastmod: "2026-12-07" },
   { path: "/en/song-for-mom", page: "mum", language: "en", lastmod: "2026-12-07" },
+  // §4 W11: the Cyrillic mirror of /onamga, on the Latin slug like /uz-cyrl/tugilgan-kun.
+  { path: "/uz-cyrl/onamga", page: "mum", language: "uz_cyrl", lastmod: "2026-12-07" },
   // §4 W6: the father page, uz + ru as each other's alternates.
   { path: "/dadamga", page: "dad", language: "uz_latn", lastmod: "2026-12-07" },
   { path: "/ru/pesnya-pape", page: "dad", language: "ru", lastmod: "2026-12-07" },

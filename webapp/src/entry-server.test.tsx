@@ -355,6 +355,7 @@ describe("occasion hubs (SEO_AND_LLM_SEO_RESEARCH §6.1)", () => {
       "/onamga",
       "/ru/pesnya-mame",
       "/en/song-for-mom",
+      "/uz-cyrl/onamga",
       "/dadamga",
       "/ru/pesnya-pape",
       "/sevgilimga",
@@ -729,7 +730,7 @@ describe("occasion hubs (SEO_AND_LLM_SEO_RESEARCH §6.1)", () => {
  * already run on them. These are what is particular to each.
  */
 describe("wave-2 pages (KEYWORD_RESEARCH_2026-12 §4)", () => {
-  const WAVE_2 = ["/ru/pesnya-na-uzbekskom", "/dadamga", "/ru/pesnya-pape", "/sevgilimga", "/ru/pesnya-muzhu", "/ru/pesnya-zhene", "/hayit", "/navroz"];
+  const WAVE_2 = ["/ru/pesnya-na-uzbekskom", "/dadamga", "/ru/pesnya-pape", "/sevgilimga", "/ru/pesnya-muzhu", "/ru/pesnya-zhene", "/hayit", "/navroz", "/uz-cyrl/onamga"];
 
   it.each(WAVE_2)("%s: 300–700 words of copy, as §6.1 of SEO_AND_LLM_SEO_RESEARCH asks of a new page", (path) => {
     const route = findPublicRoute(path);
@@ -894,6 +895,29 @@ describe("wave-2 pages (KEYWORD_RESEARCH_2026-12 §4)", () => {
     expect(HUBS.navroz.occasion).toBe("holiday");
     expect(alternatesIn("/navroz")).toEqual(["uz https://bayrambot.uz/navroz", "x-default https://bayrambot.uz/navroz"]);
     expect(page("prerender/8-mart/index.html")).toMatch(/<p class="[^"]*more[^"]*"><a href="\/navroz"/);
+  });
+
+  it("/uz-cyrl/onamga: the W11 mirror, paired with every mother page, taking онажоним over", () => {
+    const html = page("prerender/uz-cyrl/onamga/index.html");
+    expect(html).toContain('<html lang="uz-Cyrl">');
+    expect(html).toContain("<title>Онамга қўшиқ — онажоним, туғилган кунингиз билан · Bayram</title>");
+    expect(html).toMatch(/<h1[^>]*>Онамга қўшиқ — туғилган кун ва 8 Март учун<\/h1>/);
+    expect(mainText(html)).toContain("Онажоним, туғилган кунингиз билан: табрик сўзлари");
+    // The typed spelling once, in the description (and the first paragraph), never in a heading.
+    expect(/<meta name="description" content="([^"]+)"/.exec(html)?.[1]).toContain("«Онажоним тугилган кунингиз билан»");
+    expect(html).not.toMatch(/<(title|h1|h2|h3)[^>]*>[^<]*(тугилган|кушик)/iu);
+    expect(alternatesIn("/uz-cyrl/onamga")).toEqual([
+      "uz https://bayrambot.uz/onamga",
+      "ru https://bayrambot.uz/ru/pesnya-mame",
+      "en https://bayrambot.uz/en/song-for-mom",
+      "uz-Cyrl https://bayrambot.uz/uz-cyrl/onamga",
+      "x-default https://bayrambot.uz/onamga",
+    ]);
+    // /uz-cyrl/tugilgan-kun gives the phrase up and links here (§6.2 "Mother, uz-Cyrl").
+    const birthday = page("prerender/uz-cyrl/tugilgan-kun/index.html");
+    expect(mainText(birthday)).not.toMatch(/онажоним/i);
+    expect(birthday).toContain('<a href="/uz-cyrl/onamga">Онамга</a>');
+    expect(page("prerender/uz-cyrl/index.html")).toContain('<a href="/uz-cyrl/onamga">Онамга</a>');
   });
 });
 

@@ -76,6 +76,7 @@ export const HOME_COPY: Readonly<Record<Language, HomeCopy>> = {
           {
             title: "Онамга",
             body: "«Онажон, Янги йилингиз муборак бўлсин! Дастурхонингиз доим тўкин, уйингиз фарзандларингиз билан гавжум бўлсин.»",
+            link: "mum",
           },
           {
             title: "Дадамга",
