@@ -508,6 +508,41 @@ describe("occasion hubs (SEO_AND_LLM_SEO_RESEARCH §6.1)", () => {
     );
   });
 
+  it.each([
+    [
+      "/tugilgan-kun",
+      "Tugʻilgan kun tabrik qoʻshigʻi — ismi bilan, MP3 · Bayram",
+      ["Sevgilimga", "Jiyanimga", "Turmush oʻrtogʻimga", "Tugʻilgan kun tabriklari", "Tugʻilgan kun qoʻshiqlari — tayyorini emas, ismi bilan yangisini oling"],
+    ],
+    [
+      "/uz-cyrl/tugilgan-kun",
+      "Туғилган кун табриги — исми билан қўшиқ · Bayram",
+      ["Неварамга", "Қизимга", "Ўғлимга", "Туғилган кун табриги аёл кишига ва эркак кишига"],
+    ],
+    [
+      "/ru/pesnya-na-den-rozhdeniya",
+      "Песня на день рождения на заказ — с именем · Bayram",
+      ["Брату (от сестры)", "Бабушке", "Внучке от бабушки и дедушки", "Девушке или парню", "Именное музыкальное поздравление с днём рождения — по имени", "Песня с днём рождения на узбекском языке"],
+    ],
+    [
+      "/en/birthday-song",
+      "Personalized birthday song with their name · Bayram",
+      ["Your child", "Happy birthday in Uzbek — a song with their name", "Is it free?"],
+    ],
+  ])("%s carries the KEYWORD_RESEARCH_2026-12 §3.7–§3.10 title and sections", (path, title, headings) => {
+    const html = page(fileFor(path));
+    expect(html).toContain(`<title>${title}</title>`);
+    const text = mainText(html);
+    for (const heading of headings) expect(text).toContain(heading);
+  });
+
+  it("keeps the mother phrases on the mother page (KEYWORD_RESEARCH_2026-12 §6.2)", () => {
+    // The ru birthday hub's Маме item stays plain: `от дочери / от сына` belong to /ru/pesnya-mame.
+    expect(mainText(page("prerender/ru/pesnya-na-den-rozhdeniya/index.html"))).not.toMatch(/от дочери|от сына/);
+    // /onamga owns `onajonim, tugʻilgan kuningiz bilan`; the birthday hub uses another greeting.
+    expect(mainText(page("prerender/tugilgan-kun/index.html"))).not.toMatch(/onajonim/i);
+  });
+
   it("carries the Cyrillic New Year section on /uz-cyrl/ until the hub exists (KEYWORD_RESEARCH_2026-12 §3.3)", () => {
     const text = mainText(page("prerender/uz-cyrl/index.html"));
     expect(text).toContain("Янги йил табриги 2027 — исми билан қўшиқ");
