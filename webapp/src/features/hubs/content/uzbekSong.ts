@@ -20,7 +20,9 @@ export const UZBEK_SONG: Partial<Record<Language, HubCopy>> = {
   ru: {
     navLabel: "Песня на узбекском",
     teaser: "Именная песня на узбекском языке — заказ по-русски",
-    title: "Песня с днём рождения на узбекском — с именем · Bayram",
+    // Leads with `песня на узбекском`, the largest Russian count in Uzbekistan (82/month,
+    // §2.1.1); the H1 keeps §4 W3's birthday wording.
+    title: "Песня на узбекском с именем — с днём рождения · Bayram",
     description:
       "Музыкальное поздравление с днём рождения на узбекском языке: песня с именем, латиницей или кириллицей, заказ по-русски. Текст бесплатно, запись {price} сум.",
     serviceName: "Песня на узбекском языке с именем",

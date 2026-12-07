@@ -742,7 +742,7 @@ describe("wave-2 pages (KEYWORD_RESEARCH_2026-12 §4)", () => {
 
   it("/ru/pesnya-na-uzbekskom: the W3 title and H1, its own hreflang only, and the pages that now link to it", () => {
     const html = page("prerender/ru/pesnya-na-uzbekskom/index.html");
-    expect(html).toContain("<title>Песня с днём рождения на узбекском — с именем · Bayram</title>");
+    expect(html).toContain("<title>Песня на узбекском с именем — с днём рождения · Bayram</title>");
     expect(html).toMatch(/<h1[^>]*>Песня с днём рождения на узбекском языке — с именем<\/h1>/);
     expect(/<meta name="description" content="([^"]+)"/.exec(html)?.[1]).toMatch(
       /^Музыкальное поздравление с днём рождения на узбекском языке/,
