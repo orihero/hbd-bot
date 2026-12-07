@@ -24,13 +24,46 @@ export interface HomeCopy {
 }
 
 export const HOME_COPY: Readonly<Record<Language, HomeCopy>> = {
+  // §3.1: the home owns `qoʻshiq buyurtma berish` and `tabriklash xizmati`.
   uz_latn: {
-    sections: [],
-    faq: [],
+    sections: [
+      {
+        heading: "Tabriklash xizmati: ismi kuylangan qoʻshiq-tabrik, {price} soʻm",
+        paragraphs: [
+          "Odatda tabriklash xizmati deganda telefon orqali tabrik yoki tadbirga chaqiriladigan tabrikchi tushuniladi: vaqtini kelishasiz, matni hammaga bir xil, tabrik bir marta eshitiladi va unutiladi.",
+          "Bu yerda qoʻshiq buyurtma berish uchun hech kim bilan kelishish shart emas: ism va bir-ikki ogʻiz gap yozasiz, qoʻshiq matnini bepul oʻqiysiz, toʻlovdan soʻng qoʻshiq yozib olinadi va Telegramga ham keladi. U faqat bitta odamga atab yoziladi va yaqiningizda qoladi — uni istalgan payt qayta tinglash mumkin.",
+        ],
+      },
+    ],
+    faq: [
+      {
+        question: "Qoʻshiq buyurtma berish qancha turadi?",
+        answer:
+          "Bitta qoʻshiq {price} soʻm. Matnni bepul oʻqiysiz va kerak boʻlsa boshqasini yozdirasiz; pul faqat yozib olish uchun toʻlanadi.",
+      },
+      {
+        question: "Bu oddiy tabriklash xizmatidan nimasi bilan farq qiladi?",
+        answer:
+          "Tabrikchi yoki telefon orqali yuboriladigan tabrik hammaga bir xil va bir marta eshitiladi. Bu yerda qoʻshiq bitta odam uchun, uning ismi va siz yozgan gaplar asosida yoziladi, MP3 boʻlib qoladi va uni qayta-qayta tinglash mumkin.",
+      },
+      {
+        question: "Qaysi ismga qoʻshiq yozsa boʻladi?",
+        answer: "Istalgan ismga. Ismni uyda qanday chaqirsangiz, shunday yozing: «Malika», «Malikaxon» yoki «Oyijon».",
+      },
+    ],
   },
 
+  // §3.3: the home owns the bare `исмига кушик` (§6.2). The owner has not approved a misspelt
+  // title, so the typed spelling appears only in the description and the first paragraph.
   uz_cyrl: {
     sections: [
+      {
+        heading: "Яқинингиз исмига қўшиқ",
+        paragraphs: [
+          "Интернетда «исмига кушик» деб қидирсангиз, тайёр қўшиқлар ва бошқа одамларга аталган табриклар чиқади. Бу ерда эса қўшиқ фақат сиз танлаган одам учун ёзилади: унинг исми, одатлари ва сиз айтмоқчи бўлган гаплар билан.",
+          "Исм ва бир-икки оғиз гап ёзасиз, услуб ва овозни танлайсиз. Қўшиқ матнини ёзиб олишдан олдин бепул ўқийсиз; ёқмаса, бошқасини ёздирасиз. Тайёр қўшиқ Телеграмга ҳам келади, уни MP3 қилиб юклаб олиш мумкин.",
+        ],
+      },
       {
         // Seasonal, until 31 December 2026: it stands in for the skipped /uz-cyrl/yangi-yil hub
         // (KEYWORD_RESEARCH_2026-12 §1 #19, §3.3, §4 W1). Remove or shrink it in January.
@@ -59,17 +92,63 @@ export const HOME_COPY: Readonly<Record<Language, HomeCopy>> = {
         ],
       },
     ],
-    faq: [],
+    faq: [
+      {
+        question: "Исмига қўшиқ қандай буюртма қилинади?",
+        answer:
+          "Исмни ва у ҳақда бир-икки оғиз гап ёзинг, услуб ва овозни танланг. Матнни бепул ўқийсиз; тўловдан сўнг қўшиқ ёзиб олинади. Битта қўшиқ {price} сўм.",
+      },
+    ],
   },
 
+  // §3.2: the home owns `именная песня на заказ`, `заказать песню` and `песня на заказ (цена)`
+  // — never with `день рождения`, which /ru/pesnya-na-den-rozhdeniya owns (§6.2 row 1).
   ru: {
-    sections: [],
-    faq: [],
+    sections: [
+      {
+        heading: "Песня на заказ: цена и сроки",
+        paragraphs: [
+          "Одна песня — {price} сум, и это всё: текст вы читаете бесплатно, а платите только за запись. Студийная песня на заказ обычно стоит намного дороже и делается неделями; здесь запись начинается сразу после оплаты, а за ходом можно следить на странице.",
+          "Заказать песню можно на сайте — банковской картой через Rahmat, после входа через Telegram — или прямо в Telegram-боте. Готовая песня придёт в Telegram, её можно скачать в MP3.",
+        ],
+      },
+      {
+        heading: "Песня на узбекском языке с именем",
+        paragraphs: [
+          "Язык песни выбирается отдельно от языка сайта: страницу можно читать по-русски, а песню заказать на узбекском — с текстом латиницей или кириллицей. Так часто дарят бабушкам, дедушкам и родителям, для которых родной язык — узбекский.",
+          "Для узбекской песни есть свои стили: узбекская эстрада, народный мотив и шашмаком. Имя пишите так, как его произносят дома: «Дилноза», «Дилнозахон» или «Ойижон».",
+        ],
+      },
+    ],
+    faq: [
+      {
+        question: "Сколько стоит заказать песню?",
+        answer:
+          "Одна песня — {price} сум. Текст вы читаете бесплатно и при желании просите другой вариант; платите только за запись.",
+      },
+      {
+        question: "Можно ли заказать песню по своей истории?",
+        answer:
+          "Да. Напишите историю в комментарии: как вы познакомились, что пережили вместе, какие у человека привычки и любимые слова, — текст напишут по ней. Вы прочитаете его до записи.",
+      },
+      {
+        question: "Можно ли песню на узбекском языке?",
+        answer:
+          "Да. Песня может быть на узбекском (текст латиницей или кириллицей), русском или английском; язык песни выбирается отдельно от языка сайта.",
+      },
+    ],
   },
 
+  // §3.4 (low priority: English is 1–5 % of likely traffic).
   en: {
     sections: [],
-    faq: [],
+    faq: [
+      {
+        question: "How much does a custom song cost?",
+        answer:
+          "One song is {price} UZS. You read the lyrics for free and can ask for another version; you pay only for the recording.",
+      },
+    ],
   },
 };
 

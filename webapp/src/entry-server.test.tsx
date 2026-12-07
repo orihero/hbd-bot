@@ -154,10 +154,10 @@ describe("prerender (SEO_AND_LLM_SEO_RESEARCH §5.1)", () => {
   });
 
   it.each([
-    ["prerender/index.html", "uz", "Ismli qoʻshiq buyurtmasi — tugʻilgan kun uchun · Bayram", "https://bayrambot.uz/"],
-    ["prerender/ru/index.html", "ru", "Песня с именем на заказ — на день рождения, свадьбу · Bayram", "https://bayrambot.uz/ru/"],
-    ["prerender/en/index.html", "en", "Personalized song with a name — birthday, wedding · Bayram", "https://bayrambot.uz/en/"],
-    ["prerender/uz-cyrl/index.html", "uz-Cyrl", "Исмли қўшиқ буюртмаси — туғилган кун учун · Bayram", "https://bayrambot.uz/uz-cyrl/"],
+    ["prerender/index.html", "uz", "Qoʻshiq buyurtma berish — ismiga tabrik qoʻshigʻi · Bayram", "https://bayrambot.uz/"],
+    ["prerender/ru/index.html", "ru", "Именная песня на заказ — в подарок, на узбекском · Bayram", "https://bayrambot.uz/ru/"],
+    ["prerender/en/index.html", "en", "Personalized song gift with their name · Bayram", "https://bayrambot.uz/en/"],
+    ["prerender/uz-cyrl/index.html", "uz-Cyrl", "Исмига қўшиқ — буюртма қилинг · Bayram", "https://bayrambot.uz/uz-cyrl/"],
   ])("%s: <html lang>, title, description, canonical and OG tags", (file, lang, title, canonical) => {
     const html = page(file);
     expect(html).toContain(`<html lang="${lang}">`);
@@ -480,6 +480,32 @@ describe("occasion hubs (SEO_AND_LLM_SEO_RESEARCH §6.1)", () => {
     expect(ruText).toContain("Именное поздравление от Деда Мороза — песней");
     expect(ruText).toContain("Голос Деда Мороза мы не изображаем");
     expect(/<meta name="description" content="([^"]+)"/.exec(ru)?.[1]).toMatch(/2027.*ребёнку/);
+  });
+
+  it("retargets the home pages on the order phrases people type (KEYWORD_RESEARCH_2026-12 §3.1–§3.4)", () => {
+    expect(mainText(page("prerender/index.html"))).toContain("Tabriklash xizmati: ismi kuylangan qoʻshiq-tabrik, 15\u00a0000 soʻm");
+    const ru = mainText(page("prerender/ru/index.html"));
+    expect(ru).toContain("Песня на заказ: цена и сроки");
+    expect(ru).toContain("Песня на узбекском языке с именем");
+    expect(ru).toContain("Можно ли заказать песню со своими словами?");
+    // The birthday hubs own every birthday phrase (§6.2 row 1): not in a home's title,
+    // headings or questions.
+    const homes = [
+      ["prerender/index.html", /tugʻilgan kun/i],
+      ["prerender/uz-cyrl/index.html", /туғилган кун|тугилган кун/i],
+      ["prerender/ru/index.html", /день рождения/i],
+    ] as const;
+    for (const [file, birthday] of homes) {
+      const html = page(file);
+      expect(/<title>([^<]+)<\/title>/.exec(html)?.[1]).not.toMatch(birthday);
+      for (const [, heading] of html.matchAll(/<h[23][^>]*>(.*?)<\/h[23]>/g)) {
+        expect(stripTags(heading ?? "")).not.toMatch(birthday);
+      }
+    }
+    // The typed Cyrillic spelling, once, in the description (§3.3 fallback).
+    expect(/<meta name="description" content="([^"]+)"/.exec(page("prerender/uz-cyrl/index.html"))?.[1]).toContain(
+      "«исмига кушик»",
+    );
   });
 
   it("carries the Cyrillic New Year section on /uz-cyrl/ until the hub exists (KEYWORD_RESEARCH_2026-12 §3.3)", () => {

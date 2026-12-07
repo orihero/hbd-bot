@@ -165,7 +165,8 @@ export const COMMON_FAQ: Readonly<Record<Language, readonly FaqItem[]>> = {
         "На сайте — банковской картой на странице Rahmat, после входа через Telegram. Заказать песню можно и в Telegram-боте.",
     },
     {
-      question: "Можно ли со своим текстом?",
+      // Worded as the query is typed: `заказать песню со своими словами` (KEYWORD_RESEARCH_2026-12 §3.2).
+      question: "Можно ли заказать песню со своими словами?",
       answer:
         "В Telegram-боте — да, есть кнопка «✍️ Свой текст». На сайте текст пишем мы: вы читаете его и, если не нравится, просите другой.",
     },
