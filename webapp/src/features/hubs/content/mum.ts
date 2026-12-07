@@ -3,6 +3,11 @@
  * in the channel-video brief and a parent is where willingness to pay peaks (§4.4). uz + ru,
  * and en (wave 2). It has no one occasion — a birthday, 8 Mart, a jubilee or none — so the
  * hero asks for it (hubs.ts `occasion: null`).
+ *
+ * KEYWORD_RESEARCH_2026-12 §3.11–§3.13: the mother pages own `onajonim, tugʻilgan kuningiz
+ * bilan`, `onalar haqida qoʻshiq`, `песня маме на день рождения` (with `от дочери / от сына`)
+ * and `песня маме на юбилей (от детей и внуков)` (§6.2). Several names in one song go through
+ * the note, which the lyrics MAY use — the copy says the reader checks before recording.
  */
 import type { Language } from "@/i18n";
 
@@ -12,9 +17,9 @@ export const MUM: Partial<Record<Language, HubCopy>> = {
   uz_latn: {
     navLabel: "Onamga qoʻshiq",
     teaser: "Onaga rahmat aytadigan, ismi kuylangan qoʻshiq",
-    title: "Onamga qoʻshiq — tugʻilgan kun va 8 Mart uchun · Bayram",
+    title: "Onamga qoʻshiq — onajonim, tugʻilgan kuningiz bilan · Bayram",
     description:
-      "Onangizga atalgan, ismi kuylangan qoʻshiq: tugʻilgan kun, 8 Mart yoki shunchaki rahmat uchun. Matn bepul, yozib olish {price} soʻm.",
+      "Onajonim, tugʻilgan kuningiz bilan — onangizning ismi kuylangan qoʻshiq: tugʻilgan kun, 8 Mart yoki shunchaki rahmat uchun. Matn bepul, yozib olish {price} soʻm.",
     serviceName: "Onaga atalgan shaxsiy qoʻshiq",
     eyebrow: "Onaga sovgʻa",
     h1: "Onamga qoʻshiq — tugʻilgan kun va 8 Mart uchun",
@@ -49,6 +54,33 @@ export const MUM: Partial<Record<Language, HubCopy>> = {
         ],
       },
       {
+        heading: "Onalar haqida qoʻshiq — onangizning ismi bilan",
+        paragraphs: [
+          "Onalar haqida qoʻshiqlar koʻp: ularni hamma biladi va hamma yaxshi koʻradi. Lekin ular barcha onalar haqida — sizning onangiz haqida emas. Shunday qoʻshiqni qoʻyib berganingizda, onangiz unda oʻz hayotini emas, hammaga tanish soʻzlarni eshitadi.",
+          "Onangizning ismi kuylangan qoʻshiqda esa uning oʻz hikoyasi boʻladi: sizni qanday katta qilgani, qaysi taomini hamma soʻraydi, telefonda nima deb soʻraydi. Bunday qoʻshiq onalar haqida emas — bitta onaga atalgan.",
+        ],
+      },
+      {
+        heading: "Onajonim, tugʻilgan kuningiz bilan: tabrik soʻzlari",
+        paragraphs: [
+          "Onangizga aytmoqchi boʻlgan soʻzlarni topolmayapsizmi? Quyidagilardan birini oling va izohga yozing — qoʻshiq matni shu soʻzlar asosida yoziladi, uni koʻrish esa bepul.",
+        ],
+        items: [
+          {
+            title: "Rahmat aytish uchun",
+            body: "«Onajonim, tugʻilgan kuningiz bilan! Biz uchun qilgan har bir ishingiz uchun rahmat.» «Uyimizdagi har bir issiq kun — sizning mehringiz.» «Siz bizga hayotni oʻrgatdingiz, endi navbat bizda — sizni asrash.»",
+          },
+          {
+            title: "Tilak bildirish uchun",
+            body: "«Sizga sogʻlik, uzoq umr va har kuni farzandlaringizning quvonchini koʻrishni tilayman.» «Yuzingizdan tabassum arimasin, onajon.» «Dasturxoningiz doim nevaralaringiz bilan gavjum boʻlsin.»",
+          },
+          {
+            title: "Uzoqdan tabriklash uchun",
+            body: "«Oyijon, uzoqdaman, lekin yuragim doim siz bilan.» «Bugun yoningizda boʻlolmadim — bu qoʻshiq mening oʻrnimga sizni quchoqlab qoʻysin.» «Tez orada uyga qaytib, oʻzim tabriklayman.»",
+          },
+        ],
+      },
+      {
         heading: "Onangiz haqida nima yozish kerak",
         paragraphs: [
           "Umumiy soʻzlar emas, faqat sizning oilangizga xos tafsilotlar: «ertalab hammadan oldin turib, non yopadi», «telefonda doim ‹ovqat yedingmi?› deb soʻraydi», «bizni deb oʻqishini tashlagan». Ikki-uchta shunday gap qoʻshiqni onangiz oʻzini taniydigan qoʻshiqqa aylantiradi.",
@@ -78,9 +110,14 @@ export const MUM: Partial<Record<Language, HubCopy>> = {
           "Bitta qoʻshiq {price} soʻm. Matnni bepul oʻqiysiz va kerak boʻlsa boshqasini yozdirasiz; pul faqat yozib olish uchun toʻlanadi.",
       },
       {
-        question: "Onam qoʻshiqni qanday eshitadi?",
+        question: "Onamga qoʻshiqni MP3 qilib olsa boʻladimi?",
         answer:
-          "Tayyor qoʻshiqni Telegramda yuborasiz, havola orqali ulashasiz yoki MP3 qilib yuklab olib, oʻzingiz qoʻyib berasiz.",
+          "Ha. Tayyor qoʻshiqni MP3 qilib yuklab olib, oʻzingiz qoʻyib berasiz, Telegramda yuborasiz yoki havola orqali ulashasiz.",
+      },
+      {
+        question: "Bir nechta farzand nomidan yozsa boʻladimi?",
+        answer:
+          "Ha. Izohga kimlar nomidan ekanini yozing, masalan: «Malika, Jasur va Dilnoza nomidan». Ismlar matnga qoʻshilishi mumkin — yozib olishdan oldin matnda oʻzingiz tekshirasiz.",
       },
       {
         question: "Buvimga ham atasa boʻladimi?",
@@ -93,12 +130,12 @@ export const MUM: Partial<Record<Language, HubCopy>> = {
   ru: {
     navLabel: "Песня маме",
     teaser: "Песня-благодарность с именем мамы",
-    title: "Песня маме в подарок — с её именем · Bayram",
+    title: "Песня маме на день рождения — с её именем · Bayram",
     description:
-      "Песня для мамы с её именем: на день рождения, 8 Марта или просто так. Текст — бесплатно, запись — {price} сум.",
+      "Песня маме на день рождения или юбилей — с её именем, от дочери, сына или всей семьи. Текст — бесплатно, запись — {price} сум.",
     serviceName: "Песня маме в подарок",
     eyebrow: "Подарок маме",
-    h1: "Песня маме в подарок",
+    h1: "Песня маме в подарок — на день рождения и юбилей",
     lead: "Мама пела вам колыбельные. Теперь ваша очередь.",
     intro: [
       "Маме сложно выбрать подарок: «мне ничего не нужно, лишь бы ты был здоров». Но от одного подарка не откажется ни одна мама — от слов благодарности, сказанных именно ей. Bayram превращает эти слова в песню: с маминым именем, её привычками и тем, что вы давно хотели сказать.",
@@ -107,21 +144,32 @@ export const MUM: Partial<Record<Language, HubCopy>> = {
     ],
     sections: [
       {
-        heading: "К какому поводу",
+        heading: "Песня маме на день рождения",
         items: [
           {
-            title: "На день рождения",
-            body: "Поздравление, благодарность и пожелания в одной песне — её слушают всей семьёй за столом.",
-            link: "birthday",
+            title: "От дочери",
+            body: "Песня, в которой дочь говорит маме то, что трудно сказать вслух: спасибо за терпение, за советы, за всё, чему она научила. Хороши акустическая баллада или узбекская эстрада.",
           },
+          {
+            title: "От сына",
+            body: "Сыновья редко говорят маме тёплые слова — песня скажет их за вас. Напишите, чем она гордится и что вы помните из детства; выберите мужской голос.",
+          },
+        ],
+      },
+      {
+        heading: "Песня маме на юбилей от детей и внуков",
+        paragraphs: [
+          "На юбилей маме часто дарят песню от всей семьи. В поле имени впишите мамино имя или «мамуля», а в комментарии перечислите, от кого песня: «от Малики, Жасура и внуков Сардора и Лолы». Имена из комментария могут войти в текст — вы увидите это до записи.",
+          "Возраст в песне не называют, поэтому напишите о прожитых годах: что она пережила, чего добилась, как держит семью вместе.",
+        ],
+      },
+      {
+        heading: "К другому поводу",
+        items: [
           {
             title: "На 8 Марта",
             body: "Весенний праздник: песня-поздравление маме, бабушке, сестре.",
             link: "womensDay",
-          },
-          {
-            title: "На юбилей",
-            body: "Возраст в песне не называют, поэтому напишите о прожитых годах: что она пережила, чего добилась, как держит семью вместе.",
           },
           {
             title: "Просто так",
@@ -164,6 +212,16 @@ export const MUM: Partial<Record<Language, HubCopy>> = {
           "Отправьте её в Telegram, поделитесь ссылкой или скачайте MP3 и включите сами.",
       },
       {
+        question: "Можно ли песню маме от всех детей и внуков?",
+        answer:
+          "Да. Напишите в комментарии, от кого песня, — имена могут войти в текст; вы проверите это до записи.",
+      },
+      {
+        question: "Можно ли песню маме на узбекском?",
+        answer:
+          "Да. Выберите узбекский язык песни — текст будет латиницей или кириллицей. Маме, которая говорит по-узбекски, такая песня особенно дорога.",
+      },
+      {
         question: "А бабушке можно?",
         answer:
           "Конечно. Напишите её имя или «бабуля»; из стилей хорошо подойдут народный мотив или шашмаком.",
@@ -174,12 +232,12 @@ export const MUM: Partial<Record<Language, HubCopy>> = {
   en: {
     navLabel: "Song for mom",
     teaser: "A thank-you song with her name in it",
-    title: "Song for mom with her name — a gift · Bayram",
+    title: "Birthday song for mom — from daughter or son · Bayram",
     description:
-      "A song for your mom with her name in it — for her birthday, 8 March or just to say thank you. Lyrics free; the recording is {price} UZS.",
+      "A birthday song for your mom with her name in it — from her daughter, son or the whole family. Lyrics free; the recording is {price} UZS.",
     serviceName: "Personalized song for mom",
     eyebrow: "A gift for mom",
-    h1: "A song for mom, with her name in it",
+    h1: "A birthday song for mom, with her name in it",
     lead: "She sang you lullabies for years. Now it's your turn.",
     intro: [
       "Moms are hard to buy for: “I don't need anything, just be well.” But no mother turns down one gift — her child's thank-you, said to her alone. Bayram turns those words into a song, with her name, her habits and the things you have meant to tell her for a long time.",
@@ -236,6 +294,11 @@ export const MUM: Partial<Record<Language, HubCopy>> = {
       {
         question: "How will she hear it?",
         answer: "Send it on Telegram, share a link, or download the MP3 and play it yourself.",
+      },
+      {
+        question: "Can it be from me and my siblings together?",
+        answer:
+          "Yes. Write in the note who it is from — “from Malika, Jasur and the grandchildren”. The names may be worked into the lyrics; you will see them before anything is recorded.",
       },
     ],
   },
