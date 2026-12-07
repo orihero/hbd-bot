@@ -25,7 +25,18 @@ export interface DraftHandle {
   readonly forget: () => void;
 }
 
-export function useDraft(api: BayramApi): DraftHandle {
+export interface UseDraftOptions {
+  /** Start a new song: forget the stored draft instead of resuming it. */
+  readonly fresh?: boolean;
+}
+
+export function useDraft(api: BayramApi, { fresh = false }: UseDraftOptions = {}): DraftHandle {
+  // Read once, before the first render's storage read: a new song never resumes the old draft.
+  const cleared = useRef(false);
+  if (fresh && !cleared.current) {
+    cleared.current = true;
+    draftIdStore.set(null);
+  }
   const [draft, setDraft] = useState<Draft | null>(null);
   const [status, setStatus] = useState<DraftStatus>(() =>
     draftIdStore.get() === null ? "ready" : "loading",
@@ -41,7 +52,8 @@ export function useDraft(api: BayramApi): DraftHandle {
   const load = useCallback(
     async (id: string) => {
       const result = await api.getDraft(id);
-      if (result.ok) accept(result.data);
+      // An ordered draft belongs to a song already made: a new visit starts clean.
+      if (result.ok) accept(result.data.isOrdered ? null : result.data);
       else if (result.status === 404) accept(null);
       setStatus("ready");
     },

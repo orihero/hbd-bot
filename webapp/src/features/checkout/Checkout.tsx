@@ -79,6 +79,11 @@ export function Checkout() {
       checkoutUrlStore.set(result.data.intentRef, result.data.checkoutUrl);
       // The next purchase (another song from a new draft) gets its own key.
       idempotencyStore.set(draft.id, null);
+      if (result.data.devPaid === true) {
+        // DEV free checkout: already settled server-side, so skip the payment page.
+        navigate(PATHS.order(result.data.intentRef));
+        return;
+      }
       platform.openExternal(result.data.checkoutUrl);
       if (platform.staysOpenAfterExternal()) {
         // The Mini App: Rahmat opened in a browser over it. Wait for the payment on the order
@@ -126,7 +131,7 @@ export function Checkout() {
               <p className={ui["notice"]} role="alert">
                 {t("web.checkout.no_draft")}
               </p>
-              <Link to={PATHS.wizardStep(1)} className={ui["primary"]}>
+              <Link to={PATHS.newSong} className={ui["primary"]}>
                 {t("web.landing.cta")}
               </Link>
             </>

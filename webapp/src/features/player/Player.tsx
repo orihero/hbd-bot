@@ -88,7 +88,7 @@ export function OrderView({ orderId }: OrderViewProps) {
           <p className={ui["notice"]} role="alert">
             {t("web.progress.failed")}
           </p>
-          <Link to={PATHS.wizardStep(1)} className={ui["primary"]}>
+          <Link to={PATHS.newSong} className={ui["primary"]}>
             {t("web.progress.start_over")}
           </Link>
         </div>
@@ -159,7 +159,7 @@ export function PlayerPage({ orderId }: PlayerPageProps) {
       <main id="main" className={ui["page"]}>
         <OrderView orderId={orderId} />
       </main>
-      <PrimaryBar label={t("web.player.make_another")} onPress={() => navigate(PATHS.wizardStep(1))} />
+      <PrimaryBar label={t("web.player.make_another")} onPress={() => navigate(PATHS.newSong)} />
     </>
   );
 }

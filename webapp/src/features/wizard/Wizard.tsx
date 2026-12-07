@@ -53,7 +53,14 @@ export function Wizard({ seed = null, onSeedUsed }: WizardProps) {
   const { t, api, catalog, session, language, platform } = useApp();
   const { search } = useLocation();
   const requested = stepFromSearch(search);
-  const { draft, status, save, reload, accept } = useDraft(api);
+  // `?new=1` (PATHS.newSong), or a landing seed: a new song, so the last one's answers are dropped.
+  const fresh = useRef(search.get("new") === "1" || seed !== null).current;
+  const { draft, status, save, reload, accept } = useDraft(api, { fresh });
+  // Drop `new=1` from the address once used, so a reload resumes this draft, not a blank one.
+  const isNewLink = search.get("new") === "1";
+  useEffect(() => {
+    if (isNewLink) navigate(PATHS.wizardStep(requested), { replace: true });
+  }, [isNewLink, requested]);
   const titleId = useId();
   const turnstile = useMemo(() => createTurnstileController(), []);
 

@@ -111,3 +111,103 @@
 .trailing {
   color: var(--band-text-muted);
 }
+
+/* -- Account: Telegram avatar + menu ------------------------------------------------------- */
+.account {
+  position: relative;
+}
+
+.avatarButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  padding: 2px 6px 2px 2px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--band-text);
+  cursor: pointer;
+}
+
+.avatarButton:hover,
+.avatarButton[aria-expanded="true"] {
+  background: var(--band-bg-raised);
+}
+
+.avatar,
+.avatarFallback {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 2px solid var(--band-glow);
+  object-fit: cover;
+}
+
+.avatarFallback {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--band-bg-raised);
+  font-weight: 900;
+}
+
+.caret {
+  font-size: 0.75rem;
+  color: var(--band-text-muted);
+}
+
+.menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 20;
+  min-width: 230px;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  border-radius: 14px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  border: 1px solid var(--color-line);
+  box-shadow: 0 12px 32px rgba(0, 22, 58, 0.16);
+}
+
+.menuName {
+  margin: 0;
+  padding: 8px 12px 10px;
+  font-weight: 900;
+  border-bottom: 1px solid var(--color-line);
+  margin-bottom: 4px;
+}
+
+.menuItem {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 700;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.menuItem:hover,
+.menuItem:focus-visible {
+  background: var(--color-surface-soft);
+}
+
+.menuHint {
+  width: 100%;
+  padding-left: 26px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--color-text-muted);
+}

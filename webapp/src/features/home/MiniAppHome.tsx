@@ -6,6 +6,7 @@ import { CUSTOM_OCCASION, FALLBACK_OCCASIONS, OCCASION_EMOJI, occasionLabel } fr
 import { Link, PATHS } from "@/app/router";
 import { ExternalLink } from "@/components/ExternalLink";
 import { ROBOT_SMALL } from "@/components/Header";
+import { SiteFooter } from "@/components/SiteFooter";
 import ui from "@/components/ui.module.css";
 import { useBackAction } from "@/components/useBackAction";
 import type { LandingStart } from "@/features/landing/Landing";
@@ -121,6 +122,7 @@ export function MiniAppHome({ onStart }: MiniAppHomeProps) {
           ❓ {t("web.common.help")}
         </ExternalLink>
       </footer>
+      <SiteFooter />
     </main>
   );
 }

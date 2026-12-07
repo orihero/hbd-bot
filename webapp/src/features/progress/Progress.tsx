@@ -175,7 +175,7 @@ export function Progress({ order, onDelivered }: ProgressProps) {
       <p className={styles["quote"]}>{quote}</p>
       {view.outcome === "failed" ? (
         <div className={ui["stack"]}>
-          <Link to={PATHS.wizardStep(1)} className={ui["primary"]}>
+          <Link to={PATHS.newSong} className={ui["primary"]}>
             {t("web.progress.start_over")}
           </Link>
           <ExternalLink

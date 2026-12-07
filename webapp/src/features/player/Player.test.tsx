@@ -30,7 +30,8 @@ describe("PlayerPage (/qoshiq/<id>)", () => {
       "href",
       "/m/song.mp3?sig=1&download=1",
     );
-    const toggle = screen.getByRole("button", { expanded: false });
+    // Scoped to the page: the header's account menu is a collapsed button too.
+    const toggle = within(screen.getByRole("main")).getByRole("button", { expanded: false });
     fireEvent.click(toggle);
     expect(toggle).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByRole("img", { name: /./ })).toHaveAttribute("src", "/m/card.png");
@@ -54,7 +55,7 @@ describe("PlayerPage (/qoshiq/<id>)", () => {
   it("'make another' starts the wizard", async () => {
     renderWithApp(<PlayerPage orderId={ORDER_ID} />);
     fireEvent.click(await screen.findByRole("button", { name: "🎂 Yana bittasi" }));
-    expect(window.location.pathname + window.location.search).toBe("/yangi?step=1");
+    expect(window.location.pathname + window.location.search).toBe("/yangi?step=1&new=1");
   });
 });
 

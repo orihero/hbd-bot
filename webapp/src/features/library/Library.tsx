@@ -8,6 +8,7 @@ import { Link, PATHS, navigate } from "@/app/router";
 import { Header, ROBOT_SMALL } from "@/components/Header";
 import { PrimaryBar } from "@/components/PrimaryBar";
 import { SignInButton } from "@/components/SignInButton";
+import { SiteFooter } from "@/components/SiteFooter";
 import ui from "@/components/ui.module.css";
 import { useBackAction } from "@/components/useBackAction";
 
@@ -171,7 +172,8 @@ export function Library() {
         </h1>
         {body}
       </main>
-      <PrimaryBar label={t("web.library.new_song")} onPress={() => navigate(PATHS.wizardStep(1))} />
+      <SiteFooter />
+      <PrimaryBar label={t("web.library.new_song")} onPress={() => navigate(PATHS.newSong)} />
     </>
   );
 }

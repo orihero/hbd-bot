@@ -84,3 +84,33 @@ export const referralStore = {
   get: () => read("session", "ref"),
   set: (code: string) => write("session", "ref", code),
 };
+
+/**
+ * Who signed in on this browser, for the header's avatar only: the first name and Telegram's
+ * photo URL from the signed login. Display only — the server's session is the identity.
+ */
+export interface StoredProfile {
+  readonly firstName: string | null;
+  readonly photoUrl: string | null;
+}
+
+export const profileStore = {
+  get: (): StoredProfile | null => {
+    const raw = read("local", "profile");
+    if (raw === null) return null;
+    try {
+      const parsed = JSON.parse(raw) as Partial<StoredProfile>;
+      return {
+        firstName: typeof parsed.firstName === "string" ? parsed.firstName : null,
+        photoUrl:
+          typeof parsed.photoUrl === "string" && parsed.photoUrl.startsWith("https://")
+            ? parsed.photoUrl
+            : null,
+      };
+    } catch {
+      return null;
+    }
+  },
+  set: (profile: StoredProfile | null) =>
+    write("local", "profile", profile === null ? null : JSON.stringify(profile)),
+};

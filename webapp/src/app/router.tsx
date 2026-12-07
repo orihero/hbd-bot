@@ -1,5 +1,5 @@
 /**
- * A deliberately small history router: the SPA has seven routes and no nested layouts, so a
+ * A deliberately small history router: the SPA has nine routes and no nested layouts, so a
  * dependency would buy nothing. Paths are Uzbek, as the product is (`/yangi`, `/tolov`,
  * `/qoshiqlarim`); the return page `/o/<ref>` is the server's (`return_url_for(WEB, ref)`).
  *
@@ -60,7 +60,9 @@ export type Route =
   | { readonly name: "login" }
   | { readonly name: "order"; readonly ref: string }
   | { readonly name: "song"; readonly orderId: string }
-  | { readonly name: "library" };
+  | { readonly name: "library" }
+  | { readonly name: "terms" }
+  | { readonly name: "privacy" };
 
 export const PATHS = {
   landing: "/",
@@ -71,6 +73,10 @@ export const PATHS = {
   order: (ref: string) => `/o/${encodeURIComponent(ref)}`,
   song: (orderId: string) => `/qoshiq/${encodeURIComponent(orderId)}`,
   wizardStep: (step: number) => `/yangi?step=${String(step)}`,
+  /** A new song: the wizard forgets the stored draft, so nothing from the last one is prefilled. */
+  newSong: "/yangi?step=1&new=1",
+  terms: "/shartlar",
+  privacy: "/maxfiylik",
 } as const;
 
 export function matchRoute(pathname: string): Route {
@@ -79,6 +85,8 @@ export function matchRoute(pathname: string): Route {
   if (path === PATHS.checkout) return { name: "checkout" };
   if (path === PATHS.login) return { name: "login" };
   if (path === PATHS.library) return { name: "library" };
+  if (path === PATHS.terms) return { name: "terms" };
+  if (path === PATHS.privacy) return { name: "privacy" };
   const order = /^\/o\/([A-Za-z0-9_-]{1,62})$/.exec(path);
   if (order?.[1] !== undefined) return { name: "order", ref: order[1] };
   const song = /^\/qoshiq\/([0-9a-fA-F-]{36})$/.exec(path);

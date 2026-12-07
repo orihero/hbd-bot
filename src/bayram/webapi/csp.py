@@ -1,4 +1,4 @@
-"""The web API's Content-Security-Policy: admin's shape, with four deliberate differences.
+"""The web API's Content-Security-Policy: admin's shape, with five deliberate differences.
 
 WEB_AND_MINI_APP_BUILD_PLAN §2 ("CSP differs from admin") and §4.6. The policy is data for the
 shared :mod:`bayram.http.security_headers` factory; what differs from the admin panel, and why:
@@ -14,6 +14,8 @@ shared :mod:`bayram.http.security_headers` factory; what differs from the admin 
   ``<audio>`` element can load nothing else.
 * **Cloudflare Turnstile** — its script and its frame — on ``challenges.cloudflare.com``,
   and Telegram's login frame on ``oauth.telegram.org``.
+* **``img-src``** adds ``https://t.me``: the header shows the signed-in customer's Telegram
+  profile photo, whose URL (``t.me/i/userpic/…``) arrives in the signed login itself.
 * **``telegram-web-app.js``** from ``https://telegram.org`` in ``script-src``. Telegram
   requires the Mini App SDK from its own origin and updates it with every client release, so
   the build plan's first idea of vendoring it under ``'self'`` would go stale (and an SRI hash
@@ -38,6 +40,7 @@ __all__ = [
     "TURNSTILE_ORIGIN",
     "TELEGRAM_OAUTH_ORIGIN",
     "TELEGRAM_SDK_ORIGIN",
+    "TELEGRAM_USERPIC_ORIGIN",
     "build_csp_template",
     "build_security_policy",
 ]
@@ -55,6 +58,8 @@ TURNSTILE_ORIGIN: Final[str] = "https://challenges.cloudflare.com"
 
 #: The Telegram Login Widget's frame.
 TELEGRAM_OAUTH_ORIGIN: Final[str] = "https://oauth.telegram.org"
+#: Where a Telegram login's ``photo_url`` points (``https://t.me/i/userpic/…``): the header avatar.
+TELEGRAM_USERPIC_ORIGIN: Final[str] = "https://t.me"
 
 #: Where ``telegram-web-app.js`` is served from (core.telegram.org/bots/webapps).
 TELEGRAM_SDK_ORIGIN: Final[str] = "https://telegram.org"
@@ -80,7 +85,7 @@ def build_csp_template(*, public_origin: str, share_origin: str) -> str:
             "default-src 'self'",
             f"script-src 'self' {TURNSTILE_ORIGIN} {TELEGRAM_SDK_ORIGIN}",
             "style-src 'self' 'nonce-{nonce}'",
-            "img-src 'self' data:",
+            f"img-src 'self' data: {TELEGRAM_USERPIC_ORIGIN}",
             f"media-src {' '.join(media_sources)}",
             "connect-src 'self'",
             f"frame-src {TURNSTILE_ORIGIN} {TELEGRAM_OAUTH_ORIGIN}",

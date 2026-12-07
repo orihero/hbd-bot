@@ -244,6 +244,10 @@ class WebApiSettings(DomainSettings):
     #: Same name, meaning and default as ``Settings.payme_intent_ttl_s``: how long a web intent
     #: (and so its Rahmat invoice) stays payable. Mirror the bot's value.
     payme_intent_ttl_s: int = Field(default=43_200, ge=60, le=86_400)
+    #: DEV ONLY. ``true`` settles every web checkout the moment its intent opens, through the
+    #: same ``settle_rhmt_payment`` the Rahmat callback runs, so the song starts with no card
+    #: and no payment page. Refused at boot in any environment but ``dev``.
+    webapi_dev_free_checkout: bool = Field(default=False)
 
     # -- validators ----------------------------------------------------------
     @field_validator("webapi_public_origin", "webapi_share_origin")
@@ -276,6 +280,15 @@ class WebApiSettings(DomainSettings):
                 "— the derived key, never the bot token itself"
             )
         return value
+
+    @model_validator(mode="after")
+    def _free_checkout_is_dev_only(self) -> Self:
+        """A switch that gives songs away must never survive into staging or production."""
+        if self.webapi_dev_free_checkout and self.environment != "dev":
+            raise ValueError(
+                "BAYRAM_WEBAPI_DEV_FREE_CHECKOUT gives every song away and is refused outside dev"
+            )
+        return self
 
     @model_validator(mode="after")
     def _debug_is_refused_in_prod(self) -> Self:

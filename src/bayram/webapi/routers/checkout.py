@@ -38,6 +38,7 @@ return URL included.
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
 from typing import Any, Final, Literal
 from uuid import UUID
 
@@ -60,6 +61,8 @@ from bayram.checkout import Product
 from bayram.db.web_drafts import DraftOwner
 from bayram.errors import CheckoutPausedError
 from bayram.logging import get_logger
+from bayram.rhmt.ports import RhmtInvoiceStatus
+from bayram.rhmt.service import RhmtSettleStatus, settle_rhmt_payment
 from bayram.webapi.checkout_rail import WEB_RAIL, open_intent_key_for_draft
 from bayram.webapi.container import WebApiContainer
 from bayram.webapi.errors import WebApiErrorCode, WebApiProblemError
@@ -134,6 +137,57 @@ def _answer(outcome: CheckoutOutcome) -> dict[str, Any]:
         extra={"event": "webapi.checkout.no_page", "outcome": type(outcome).__name__},
     )
     raise _problem(WebApiErrorCode.CHECKOUT_FAILED, "the payment page could not be opened")
+
+
+#: The worker's "payment settled" job and its one-per-intent id, spelled as
+#: ``bayram.payme.container`` spells them (this process may not import the gateway).
+_NOTIFY_JOB: Final[str] = "notify_payment_settled"
+
+
+def _dev_notifier(container: WebApiContainer) -> Callable[[str], Awaitable[None]] | None:
+    queue = container.queue
+    if queue is None:
+        return None
+
+    async def notify(public_ref: str) -> None:
+        await queue.enqueue_job(_NOTIFY_JOB, public_ref, _job_id=f"{_NOTIFY_JOB}:{public_ref}")
+
+    return notify
+
+
+async def _dev_settle(container: WebApiContainer, answer: dict[str, Any]) -> bool:
+    """DEV ONLY (``webapi_dev_free_checkout``): settle the intent just opened as if Rahmat's
+    callback had said ``success``, through the rail's own settlement, so the render starts.
+
+    The settings refuse the flag outside ``dev``; this re-checks so a mis-built settings
+    object can never give a song away in production.
+    """
+    if container.settings.environment != "dev":
+        return False
+    ref = answer["intentRef"]
+    outcome = await settle_rhmt_payment(
+        container.session_factory,
+        invoice_id=ref,
+        uuid=f"devfree-{ref}",
+        status=RhmtInvoiceStatus.SUCCESS.value,
+        amount_minor=answer["amountMinor"],
+        now=container.clock(),
+        notifier=_dev_notifier(container),
+        source="dev_free_checkout",
+    )
+    _LOGGER.warning(
+        "DEV free checkout settled a web intent without payment",
+        extra={
+            "event": "webapi.checkout.dev_free_settled",
+            "public_ref": ref,
+            "status": outcome.status.value,
+        },
+    )
+    return outcome.status in (
+        RhmtSettleStatus.SETTLED,
+        RhmtSettleStatus.ALREADY_SETTLED,
+        RhmtSettleStatus.ALREADY_CLAIMED,
+    )
 
 
 async def _lost_park_race(
@@ -228,6 +282,9 @@ def build_checkout_router() -> APIRouter:
             web_draft_id=row.id,
         )
         answer = _answer(outcome)
+        answer["devPaid"] = False
+        if container.settings.webapi_dev_free_checkout:
+            answer["devPaid"] = await _dev_settle(container, answer)
         _LOGGER.info(
             "a web checkout opened a payment page",
             extra={

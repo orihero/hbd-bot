@@ -53,6 +53,9 @@ Group=bayram
 # resolve to the same files they read.
 WorkingDirectory=/var/lib/bayram
 Environment=BAYRAM_WEBAPI_ENV_FILE=/etc/bayram/webapi.env
+# Rahmat credentials are resolved from os.environ, not from webapi.env: a BAYRAM_RHMT_ENV_FILE
+# line inside webapi.env is never seen, and boot refuses blank Rahmat credentials (2026-12-03).
+Environment=BAYRAM_RHMT_ENV_FILE=/etc/bayram/rhmt.env
 ExecStart=/opt/bayram/venv/bin/python -m uvicorn bayram.webapi.app:app --host 127.0.0.1 --port 8092
 Restart=always
 RestartSec=5s

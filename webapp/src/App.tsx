@@ -10,6 +10,7 @@ import { LoginReturn } from "@/features/auth/LoginReturn";
 import { Checkout } from "@/features/checkout/Checkout";
 import { MiniAppHome } from "@/features/home/MiniAppHome";
 import { type LandingStart, Landing } from "@/features/landing/Landing";
+import { LegalPage } from "@/features/legal/LegalPage";
 import { Library } from "@/features/library/Library";
 import { OrderPage } from "@/features/order/OrderPage";
 import { PlayerPage } from "@/features/player/Player";
@@ -60,7 +61,7 @@ function Routes() {
   const clearSeed = useCallback(() => setSeed(null), []);
   const startWizard = useCallback((start: LandingStart | null) => {
     setSeed(start);
-    navigate(PATHS.wizardStep(1));
+    navigate(PATHS.newSong);
   }, []);
   useLaunch(startWizard);
 
@@ -85,6 +86,10 @@ function Routes() {
       return <PlayerPage key={route.orderId} orderId={route.orderId} />;
     case "library":
       return <Library />;
+    case "terms":
+      return <LegalPage kind="terms" />;
+    case "privacy":
+      return <LegalPage kind="privacy" />;
   }
 }
 

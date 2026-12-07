@@ -4,7 +4,7 @@ import type { TelegramLoginFields } from "@/api/bayram";
 import { useApp } from "@/app/AppContext";
 import { describeFailure } from "@/app/failures";
 import { PATHS, navigate, useLocation } from "@/app/router";
-import { afterLoginStore } from "@/app/storage";
+import { afterLoginStore, profileStore } from "@/app/storage";
 import { Header } from "@/components/Header";
 import { SignInButton } from "@/components/SignInButton";
 import ui from "@/components/ui.module.css";
@@ -57,6 +57,12 @@ export function LoginReturn() {
     }
     void api.signIn(fields).then((result) => {
       if (result.ok) {
+        const firstName = fields["first_name"];
+        const photoUrl = fields["photo_url"];
+        profileStore.set({
+          firstName: typeof firstName === "string" ? firstName : null,
+          photoUrl: typeof photoUrl === "string" ? photoUrl : null,
+        });
         acceptSession(result.data);
         afterLoginStore.set(null);
         navigate(returnPath, { replace: true });

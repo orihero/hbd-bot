@@ -140,6 +140,8 @@ export const checkoutSchema = z.object({
   product: z.string(),
   orderPath: z.string().startsWith("/o/"),
   willStartSong: z.boolean(),
+  /** DEV ONLY: the server settled the payment itself (BAYRAM_WEBAPI_DEV_FREE_CHECKOUT). */
+  devPaid: z.boolean().optional(),
 });
 export type CheckoutStarted = z.infer<typeof checkoutSchema>;
 

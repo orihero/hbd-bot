@@ -1,5 +1,9 @@
+import { useEffect, useId, useRef, useState } from "react";
+
 import { useApp } from "@/app/AppContext";
-import { Link, PATHS } from "@/app/router";
+import { SUPPORT_PHONE_DISPLAY, SUPPORT_PHONE_TEL } from "@/app/contact";
+import { Link, PATHS, navigate } from "@/app/router";
+import { profileStore } from "@/app/storage";
 import type { Language } from "@/i18n";
 
 import styles from "./Header.module.css";
@@ -25,7 +29,101 @@ export interface HeaderProps {
   readonly trailing?: string;
 }
 
-/** The web header: robot mark + wordmark, the language switcher, and "My songs" once signed in. */
+/** The signed-in account: the Telegram avatar, opening a menu (my songs, support, sign out). */
+function AccountMenu() {
+  const { t, signOut } = useApp();
+  const [open, setOpen] = useState(false);
+  const menuId = useId();
+  const root = useRef<HTMLDivElement>(null);
+  const profile = profileStore.get();
+  const [photoFailed, setPhotoFailed] = useState(false);
+  const initial = (profile?.firstName?.trim().charAt(0) ?? "").toUpperCase() || "👤";
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointer = (event: PointerEvent) => {
+      if (root.current !== null && !root.current.contains(event.target as Node)) setOpen(false);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("pointerdown", onPointer);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onPointer);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  return (
+    <div className={styles["account"]} ref={root}>
+      <button
+        type="button"
+        className={styles["avatarButton"]}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-controls={menuId}
+        aria-label={t("web.menu.open")}
+        onClick={() => setOpen((value) => !value)}
+      >
+        {profile?.photoUrl != null && !photoFailed ? (
+          <img
+            className={styles["avatar"]}
+            src={profile.photoUrl}
+            alt=""
+            width={36}
+            height={36}
+            referrerPolicy="no-referrer"
+            onError={() => setPhotoFailed(true)}
+          />
+        ) : (
+          <span className={styles["avatarFallback"]} aria-hidden="true">
+            {initial}
+          </span>
+        )}
+        <span className={styles["caret"]} aria-hidden="true">
+          ▾
+        </span>
+      </button>
+      {open ? (
+        <div id={menuId} role="menu" className={styles["menu"]}>
+          {profile?.firstName != null ? (
+            <p className={styles["menuName"]}>{profile.firstName}</p>
+          ) : null}
+          <button
+            type="button"
+            role="menuitem"
+            className={styles["menuItem"]}
+            onClick={() => {
+              setOpen(false);
+              navigate(PATHS.library);
+            }}
+          >
+            🎵 {t("web.header.my_songs")}
+          </button>
+          <a role="menuitem" className={styles["menuItem"]} href={SUPPORT_PHONE_TEL}>
+            📞 {t("web.menu.support")}
+            <span className={styles["menuHint"]}>{SUPPORT_PHONE_DISPLAY}</span>
+          </a>
+          <button
+            type="button"
+            role="menuitem"
+            className={styles["menuItem"]}
+            onClick={() => {
+              setOpen(false);
+              profileStore.set(null);
+              void signOut().then(() => navigate(PATHS.landing));
+            }}
+          >
+            🚪 {t("web.header.sign_out")}
+          </button>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** The web header: robot mark + wordmark, the language switcher, and the account menu once signed in. */
 export function Header({ trailing }: HeaderProps) {
   const { t, language, setLanguage, session, platform } = useApp();
   if (platform.kind === "telegram") return null;
@@ -73,11 +171,7 @@ export function Header({ trailing }: HeaderProps) {
             ) : (
               <span className={styles["trailing"]}>{trailing}</span>
             )}
-            {session?.isSignedIn === true ? (
-              <Link to={PATHS.library} className={styles["navLink"]}>
-                {t("web.header.my_songs")}
-              </Link>
-            ) : null}
+            {session?.isSignedIn === true ? <AccountMenu /> : null}
           </nav>
         </div>
       </header>

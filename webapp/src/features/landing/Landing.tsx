@@ -10,8 +10,9 @@ import {
   genreLabel,
   occasionLabel,
 } from "@/app/labels";
-import { Link, PATHS, navigate } from "@/app/router";
+import { PATHS, navigate } from "@/app/router";
 import { ROBOT_LARGE, ROBOT_SMALL } from "@/components/Header";
+import { SiteFooter } from "@/components/SiteFooter";
 
 import styles from "./Landing.module.css";
 
@@ -49,7 +50,7 @@ export function Landing({ onStart }: LandingProps) {
 
   const start = (value: LandingStart | null) => {
     if (onStart !== undefined) onStart(value);
-    else navigate(PATHS.wizardStep(1));
+    else navigate(PATHS.newSong);
   };
 
   const submit = (event: FormEvent) => {
@@ -173,15 +174,7 @@ export function Landing({ onStart }: LandingProps) {
         </div>
       </section>
 
-      <footer className={styles["footer"]}>
-        <span>© Bayram</span>
-        <span className={styles["footerLinks"]}>
-          <Link to={PATHS.library}>{t("web.header.my_songs")}</Link>
-          <a href={`https://t.me/${bot}`} rel="noopener">
-            {t("web.common.help")}
-          </a>
-        </span>
-      </footer>
+      <SiteFooter />
     </main>
   );
 }

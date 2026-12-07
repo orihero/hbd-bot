@@ -64,7 +64,7 @@ describe("Progress", () => {
     renderWithApp(<Progress order={order({ state: "processing", media: {} })} onDelivered={() => undefined} />);
     act(() => FakeEventSource.latest().emit("end", { reason: "failed", final: true, messageKey: null }));
     expect(screen.getByRole("status")).toHaveTextContent("Bu qoʻshiq yigʻilmadi");
-    expect(screen.getByRole("link", { name: "↩️ Qaytadan boshlash" })).toHaveAttribute("href", "/yangi?step=1");
+    expect(screen.getByRole("link", { name: "↩️ Qaytadan boshlash" })).toHaveAttribute("href", "/yangi?step=1&new=1");
   });
 
   it("closes the stream when unmounted", async () => {
