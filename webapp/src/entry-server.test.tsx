@@ -563,6 +563,29 @@ describe("occasion hubs (SEO_AND_LLM_SEO_RESEARCH §6.1)", () => {
     for (const heading of headings) expect(text).toContain(heading);
   });
 
+  it.each([
+    [
+      "/toy",
+      "Toʻyga qoʻshiq — kelin kuyov uchun, ismi bilan · Bayram",
+      ["Kelin-kuyov kirib kelishi uchun qoʻshiq", "Toʻyga tabrik — soʻz bilan emas, qoʻshiq bilan", "Kelin-kuyov kirib kelishiga qoʻyib bersa boʻladimi?"],
+    ],
+    [
+      "/ru/pesnya-na-svadbu",
+      "Песня в подарок на свадьбу — с именем · Bayram",
+      ["Дочери от мамы", "Сыну от мамы", "Сестре или брату на свадьбу", "Подруге на свадьбу", "Молодожёнам от родителей", "Песня на свадьбу на узбекском — для тоя"],
+    ],
+    [
+      "/en/wedding-song",
+      "Wedding song gift — for the couple, with a name · Bayram",
+      ["A wedding song for your brother or sister, from you", "An anniversary song for your parents"],
+    ],
+  ])("%s carries the KEYWORD_RESEARCH_2026-12 §3.14–§3.16 title and sections", (path, title, headings) => {
+    const html = page(fileFor(path));
+    expect(html).toContain(`<title>${title}</title>`);
+    const text = mainText(html);
+    for (const heading of headings) expect(text).toContain(heading);
+  });
+
   it("keeps the mother phrases on the mother page (KEYWORD_RESEARCH_2026-12 §6.2)", () => {
     // The ru birthday hub's Маме item stays plain: `от дочери / от сына` belong to /ru/pesnya-mame.
     expect(mainText(page("prerender/ru/pesnya-na-den-rozhdeniya/index.html"))).not.toMatch(/от дочери|от сына/);
