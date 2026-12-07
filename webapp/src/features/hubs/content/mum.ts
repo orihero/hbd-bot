@@ -18,7 +18,7 @@ export const MUM: Partial<Record<Language, HubCopy>> = {
     serviceName: "Onaga atalgan shaxsiy qoʻshiq",
     eyebrow: "Onaga sovgʻa",
     h1: "Onamga qoʻshiq — tugʻilgan kun va 8 Mart uchun",
-    lead: "Onangiz sizga butun umr alla aytib kelgan. Endi navbat sizda.",
+    lead: "Bolaligingizda onangiz sizga alla aytgan. Endi navbat sizda.",
     intro: [
       "Onaga sovgʻa tanlash qiyin: «hech narsa kerak emas, oʻzing sogʻ boʻl» deydi. Lekin bitta sovgʻani hech bir ona rad etmaydi — farzandi unga atab aytgan rahmat soʻzlarini. Bayram shu soʻzlarni qoʻshiqqa aylantiradi: onangizning ismi, uning odatlari va siz koʻpdan beri aytmoqchi boʻlgan gaplar bilan.",
       "Siz bir-ikki ogʻiz gap yozasiz: qanday ovqatlar pishiradi, nimani doim takrorlaydi, bolaligingizdan nimani eslaysiz. Qoʻshiq matni shu gaplardan yoziladi va ekranga chiqadi. Har bir soʻzni yozib olishdan oldin bepul oʻqiysiz; yoqmasa, boshqasini yozdirasiz.",
@@ -35,7 +35,7 @@ export const MUM: Partial<Record<Language, HubCopy>> = {
           },
           {
             title: "8 Martga",
-            body: "Bahor bayramida onaga, buviga va opaga atab yozilgan tabrik qoʻshigʻi.",
+            body: "8 Mart kuni onaga, buviga va opaga atab yozilgan tabrik qoʻshigʻi.",
             link: "womensDay",
           },
           {
@@ -184,7 +184,7 @@ export const MUM: Partial<Record<Language, HubCopy>> = {
     intro: [
       "Moms are hard to buy for: “I don't need anything, just be well.” But no mother turns down one gift — her child's thank-you, said to her alone. Bayram turns those words into a song, with her name, her habits and the things you have meant to tell her for a long time.",
       "You write a few lines: what she cooks, what she always says, what you remember from childhood. The lyrics are written from that and appear on screen. You read every word for free before anything is recorded, and ask for another version if they don't feel right.",
-      "The name is sung exactly as you type it, so write what you call her — “Mom”, “Mama” or her name. If you live far away, send the song on Telegram.",
+      "The name is sung the way you write it, so write what you call her — “Mom”, “Mama” or her name. If you live far away, send the song on Telegram.",
     ],
     sections: [
       {

@@ -157,7 +157,8 @@ export function renderLlmsTxt(routes: readonly PublicRoute[] = PUBLIC_ROUTES): s
     "> for a birthday, a wedding, an anniversary or any day. Order on the website or in Telegram.",
     "",
     `- Price: one song is ${BAKED_PRICE.replace(/\u00a0/g, " ")} soʻm (UZS).`,
-    "- The lyrics come first and are free to read and change; payment is only for the recording.",
+    // Not "change": the website offers another version, not editing (own lyrics are bot-only).
+    "- The lyrics come first and are free to read; if you don't like them you can ask for another version. Payment is only for the recording.",
     "- Songs and the interface are in Uzbek (Latin and Cyrillic), Russian and English.",
     "- Ten musical styles. The songs are generated with AI.",
     "- On the website, payment is by bank card through Rahmat.",

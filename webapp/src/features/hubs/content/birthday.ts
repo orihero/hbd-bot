@@ -5,8 +5,9 @@
  * pages of their own (§6.1 "Recipient sections inside hubs"), led by kinship terms (§4.4).
  *
  * §3.2: the canonical `tugʻilgan kun` in the title and H1, the apostrophe-free forms people
- * also type (`tugilgan kun`, `qoshiq`; in Cyrillic `тугилган кун`, `кушик`) once each in the
- * body or the FAQ — never stuffed into one sentence.
+ * also type (`tugilgan kun`, `qoshiq`; in Cyrillic `тугилган кун`, `кушик`) once, inside a quoted
+ * search phrase in the body — never as a bare misspelling, and never in an FAQ question, which
+ * the FAQPage JSON-LD quotes verbatim.
  */
 import type { Language } from "@/i18n";
 
@@ -24,7 +25,7 @@ export const BIRTHDAY: Partial<Record<Language, HubCopy>> = {
     h1: "Tugʻilgan kun qoʻshigʻi — ismi bilan, buyurtma asosida",
     lead: "Tabrik matni tez unutiladi. Oʻz ismi kuylangan qoʻshiq esa qayta-qayta tinglanadi.",
     intro: [
-      "Tugʻilgan kunda hamma deyarli bir xil tabrik yuboradi: guldasta rasmi, internetdan olingan sheʼr, hamma eshitib boʻlgan tayyor tugilgan kun qoshiqlari. Ularning birortasida tugʻilgan kun egasining ismi yoʻq. Bayram esa ismlarga maxsus qoʻshiq yozadi — faqat bitta odam uchun, uning ismi, odatlari va siz unga aytmoqchi boʻlgan gaplar bilan.",
+      "Tugʻilgan kunda hamma deyarli bir xil tabrik yuboradi: guldasta rasmi, internetdan olingan sheʼr, «tugilgan kun qoshiqlari» deb qidirsangiz chiqadigan, hamma eshitib boʻlgan tayyor qoʻshiqlar. Ularning birortasida tugʻilgan kun egasining ismi yoʻq. Bayram esa ismlarga maxsus qoʻshiq yozadi — faqat bitta odam uchun, uning ismi, odatlari va siz unga aytmoqchi boʻlgan gaplar bilan.",
       "Siz ism va u haqda bir-ikki ogʻiz gap yozasiz: nimani yaxshi koʻradi, qanday iboralari bor, bu yil nimaga erishdi, unga nima tilaysiz. Shu gaplar asosida qoʻshiq matni yoziladi va ekranga chiqadi. Har bir soʻzni yozib olishdan oldin bepul oʻqiysiz; yoqmasa, boshqa matn yozdirasiz.",
       "Ism siz yozganingizdek kuylanadi. Uyda uni «Dilnoza» emas, «Dilnozaxon» yoki «Oyijon» deb chaqirsangiz, shunday yozing — qoʻshiqda ham shunday eshitiladi. Tayyor qoʻshiqni tugʻilgan kun dasturxonida qoʻyib berasiz, Telegramda yuborasiz yoki MP3 qilib yuklab olasiz.",
     ],
@@ -93,14 +94,14 @@ export const BIRTHDAY: Partial<Record<Language, HubCopy>> = {
           "Bitta qoʻshiq {price} soʻm. Matnni bepul oʻqiysiz va kerak boʻlsa boshqasini yozdirasiz; pul faqat yozib olish uchun toʻlanadi.",
       },
       {
-        question: "Tugilgan kun uchun qoshiqni bugunoq olsa boʻladimi?",
+        question: "Tugʻilgan kun qoʻshigʻi qachon tayyor boʻladi?",
         answer:
-          "Ha. Qoʻshiq toʻlovdan soʻng darhol yozila boshlaydi, jarayonni sahifada kuzatib turasiz; tayyor boʻlgach u Telegramga ham keladi.",
+          "Qoʻshiq toʻlovdan soʻng darhol yozila boshlaydi, jarayonni sahifada kuzatib turasiz; tayyor boʻlgach u Telegramga ham keladi.",
       },
       {
         question: "Ismni qanday yozish kerak?",
         answer:
-          "Uyda qanday chaqirsangiz, shunday: «Malika», «Malikaxon» yoki «Oyijon». Ism qanday yozilsa, qoʻshiqda shunday kuylanadi.",
+          "Uyda qanday chaqirsangiz, shunday yozing: «Malika», «Malikaxon» yoki «Oyijon».",
       },
     ],
   },
@@ -116,7 +117,7 @@ export const BIRTHDAY: Partial<Record<Language, HubCopy>> = {
     h1: "Туғилган кун қўшиғи — исми билан, буюртма асосида",
     lead: "Табрик матни тез унутилади. Ўз исми куйланган қўшиқ эса қайта-қайта тингланади.",
     intro: [
-      "Туғилган кунда ҳамма деярли бир хил табрик юборади: гулдаста расми, интернетдан олинган шеър, ҳамма эшитиб бўлган тайёр тугилган кун кушиклари. Уларнинг бирортасида туғилган кун эгасининг исми йўқ. Bayram эса исмларга махсус қўшиқ ёзади — фақат битта одам учун, унинг исми, одатлари ва сиз унга айтмоқчи бўлган гаплар билан.",
+      "Туғилган кунда ҳамма деярли бир хил табрик юборади: гулдаста расми, интернетдан олинган шеър, «тугилган кун кушиклари» деб қидирсангиз чиқадиган, ҳамма эшитиб бўлган тайёр қўшиқлар. Уларнинг бирортасида туғилган кун эгасининг исми йўқ. Bayram эса исмларга махсус қўшиқ ёзади — фақат битта одам учун, унинг исми, одатлари ва сиз унга айтмоқчи бўлган гаплар билан.",
       "Сиз исм ва у ҳақда бир-икки оғиз гап ёзасиз: нимани яхши кўради, қандай иборалари бор, бу йил нимага эришди, унга нима тилайсиз. Шу гаплар асосида қўшиқ матни ёзилади ва экранга чиқади. Ҳар бир сўзни ёзиб олишдан олдин бепул ўқийсиз; ёқмаса, бошқа матн ёздирасиз.",
       "Исм сиз ёзганингиздек куйланади. Уйда уни «Дилноза» эмас, «Дилнозахон» ёки «Ойижон» деб чақирсангиз, шундай ёзинг — қўшиқда ҳам шундай эшитилади. Тайёр қўшиқни туғилган кун дастурхонида қўйиб берасиз, Телеграмда юборасиз ёки MP3 қилиб юклаб оласиз.",
     ],
@@ -151,7 +152,7 @@ export const BIRTHDAY: Partial<Record<Language, HubCopy>> = {
           },
           {
             title: "Қизимга ва ўғлимга",
-            body: "Севимли ўйинчоғи, мултфилми, қизиқ гаплари ҳақида қувноқ қўшиқ. Ўз исмини эшитган бола уни қайта-қайта қўйдиради.",
+            body: "Севимли ўйинчоғи, мультфильми, қизиқ гаплари ҳақида қувноқ қўшиқ. Ўз исмини эшитган бола уни қайта-қайта қўйдиради.",
           },
         ],
       },
@@ -185,14 +186,14 @@ export const BIRTHDAY: Partial<Record<Language, HubCopy>> = {
           "Битта қўшиқ {price} сўм. Матнни бепул ўқийсиз ва керак бўлса бошқасини ёздирасиз; пул фақат ёзиб олиш учун тўланади.",
       },
       {
-        question: "Тугилган кун табриги учун кушикни бугуноқ олса бўладими?",
+        question: "Туғилган кун қўшиғи қачон тайёр бўлади?",
         answer:
-          "Ҳа. Қўшиқ тўловдан сўнг дарҳол ёзила бошлайди, жараённи саҳифада кузатиб турасиз; тайёр бўлгач у Телеграмга ҳам келади.",
+          "Қўшиқ тўловдан сўнг дарҳол ёзила бошлайди, жараённи саҳифада кузатиб турасиз; тайёр бўлгач у Телеграмга ҳам келади.",
       },
       {
         question: "Исмни қандай ёзиш керак?",
         answer:
-          "Уйда қандай чақирсангиз, шундай: «Малика», «Маликахон» ёки «Ойижон». Исм қандай ёзилса, қўшиқда шундай куйланади.",
+          "Уйда қандай чақирсангиз, шундай ёзинг: «Малика», «Маликахон» ёки «Ойижон».",
       },
     ],
   },
@@ -210,7 +211,7 @@ export const BIRTHDAY: Partial<Record<Language, HubCopy>> = {
     intro: [
       "На день рождения обычно присылают одно и то же: букет с картинки, стихи из интернета, готовую песню, которую слышали все. Имени именинника нет ни в одном из этих поздравлений. Bayram делает именную песню на заказ — для одного человека, с его именем, привычками и вашими словами.",
       "Вы пишете имя и пару фраз о человеке: что он любит, какие у него словечки, чего он добился за год, чего вы ему желаете. По ним пишется текст песни, и он сразу появляется на экране. Каждое слово вы читаете бесплатно, до записи; не понравился текст — попросите другой.",
-      "Имя споют так, как вы его напишете. Если дома её зовут не «Дильноза», а «Дилька» или «Дилнозахон», так и напишите. Готовую песню можно включить за праздничным столом, отправить в Telegram или скачать в MP3.",
+      "Имя споют так, как вы его напишете. Если дома именинницу зовут не «Дильноза», а «Дилька» или «Дилнозахон», так и напишите. Готовую песню можно включить за праздничным столом, отправить в Telegram или скачать в MP3.",
     ],
     sections: [
       {
@@ -277,9 +278,9 @@ export const BIRTHDAY: Partial<Record<Language, HubCopy>> = {
           "Одна песня — {price} сум. Текст вы читаете бесплатно и при желании просите другой вариант; платите только за запись.",
       },
       {
-        question: "Можно успеть к сегодняшнему празднику?",
+        question: "Когда будет готова песня?",
         answer:
-          "Да. Запись начинается сразу после оплаты, за ходом можно следить на странице; готовая песня придёт и в Telegram.",
+          "Запись начинается сразу после оплаты, за ходом можно следить на странице; готовая песня придёт и в Telegram.",
       },
       {
         question: "Как написать имя?",
@@ -302,7 +303,7 @@ export const BIRTHDAY: Partial<Record<Language, HubCopy>> = {
     intro: [
       "Most birthday wishes look the same: a picture of flowers, a poem from the internet, a song everyone has heard. None of them has the birthday person's name in it. Bayram writes a song for one person — with their name, their habits and the things you want to tell them.",
       "You type the name and a few lines about them: what they love, the phrases they always say, what they achieved this year, what you wish them. The lyrics are written from that and appear on screen. You read every word for free before anything is recorded, and if you don't like them, you ask for another version.",
-      "The name is sung exactly as you type it, so write it the way the family says it. The finished song plays at the party, goes out on Telegram or downloads as an MP3.",
+      "The name is sung the way you write it, so write what the family calls them. The finished song plays at the party, goes out on Telegram or downloads as an MP3.",
     ],
     sections: [
       {
@@ -365,9 +366,9 @@ export const BIRTHDAY: Partial<Record<Language, HubCopy>> = {
           "One song is {price} UZS. You read the lyrics for free and can ask for another version; you pay only for the recording.",
       },
       {
-        question: "Can I get it today?",
+        question: "When is the song ready?",
         answer:
-          "Yes. Recording starts as soon as you pay, you can follow it on the page, and the finished song is also sent to you on Telegram.",
+          "Recording starts as soon as you pay; you can follow it on the page, and the finished song is also sent to you on Telegram.",
       },
     ],
   },

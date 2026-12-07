@@ -25,7 +25,7 @@ export const WOMENS_DAY: Partial<Record<Language, HubCopy>> = {
     lead: "Gul bir necha kunda soʻladi. Uning ismi kuylangan qoʻshiq esa qoladi.",
     intro: [
       "8 Mart kuni telefonlar lola va mimoza rasmlariga toʻlib ketadi, tabriklar bir-biridan farq qilmaydi. Shu kuni onangiz, ayolingiz yoki opangizga faqat unga atalgan qoʻshiq yuboring: unda uning ismi, odatlari va siz aytmoqchi boʻlgan rahmat soʻzlari kuylanadi.",
-      "Siz ism va bir-ikki ogʻiz gap yozasiz. Shu sahifadan boshlasangiz, izohda «8 Mart» soʻzi turadi — uni oʻchirmang: qoʻshiq qaysi bayram uchun ekanini shundan bilamiz. Matn ekranga chiqadi va har bir soʻzni yozib olishdan oldin bepul oʻqiysiz; yoqmasa, boshqasini yozdirasiz.",
+      "Siz ism va bir-ikki ogʻiz gap yozasiz. Shu sahifadan boshlasangiz, izohda «8 Mart» soʻzi turadi — uni oʻchirmang: qoʻshiq qaysi kun uchun ekanini shundan bilamiz. Matn ekranga chiqadi va har bir soʻzni yozib olishdan oldin bepul oʻqiysiz; yoqmasa, boshqasini yozdirasiz.",
       "Bu kuni odatda bir nechta qoʻshiq kerak boʻladi: onaga, buviga, opa-singilga. Har biriga alohida qoʻshiq, oʻz ismi bilan yozdirasiz.",
     ],
     sections: [
@@ -58,7 +58,7 @@ export const WOMENS_DAY: Partial<Record<Language, HubCopy>> = {
       {
         heading: "Oldindan tayyorlab qoʻying",
         paragraphs: [
-          "8 Mart arafasida hamma bir vaqtda tabrik izlaydi. Qoʻshiqni bir necha kun oldin tayyorlab qoʻysangiz, u «Qoʻshiqlarim» boʻlimida saqlanadi — bayram kuni faqat yuborish qoladi.",
+          "8 Mart arafasida hamma bir vaqtda tabrik izlaydi. Qoʻshiqni bir necha kun oldin tayyorlab qoʻysangiz, u «Qoʻshiqlarim» boʻlimida saqlanadi — 8 Mart kuni faqat yuborish qoladi.",
         ],
       },
     ],
@@ -77,7 +77,7 @@ export const WOMENS_DAY: Partial<Record<Language, HubCopy>> = {
       },
     ],
     genresLine:
-      "Bahor bayramiga yengil uslublar mos keladi: pop, Oʻzbek estradasi, akustik ballada. Buvilar uchun — xalq ohangi yoki shashmaqom.",
+      "8 Martga yengil uslublar mos keladi: pop, Oʻzbek estradasi, akustik ballada. Buvilar uchun — xalq ohangi yoki shashmaqom.",
     faq: [
       {
         question: "8 Mart qoʻshigʻi qancha turadi?",

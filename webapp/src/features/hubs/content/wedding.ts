@@ -30,7 +30,7 @@ export const WEDDING: Partial<Record<Language, HubCopy>> = {
       {
         heading: "Kelin va kuyovning ismini qanday yozish kerak",
         paragraphs: [
-          "Ism maydoniga bitta ism yozing — qoʻshiq kimga koʻproq atalgan boʻlsa, oʻshaniki: dugonangiz kelin boʻlsa, uning ismi. Ikkinchisining ismini izohda ayting, masalan: «kuyovning ismi Jasur, ular universitetda tanishgan». Ism qanday yozilsa, shunday kuylanadi.",
+          "Ism maydoniga bitta ism yozing — qoʻshiq kimga koʻproq atalgan boʻlsa, oʻshaniki: dugonangiz kelin boʻlsa, uning ismi. Ikkinchisining ismini izohda ayting, masalan: «kuyovning ismi Jasur, ular universitetda tanishgan». Ismni uyda qanday chaqirsangiz, shunday yozing.",
         ],
       },
       {
@@ -186,7 +186,7 @@ export const WEDDING: Partial<Record<Language, HubCopy>> = {
       {
         heading: "How to write the names",
         paragraphs: [
-          "Put one name in the name field — whoever the song is mainly for — and the other in the note: “the groom is Jasur, they met at university”. The name is sung exactly as you type it.",
+          "Put one name in the name field — whoever the song is mainly for — and the other in the note: “the groom is Jasur, they met at university”. The name is sung the way you write it, so write what the family calls them.",
         ],
       },
       {

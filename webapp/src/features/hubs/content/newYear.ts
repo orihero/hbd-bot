@@ -55,7 +55,7 @@ export const NEW_YEAR: Partial<Record<Language, HubCopy>> = {
       {
         heading: "Izohga nimalarni yozish kerak",
         paragraphs: [
-          "Qoʻshiq qanchalik shaxsiy chiqishi siz yozgan bir-ikki gapga bogʻliq. Shu sahifadan boshlasangiz, izohda «Yangi yil» soʻzi turadi — uni oʻchirmang: qoʻshiq qaysi bayram uchun ekanini shundan bilamiz. Yoniga bir-ikkita aniq tafsilot qoʻshing: «bu yil haydovchilik guvohnomasini oldi», «har kuni ertalab hammamizga choy damlaydi», «yangi yilda uyli boʻlishini tilayman».",
+          "Qoʻshiq qanchalik shaxsiy chiqishi siz yozgan bir-ikki gapga bogʻliq. Shu sahifadan boshlasangiz, izohda «Yangi yil» soʻzi turadi — uni oʻchirmang: qoʻshiq qaysi kun uchun ekanini shundan bilamiz. Yoniga bir-ikkita aniq tafsilot qoʻshing: «bu yil haydovchilik guvohnomasini oldi», «har kuni ertalab hammamizga choy damlaydi», «yangi yilda uyli boʻlishini tilayman».",
           "Aniq tafsilotlar «baxtli boʻl, omadli boʻl» kabi umumiy tilaklardan koʻra yaxshiroq ishlaydi: qoʻshiqni eshitgan odam unda oʻzini taniydi.",
         ],
       },
@@ -105,7 +105,7 @@ export const NEW_YEAR: Partial<Record<Language, HubCopy>> = {
     eyebrow: "Подарок на Новый год",
     h1: "Новогодняя песня-поздравление с именем",
     noteSeed: "Новый год.",
-    lead: "В этом году поздравьте не картинкой из общего чата, а песней, в которой звучит его имя.",
+    lead: "В этом году поздравьте не картинкой из общего чата, а песней, в которой звучит имя близкого человека.",
     intro: [
       "В новогоднюю ночь телефоны забиты одинаковыми поздравлениями: те же открытки, те же стихи, те же видео, которые пересылают из чата в чат. На этом фоне песня, написанная для одного человека, звучит совсем иначе. В ней — его имя, то, чем запомнился уходящий год, и ваши пожелания на следующий.",
       "Bayram пишет такую песню по вашим словам. Вы указываете имя и пару фраз о человеке: что изменилось за год, чего он добился, чего вы ему желаете. Текст появляется на экране, и вы бесплатно читаете каждое слово до записи. Не понравился — попросите другой вариант.",
