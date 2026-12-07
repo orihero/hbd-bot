@@ -7,6 +7,25 @@ Supports parsing Telegram deep-link start parameters such as:
 - ``src_kanallanidodasi`` / ``src=kanallanidodasi``
 - ``ref_kanallanidodasi`` / ``ref=kanallanidodasi``
 - ``kanallanidodasi`` (plain channel identifier)
+- ``web_<page>_<lang>`` (a bayrambot.uz page, stored whole — see below)
+
+The payload grammar the sources use (SEO_AND_LLM_SEO_RESEARCH §8.4), and what is stored:
+
+==================  ==========================  ==========================
+Source              Payload                     Stored ``channel``
+==================  ==========================  ==========================
+Website             ``web_<page>_<lang>``       ``web_tugilgan-kun_uz``
+Channel ads         ``c_<channel>_<yyyymm>``    ``fargona24_202612``
+Own channel         ``c_own_<post>``            ``own_118``
+Instagram           ``ig_<reel>``               ``ig_noyabr01``
+==================  ==========================  ==========================
+
+``web`` is not a recognised prefix, so a website payload is kept whole and every website
+start groups under ``web_``. ``<page>`` is the page's slug in lowercase ``[a-z0-9-]`` (``home``
+for the front page) and ``<lang>`` is the URL language — ``uz``, ``ru``, ``en`` or
+``uz-cyrl`` — so neither part may contain ``_``. A ``c_`` prefix IS stripped, so reports
+must not group channel ads by it. Never tag a source ``ref_``: the Mini App reads that prefix
+from ``startapp`` as a referral, and here it would be stripped too.
 
 Telegram deep-link restrictions:
 - Max 64 characters from ``[A-Za-z0-9_-]``.
@@ -54,6 +73,8 @@ def parse_channel_param(raw: str | None) -> str | None:
         'tashkent_news'
         >>> parse_channel_param("instagram")
         'instagram'
+        >>> parse_channel_param("web_tugilgan-kun_uz")
+        'web_tugilgan-kun_uz'
         >>> parse_channel_param("paid")
         None
     """

@@ -1,4 +1,4 @@
-"""``python -m bayram.tools.identity show|set`` — the bot's public face, from the token alone.
+"""``python -m bayram.tools.identity show|set|profile`` — the bot's public face, from the token.
 
 @BotFather is a chat window: what it changes it changes silently, for whoever happened to
 be typing, with no record of the before state and no way to repeat the same change on a
@@ -25,6 +25,14 @@ setters take a ``language_code``; writing with none sets the DEFAULT text every 
 falls back to, which is what an operator almost always means. ``--language-code ru`` writes
 the Russian variant and leaves the default untouched — so ``show`` prints the locale it
 read, or nobody can tell an empty translation from an empty default.
+
+**``profile`` writes a whole reviewed preset, every locale, and only what differs.** The copy
+lives in :mod:`bayram.bot.profile` (SEO_AND_LLM_SEO_RESEARCH §8.2, §8.5), where it is
+length-checked at import. Each locale is read first and a field is written only when Telegram's
+value differs, so a second run is a no-op that sends no setter at all — which matters because
+``setMyName`` is rate-limited and a re-run after a mid-way failure must not spend the budget
+again on what already landed. ``--dry-run`` reads and reports without writing. A preset names
+the account it is for, and a token for any other bot is refused before the first write.
 """
 
 from __future__ import annotations
@@ -40,6 +48,13 @@ from typing import Final
 from aiogram import Bot
 from aiogram.types import FSInputFile, InputProfilePhotoStatic
 
+from bayram.bot.profile import (
+    MAX_DESCRIPTION,
+    MAX_NAME,
+    MAX_SHORT_DESCRIPTION,
+    PRESETS,
+    ProfilePreset,
+)
 from bayram.config import build_settings
 from bayram.errors import BayramError
 from bayram.logging import configure_logging, get_logger
@@ -50,6 +65,7 @@ __all__ = [
     "apply",
     "Show",
     "Change",
+    "Publish",
     "Request",
     "RefusedError",
     "EXIT_OK",
@@ -65,9 +81,9 @@ EXIT_CONFIG: Final[int] = 2
 
 #: Telegram's own caps. Refused here rather than at the API, because a 400 on the third of
 #: four writes leaves the profile half-changed with no sentence explaining which half.
-_MAX_NAME: Final[int] = 64
-_MAX_DESCRIPTION: Final[int] = 512
-_MAX_SHORT_DESCRIPTION: Final[int] = 120
+_MAX_NAME: Final[int] = MAX_NAME
+_MAX_DESCRIPTION: Final[int] = MAX_DESCRIPTION
+_MAX_SHORT_DESCRIPTION: Final[int] = MAX_SHORT_DESCRIPTION
 
 #: The upload ceiling for a photo, and the magic bytes every JPEG starts with.
 _MAX_PHOTO_BYTES: Final[int] = 10 * 1024 * 1024
@@ -96,7 +112,18 @@ class Change:
     photo: Path | None = None
 
 
-type Request = Show | Change
+@dataclass(frozen=True, slots=True)
+class Publish:
+    """A ``profile`` run: one preset, every locale it carries, written only where it differs."""
+
+    preset: str
+    profile: ProfilePreset
+    #: The ``@username`` (without the ``@``) the token must belong to before anything is written.
+    expect_username: str
+    dry_run: bool = False
+
+
+type Request = Show | Change | Publish
 
 
 def _parse(argv: Sequence[str]) -> argparse.Namespace:
@@ -133,6 +160,27 @@ def _parse(argv: Sequence[str]) -> argparse.Namespace:
         "--photo",
         default=None,
         help="path to a square JPEG, e.g. brand/avatar-telegram.jpg. Not localisable.",
+    )
+
+    publish = sub.add_parser(
+        "profile",
+        help="write a reviewed preset (name and both descriptions, every locale) where it differs",
+    )
+    publish.add_argument(
+        "--preset",
+        choices=sorted(PRESETS),
+        default="bayram",
+        help="bayram: the live bot's copy; moved: the signpost for the pre-rename @hbduzbot",
+    )
+    publish.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="read every locale and print what would change, without writing",
+    )
+    publish.add_argument(
+        "--expect-username",
+        default=None,
+        help="the bot this token must be; defaults to the account the preset was written for",
     )
     return parser.parse_args(argv)
 
@@ -206,6 +254,19 @@ def plan(argv: Sequence[str]) -> Request:
     refusal below is a judgement about the operator's input alone.
     """
     args = _parse(argv)
+    if args.verb == "profile":
+        preset = PRESETS[str(args.preset)]
+        expected = preset.username if args.expect_username is None else str(args.expect_username)
+        expected = expected.strip().removeprefix("@")
+        if not expected:
+            raise RefusedError("Refusing --expect-username '': name the bot this token must be.")
+        return Publish(
+            preset=str(args.preset),
+            profile=preset,
+            expect_username=expected,
+            dry_run=bool(args.dry_run),
+        )
+
     language_code = _language_code(str(args.language_code))
     if args.verb == "show":
         return Show(language_code=language_code)
@@ -252,6 +313,8 @@ async def apply(bot: Bot, request: Request) -> str:
     """Perform the request against Telegram and hand back what to print."""
     if isinstance(request, Show):
         return await _show(bot, request)
+    if isinstance(request, Publish):
+        return await _publish(bot, request)
     return await _change(bot, request)
 
 
@@ -310,6 +373,77 @@ async def _change(bot: Bot, request: Change) -> str:
         extra={"fields": _fields(request), "language_code": locale or "default"},
     )
     return f"Set for {locale or 'the default locale'}: {', '.join(written)}."
+
+
+async def _publish(bot: Bot, request: Publish) -> str:
+    """Bring every locale of the preset to its copy, writing only the fields that differ.
+
+    The identity check comes first and is the point of the preset carrying a username: the
+    developer checkout's token has belonged to a different bot than the operator assumed more
+    than once, and a profile written to the wrong account reports success all the same.
+
+    ``getMyName(language_code=...)`` may answer with the default when a locale has no text of
+    its own; then a locale whose copy equals the default is reported unchanged and left
+    unwritten — which displays identically, so nothing is lost.
+    """
+    me = await bot.get_me()
+    username = me.username or ""
+    if username.lower() != request.expect_username.lower():
+        raise RefusedError(
+            f"Refusing: this token is @{username or '?'} ({me.id}), not "
+            f"@{request.expect_username}. The {request.preset!r} preset is copy for that bot; "
+            "point BAYRAM_TELEGRAM_BOT_TOKEN at it, or pass --expect-username if you mean this one."
+        )
+    lines = [
+        f"@{username} ({me.id}), preset {request.preset!r}{' (dry run)' if request.dry_run else ''}"
+    ]
+    written: list[str] = []
+    try:
+        for locale, copy in request.profile.locales:
+            label = locale or "default"
+            current_name = (await bot.get_my_name(language_code=locale)).name
+            current_short = (
+                await bot.get_my_short_description(language_code=locale)
+            ).short_description
+            current_description = (await bot.get_my_description(language_code=locale)).description
+            stale = [
+                field
+                for field, now, wanted in (
+                    ("name", current_name, copy.name),
+                    ("short description", current_short, copy.short_description),
+                    ("description", current_description, copy.description),
+                )
+                if now != wanted
+            ]
+            if not stale:
+                lines.append(f"  {label}: unchanged")
+                continue
+            if request.dry_run:
+                lines.append(f"  {label}: would set {', '.join(stale)}")
+                continue
+            if "name" in stale:
+                await bot.set_my_name(name=copy.name, language_code=locale)
+                written.append(f"{label} name")
+            if "short description" in stale:
+                await bot.set_my_short_description(
+                    short_description=copy.short_description, language_code=locale
+                )
+                written.append(f"{label} short description")
+            if "description" in stale:
+                await bot.set_my_description(description=copy.description, language_code=locale)
+                written.append(f"{label} description")
+            lines.append(f"  {label}: set {', '.join(stale)}")
+    except Exception as exc:
+        raise RefusedError(
+            f"Telegram refused: {exc}\nApplied before it did: {', '.join(written) or 'nothing'}. "
+            "Run the same command again: it skips what already landed."
+        ) from exc
+    if written:
+        _LOG.info(
+            "an operator published a bot profile preset",
+            extra={"preset": request.preset, "fields": tuple(written)},
+        )
+    return "\n".join(lines)
 
 
 async def _run(request: Request) -> str:

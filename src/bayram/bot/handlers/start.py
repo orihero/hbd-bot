@@ -43,7 +43,7 @@ from bayram.bot.i18n import translate
 from bayram.bot.middleware import resolve_language
 from bayram.bot.screens import menu_screen, onboarding_language_screen
 from bayram.bot.states import Onboarding
-from bayram.channels import parse_channel_param
+from bayram.channels import MAX_CHANNEL_LENGTH, parse_channel_param
 from bayram.logging import get_logger
 
 __all__ = ["build_router", "handle_paid_return", "PAID_DEEP_LINK"]
@@ -106,9 +106,12 @@ async def handle_start(
         channel = parse_channel_param(command.args)
         if channel is not None and deps.channel_attributions is not None:
             try:
+                # A deep link's payload is at most 64 characters, but ``/start`` typed by hand
+                # is not, and ``raw_param`` is a 64-character column: untruncated, a long one
+                # fails the insert and loses the channel that was parsed from it.
                 await deps.channel_attributions.record_attribution(
                     user.id,
-                    raw_param=command.args,
+                    raw_param=command.args[:MAX_CHANNEL_LENGTH],
                     channel=channel,
                 )
             except Exception:
