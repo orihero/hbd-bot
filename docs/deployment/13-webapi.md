@@ -421,7 +421,7 @@ apex = `bayrambot.uz`. **W** = a write: needs our `Origin`, plus `X-CSRF-Token` 
   re-checks when the customer comes back. `startapp`: `o_<ref>` → the order page, `new_<occasion>`
   → the wizard, `ref_<code>` is kept in the tab only (nothing records it yet).
 
-## 7.6 The bot's menu button "Ilova" (M2)
+## 7.6 The bot's menu button "Qoʻshiq yaratish" (M2)
 
 `[TREE 2026-11-30]` Built in the tree, **off**, not deployed; none of the BotFather steps below
 has been performed (`WEB_AND_MINI_APP_BUILD_PLAN §11`).
@@ -437,10 +437,10 @@ This is a **bot** setting, not a web API one: it goes in the bot's env file
 
 - **At start**, after the command menu is published, the bot sets the **default** menu button
   to a `web_app` button opening `BAYRAM_MINIAPP_URL`, labelled in
-  `BAYRAM_DEFAULT_UI_LANGUAGE` (`uz_latn` → "Ilova"). Log `mini app menu button published`, or
+  `BAYRAM_DEFAULT_UI_LANGUAGE` (`uz_latn` → "Qoʻshiq yaratish"). Log `mini app menu button published`, or
   `could not publish the mini app menu button` (ERROR, swallowed — the bot still polls).
 - **On a language tap** (onboarding's first question and Settings → language), the bot sets
-  **that chat's** button in the chosen language: "Ilova" / "Илова" / "Приложение" / "App"
+  **that chat's** button in the chosen language: "Qoʻshiq yaratish" / "Қўшиқ яратиш" / "Создать песню" / "Create a song"
   (catalogue key `miniapp.menu_button`). Telegram's menu button has no `language_code` (unlike
   `setMyCommands`), so a per-chat button is the only way to localise it. A customer who picks
   the **default** language (`BAYRAM_DEFAULT_UI_LANGUAGE`) gets no override: the chat is reset
@@ -466,7 +466,7 @@ This is a **bot** setting, not a web API one: it goes in the bot's env file
    the default one at every start, and two sources for one button is how it drifts.
 4. Put `BAYRAM_MINIAPP_URL=https://app.bayrambot.uz/` in the bot's env file and restart
    `bayram-bot`. Check the start log for `mini app menu button published`, then open the chat on
-   a phone: the button reads "Ilova" and opens the Mini App signed in (§7.5). Change the language
+   a phone: the button reads "Qoʻshiq yaratish" and opens the Mini App signed in (§7.5). Change the language
    in Settings and check the label follows.
 
 Steps 1–2 need the web API, the tunnel routes and the SPA live first (§9) — a menu button that
@@ -510,7 +510,7 @@ address serving — at least as a redirect to the new one — for as long as tho
 | checkout answers 503 `checkout_unavailable` with `reason: no_rail` | no Rahmat credentials resolved (`webapi.boot.rhmt_unset` at boot) — `.env.rhmt` not readable by this unit (§7.2) |
 | Mini App calls all `401 session_expired` | the bearer outlived its hour — the SPA must re-post `initData`; if that is `login_expired`, the Mini App was open > 24 h (§7.5) |
 | a chat's menu button opens an old Mini App address after `BAYRAM_MINIAPP_URL` changed | a per-chat button from an earlier language tap — only the default one is republished at start; keep the old address redirecting (§7.6) |
-| the chat's menu button is not "Ilova" after a restart | `BAYRAM_MINIAPP_URL` empty or not in the bot's env file; else the bot's start log `could not publish the mini app menu button` (§7.6) |
+| the chat's menu button is not "Qoʻshiq yaratish" after a restart | `BAYRAM_MINIAPP_URL` empty or not in the bot's env file; else the bot's start log `could not publish the mini app menu button` (§7.6) |
 | a Mini App order is in the library but not in the chat | `worker.chat_copy.done` `reason`: `no_bot_chat` is the designed answer for an account that never pressed Start (§7.5) |
 | a web buyer paid and no song started | the worker's `the settled payment's render was considered` line: `no_storage` = the intent names no draft (purged, or opened before 0044); `draft_moved` = the draft was edited after paying (§7.2) |
 
@@ -580,7 +580,7 @@ Do them in this order — each one needs the ones above it.
     unit's restart, import, readiness and bundle beats must pass.
 11. **The menu-button flag** — only after item 9 and a working item 10: put
     `BAYRAM_MINIAPP_URL=https://app.bayrambot.uz/` in the **bot's** env file and restart
-    `bayram-bot` (§7.6 step 4). Check `mini app menu button published`, the button reads "Ilova"
+    `bayram-bot` (§7.6 step 4). Check `mini app menu button published`, the button reads "Qoʻshiq yaratish"
     and opens the app; change the language in Settings and check the label follows. Read §7.6
     "Turning it off" before switching it on: per-chat buttons cannot be bulk-reset.
 

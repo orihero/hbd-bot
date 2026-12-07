@@ -1,4 +1,4 @@
-"""The chat's menu button "Ilova", which opens the Mini App (WEB_AND_MINI_APP_BUILD_PLAN §11, M2).
+"""The chat's menu button, which opens the Mini App (WEB_AND_MINI_APP_BUILD_PLAN §11, M2).
 
 **Off unless configured.** :attr:`~bayram.config.Settings.miniapp_url` is empty by default, and
 an empty URL makes every function here return without a single Telegram call. That is what
@@ -10,10 +10,10 @@ list) is left alone.
 ``chat_id`` or nothing — there is no ``language_code`` as ``setMyCommands`` has. So:
 
 * :func:`publish_menu_button` sets the **default** button once at start, labelled in the
-  deployment's default interface language (Uzbek Latin, "Ilova"). Every chat without its own
+  deployment's default interface language. Every chat without its own
   button shows this one.
 * :func:`relabel_menu_button_for_chat` sets a **per-chat** button when a customer picks their
-  language (onboarding and Settings), so a Russian speaker reads "Приложение". A per-chat
+  language (onboarding and Settings), so a Russian speaker reads "Создать песню". A per-chat
   button outranks the default one and stays until it is overwritten — see the rollback note in
   the webapi runbook §7.6. A customer who picks the **default** language gets a per-chat
   ``MenuButtonDefault`` instead: it inherits the bot-wide button (same label), clears any

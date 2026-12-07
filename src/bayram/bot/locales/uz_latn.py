@@ -588,7 +588,7 @@ CATALOGUE: Final[dict[str, str]] = {
     "command.support": "Tirik odamga yozish",
     "command.forget": "Siz haqingizdagi hammasini oʻchirish",
     # -- the chat menu button that opens the Mini App (bot.miniapp_menu) ------
-    "miniapp.menu_button": "Ilova",
+    "miniapp.menu_button": "Qoʻshiq yaratish",
     "help.text": (
         "🎂 Men bitta odam uchun bitta qoʻshiq yozaman va kuylayman — ismi toʻgʻri "
         "talaffuz bilan.\n\n"

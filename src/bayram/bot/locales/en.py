@@ -601,7 +601,7 @@ CATALOGUE: Final[dict[str, str]] = {
     "command.support": "Write to a person",
     "command.forget": "Erase everything about you",
     # -- the chat menu button that opens the Mini App (bot.miniapp_menu) ------
-    "miniapp.menu_button": "App",
+    "miniapp.menu_button": "Create a song",
     "help.text": (
         "🎂 I write and record one song for one person, with their name sung properly.\n\n"
         "🎬 /start — make a song\n"

@@ -582,7 +582,7 @@ CATALOGUE: Final[dict[str, str]] = {
     "command.support": "Жонли одамга ёзиш",
     "command.forget": "Сиз ҳақингиздаги ҳаммасини ўчириш",
     # -- the chat menu button that opens the Mini App (bot.miniapp_menu) ------
-    "miniapp.menu_button": "Илова",
+    "miniapp.menu_button": "Қўшиқ яратиш",
     "help.text": (
         "🎂 Мен битта одам учун битта қўшиқ ёзаман ва куйлайман — исми тўғри "
         "талаффуз билан.\n\n"
