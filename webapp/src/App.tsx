@@ -69,7 +69,7 @@ function Routes() {
 
   // The prerendered head is right on first load; this keeps the tab title right after an
   // in-app navigation (a public page's own title, the shell's everywhere else).
-  const publicRoute = route.name === "public" ? route.route : null;
+  const publicRoute = route.name === "public" && platform.kind === "web" ? route.route : null;
   useEffect(() => {
     document.title = publicRoute === null ? APP_TITLE : PUBLIC_PAGES[publicRoute.page].head(publicRoute).title;
   }, [publicRoute]);

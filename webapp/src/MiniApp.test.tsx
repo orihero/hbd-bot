@@ -48,6 +48,7 @@ describe("the Mini App shell", () => {
     expect(await screen.findByRole("button", { name: /День рождения/ })).toBeInTheDocument();
     expect(window.localStorage.getItem("bayram.web.language")).toBe("ru");
     expect(document.documentElement.lang).toBe("ru");
+    expect(document.title).toBe("Bayram — shaxsiy qoʻshiq");
   });
 
   it("stays on the Mini App home for a path the website would 404", async () => {
