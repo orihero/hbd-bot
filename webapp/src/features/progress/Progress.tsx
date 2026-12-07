@@ -1,4 +1,4 @@
-import { useEffect, useReducer } from "react";
+import { useEffect, useReducer, useState } from "react";
 
 import { followOrderEvents } from "@/api/events";
 import type { EndFrame, Order, ProgressFrame } from "@/api/schemas";
@@ -9,6 +9,7 @@ import { ExternalLink } from "@/components/ExternalLink";
 import ui from "@/components/ui.module.css";
 
 import styles from "./Progress.module.css";
+import { Stage, pickStage } from "./Stage";
 
 /** What the screen shows. It only ever moves forward (MA-6: "never moves backwards"). */
 export interface ProgressView {
@@ -73,30 +74,6 @@ export interface ProgressProps {
   readonly onDelivered: () => void;
 }
 
-/** The level meter: three rounded bars in the logo's 3:5:4 rhythm, filling as stages pass. */
-function LevelMeter({ percent }: { readonly percent: number }) {
-  const bars = [22, 36, 29];
-  return (
-    <svg className={styles["meter"]} viewBox="0 0 60 44" aria-hidden="true">
-      {bars.map((height, index) => {
-        const threshold = ((index + 1) / bars.length) * 100;
-        const lit = percent >= threshold - 100 / bars.length / 2;
-        return (
-          <rect
-            key={height}
-            x={6 + index * 18}
-            y={40 - height}
-            width={9}
-            height={height}
-            rx={4.5}
-            className={lit ? styles["barLit"] : styles["bar"]}
-          />
-        );
-      })}
-    </svg>
-  );
-}
-
 /**
  * MA-6 on the web (W-2 "progress at /o/<ref>"): the stage headline from the order's SSE stream
  * (`GET /api/orders/{id}/events`), the percentage, the quote-back and "you can close this
@@ -105,6 +82,8 @@ function LevelMeter({ percent }: { readonly percent: number }) {
 export function Progress({ order, onDelivered }: ProgressProps) {
   const { t, eventSource, catalog, platform } = useApp();
   const [view, dispatch] = useReducer(progressReducer, INITIAL_PROGRESS);
+  // One of the four scenes, picked at random per visit (Stage.tsx).
+  const [stageKind] = useState(() => pickStage((order.recipientName ?? "") !== ""));
 
   // MA-6: a stray vertical swipe must not close the Mini App mid-render (MOCKUP_SPEC §A).
   useEffect(() => {
@@ -156,18 +135,16 @@ export function Progress({ order, onDelivered }: ProgressProps) {
   return (
     <section className={styles["progress"]} aria-labelledby="progress-headline">
       <h1 className="visually-hidden">{t("web.progress.title")}</h1>
-      <div className={styles["dial"]}>
-        <LevelMeter percent={view.percent} />
-        <div
-          className={styles["percent"]}
-          role="progressbar"
-          aria-label={t("web.progress.bar_label")}
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={view.percent}
-        >
-          {t("web.progress.percent", { percent: view.percent })}
-        </div>
+      <Stage kind={stageKind} percent={view.percent} name={order.recipientName} />
+      <div
+        className={styles["percent"]}
+        role="progressbar"
+        aria-label={t("web.progress.bar_label")}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={view.percent}
+      >
+        {t("web.progress.percent", { percent: view.percent })}
       </div>
       <p id="progress-headline" className={styles["headline"]} role="status" aria-live="polite">
         {headline}

@@ -1,0 +1,358 @@
+/*
+ * The render-progress scenes (Stage.tsx). The illustration palette is the robot logo's own
+ * (brand/Logo-Bot.png), kept here as --stage-* so the scenes read one set of names; the brand
+ * blues and golds come from the role tokens. prefers-reduced-motion is handled globally.
+ */
+.stage {
+  --stage-royal: var(--feature-accent);
+  --stage-sky: var(--bayram-sky-500);
+  --stage-gold-light: var(--bayram-gold-300);
+  --stage-gold: #f2b33d;
+  --stage-gold-dark: #e0a42e;
+  --stage-gold-ink: var(--bayram-gold-900);
+  --stage-ink: var(--bayram-ink);
+  --stage-visor: #0a1630;
+  --stage-eye: #39d0ff;
+  --stage-pink: #ff5c7a;
+  --stage-steel: #3d4b63;
+  --stage-arm: #b8c7da;
+  --stage-line: #d3e3f6;
+  --stage-track: #e6f0fb;
+
+  align-self: center;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* Shared motion */
+@keyframes stage-bob {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-6px);
+  }
+}
+@keyframes stage-blink {
+  0%,
+  44%,
+  50%,
+  100% {
+    transform: scaleY(1);
+  }
+  47% {
+    transform: scaleY(0.1);
+  }
+}
+@keyframes stage-antenna {
+  0%,
+  100% {
+    fill: var(--stage-royal);
+    filter: drop-shadow(0 0 0 rgb(0 173 255 / 0%));
+  }
+  50% {
+    fill: var(--stage-sky);
+    filter: drop-shadow(0 0 6px rgb(0 173 255 / 90%));
+  }
+}
+@keyframes stage-float {
+  0% {
+    opacity: 0;
+    transform: translate(0, 10px) scale(0.6) rotate(0deg);
+  }
+  15% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--dx), -120px) scale(1.05) rotate(var(--rot, 0deg));
+  }
+}
+@keyframes stage-halo {
+  0%,
+  100% {
+    box-shadow:
+      0 0 0 0 rgb(0 173 255 / 25%),
+      0 18px 50px rgb(11 99 206 / 18%);
+  }
+  50% {
+    box-shadow:
+      0 0 0 14px rgb(0 173 255 / 6%),
+      0 18px 50px rgb(11 99 206 / 24%);
+  }
+}
+
+/* A — robot */
+.robot {
+  position: relative;
+  width: 260px;
+  height: 260px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.ring {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+}
+.ringFill {
+  transition: stroke-dashoffset 0.4s ease;
+}
+.halo {
+  position: relative;
+  width: 214px;
+  height: 214px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 40%, #ffffff 0%, #e3f2ff 70%, #d3eaff 100%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  animation: stage-halo 2.8s ease-in-out infinite;
+}
+.note {
+  position: absolute;
+  display: flex;
+  opacity: 0;
+  animation: stage-float 2.8s ease-out infinite;
+}
+.bob {
+  animation: stage-bob 2.4s ease-in-out infinite;
+}
+.eye {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: stage-blink 3.6s infinite;
+}
+.antenna {
+  animation: stage-antenna 1.6s ease-in-out infinite;
+}
+
+/* B — gift */
+@keyframes stage-rise {
+  0% {
+    opacity: 0;
+    transform: translate(0, 0) scale(0.5) rotate(0deg);
+  }
+  20% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--dx), -150px) scale(1) rotate(var(--rot));
+  }
+}
+@keyframes stage-wiggle {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  25% {
+    transform: rotate(-2.5deg);
+  }
+  75% {
+    transform: rotate(2.5deg);
+  }
+}
+.gift {
+  position: relative;
+  width: 300px;
+  height: 268px;
+  border-radius: 28px;
+  background: radial-gradient(circle at 50% 62%, #fff6dd 0%, #eaf4ff 55%, #f5faff 100%);
+  overflow: hidden;
+}
+.giftGlow {
+  position: absolute;
+  left: 50%;
+  top: 128px;
+  width: 220px;
+  height: 120px;
+  transform: translate(-50%, -50%);
+  background: radial-gradient(
+    ellipse at center,
+    rgb(255 216 122 / 85%) 0%,
+    rgb(255 216 122 / 0%) 70%
+  );
+  transition: opacity 0.4s ease;
+}
+.bit {
+  position: absolute;
+  left: 50%;
+  top: 118px;
+  display: flex;
+  opacity: 0;
+  animation: stage-rise 2.6s ease-out infinite;
+}
+.wiggle {
+  position: absolute;
+  left: 40px;
+  top: 40px;
+  transform-origin: 50% 90%;
+  animation: stage-wiggle 1.8s ease-in-out infinite;
+}
+.lid {
+  transform-origin: 46px 112px;
+  transition: transform 0.4s ease;
+}
+
+/* C — name */
+@keyframes stage-scroll {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-300px);
+  }
+}
+@keyframes stage-hop {
+  0%,
+  60%,
+  100% {
+    transform: translateY(0);
+  }
+  30% {
+    transform: translateY(-12px);
+  }
+}
+@keyframes stage-mic {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.08);
+  }
+}
+@keyframes stage-ping {
+  from {
+    transform: scale(0.8);
+    opacity: 0.6;
+  }
+  to {
+    transform: scale(1.8);
+    opacity: 0;
+  }
+}
+.name {
+  position: relative;
+  width: min(342px, 100%);
+  height: 276px;
+  border-radius: 28px;
+  background: linear-gradient(170deg, var(--stage-royal) 0%, var(--bayram-royal-700) 100%);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 18px;
+  padding-bottom: 30px;
+  box-sizing: border-box;
+}
+.staffWindow {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 26px;
+  height: 74px;
+  overflow: hidden;
+  mask-image: linear-gradient(90deg, transparent, #000 18%, #000 82%, transparent);
+}
+.staff {
+  animation: stage-scroll 4s linear infinite;
+}
+.letters {
+  font-weight: 900;
+  line-height: 1;
+  white-space: nowrap;
+}
+.letter,
+.letterLit {
+  display: inline-block;
+  animation: stage-hop 1.4s ease-in-out infinite;
+  transition: color 0.35s ease;
+}
+.letter {
+  color: rgb(255 255 255 / 35%);
+}
+.letterLit {
+  color: var(--stage-gold-light);
+}
+.mic {
+  position: relative;
+  width: 34px;
+  height: 34px;
+}
+.micRing {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 2px solid var(--stage-sky);
+  animation: stage-ping 1.8s ease-out infinite;
+}
+.micIcon {
+  display: block;
+  animation: stage-mic 1.2s ease-in-out infinite;
+}
+
+/* E — vinyl */
+@keyframes stage-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes stage-drift {
+  0% {
+    opacity: 0;
+    transform: translate(0, 8px) scale(0.6);
+  }
+  20% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--dx), -70px) scale(1);
+  }
+}
+.vinyl {
+  position: relative;
+  width: 300px;
+  height: 276px;
+}
+.vinylNote {
+  position: absolute;
+  display: flex;
+  opacity: 0;
+  animation: stage-drift 2.4s ease-out infinite;
+}
+.record {
+  position: absolute;
+  left: 18px;
+  top: 18px;
+  width: 240px;
+  height: 240px;
+  border-radius: 50%;
+  box-shadow:
+    0 20px 40px rgb(11 27 58 / 25%),
+    0 0 0 8px #eaf4ff;
+}
+.spin {
+  display: block;
+  transform-origin: 120px 120px;
+  animation: stage-spin 2.4s linear infinite;
+}
+.arm {
+  position: absolute;
+  right: 0;
+  top: 0;
+  overflow: visible;
+}
+.armSwing {
+  transform-origin: 84px 30px;
+  transition: transform 0.4s ease;
+}
