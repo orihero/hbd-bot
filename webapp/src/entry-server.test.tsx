@@ -586,6 +586,22 @@ describe("occasion hubs (SEO_AND_LLM_SEO_RESEARCH §6.1)", () => {
     for (const heading of headings) expect(text).toContain(heading);
   });
 
+  it.each([
+    [
+      "/8-mart",
+      "8 Mart qoʻshiqlari — onaga, opaga, ismi bilan · Bayram",
+      ["8 Mart qoʻshiqlari — onalar va ayollar haqida", "8 Mart tabriklari onalar va ustozlar uchun"],
+    ],
+    ["/ru/pesnya-na-8-marta", "Песня на 8 Марта маме, жене — с именем · Bayram", ["Маме от детей"]],
+  ])("%s carries the KEYWORD_RESEARCH_2026-12 §3.17–§3.18 title and sections", (path, title, headings) => {
+    const html = page(fileFor(path));
+    expect(html).toContain(`<title>${title}</title>`);
+    const text = mainText(html);
+    for (const heading of headings) expect(text).toContain(heading);
+    // The mother item links to the mother page in its language.
+    expect(html).toMatch(new RegExp(`<h3[^>]*><a href="${path.startsWith("/ru/") ? "/ru/pesnya-mame" : "/onamga"}"`));
+  });
+
   it("keeps the mother phrases on the mother page (KEYWORD_RESEARCH_2026-12 §6.2)", () => {
     // The ru birthday hub's Маме item stays plain: `от дочери / от сына` belong to /ru/pesnya-mame.
     expect(mainText(page("prerender/ru/pesnya-na-den-rozhdeniya/index.html"))).not.toMatch(/от дочери|от сына/);
