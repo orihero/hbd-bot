@@ -358,6 +358,7 @@ describe("occasion hubs (SEO_AND_LLM_SEO_RESEARCH §6.1)", () => {
       "/dadamga",
       "/ru/pesnya-pape",
       "/sevgilimga",
+      "/ru/pesnya-muzhu",
       "/toy",
       "/ru/pesnya-na-svadbu",
       "/en/wedding-song",
@@ -725,7 +726,7 @@ describe("occasion hubs (SEO_AND_LLM_SEO_RESEARCH §6.1)", () => {
  * already run on them. These are what is particular to each.
  */
 describe("wave-2 pages (KEYWORD_RESEARCH_2026-12 §4)", () => {
-  const WAVE_2 = ["/ru/pesnya-na-uzbekskom", "/dadamga", "/ru/pesnya-pape", "/sevgilimga"];
+  const WAVE_2 = ["/ru/pesnya-na-uzbekskom", "/dadamga", "/ru/pesnya-pape", "/sevgilimga", "/ru/pesnya-muzhu"];
 
   it.each(WAVE_2)("%s: 300–700 words of copy, as §6.1 of SEO_AND_LLM_SEO_RESEARCH asks of a new page", (path) => {
     const route = findPublicRoute(path);
@@ -815,6 +816,26 @@ describe("wave-2 pages (KEYWORD_RESEARCH_2026-12 §4)", () => {
       expect(page(file)).toMatch(/<h3[^>]*><a href="\/sevgilimga">Sevgilimga<\/a>/);
     }
     expect(mainText(page("prerender/tugilgan-kun/index.html"))).not.toMatch(/kuning bilan, sevgilim/);
+  });
+
+  it.each([
+    [
+      "/ru/pesnya-muzhu",
+      "Песня мужу на день рождения — от жены, с именем · Bayram",
+      "Песня мужу на день рождения — с его именем",
+      ["Песня любимому мужу — за что вы ему благодарны", "Песня мужу от жены и детей", "На 14 февраля"],
+      "Мужу",
+    ],
+  ])("%s: a W7 spouse page, alone in its language, linked from the ru birthday hub", (path, title, h1, headings, item) => {
+    const html = page(fileFor(path));
+    expect(html).toContain(`<title>${title}</title>`);
+    expect(html).toMatch(new RegExp(`<h1[^>]*>${h1}</h1>`));
+    const text = mainText(html);
+    for (const heading of headings) expect(text).toContain(heading);
+    // The lyric rules forbid romance: the page says so instead of promising a love song.
+    expect(text).toContain("Откровенно романтических признаний в текстах нет");
+    expect(alternatesIn(path)).toEqual([`ru ${absoluteUrl(path)}`, `x-default ${absoluteUrl(path)}`]);
+    expect(page("prerender/ru/pesnya-na-den-rozhdeniya/index.html")).toContain(`<a href="${path}">${item}</a>`);
   });
 });
 
