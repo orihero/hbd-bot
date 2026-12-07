@@ -14,10 +14,13 @@ export interface TelegramWebApp {
   readonly initData: string;
   readonly initDataUnsafe?: { readonly start_param?: string };
   readonly version?: string;
+  /** The client: "ios", "android", "android_x", "tdesktop", "macos", "web", "weba", … */
+  readonly platform?: string;
   readonly colorScheme: ColorScheme;
   readonly isVersionAtLeast?: (version: string) => boolean;
   readonly ready: () => void;
   readonly expand: () => void;
+  readonly requestFullscreen?: () => void;
   readonly setHeaderColor?: (color: string) => void;
   readonly setBackgroundColor?: (color: string) => void;
   readonly setBottomBarColor?: (color: string) => void;
@@ -74,7 +77,15 @@ export const MIN_VERSION = {
   shareToStory: "7.8",
   shareMessage: "8.0",
   downloadFile: "8.0",
+  fullscreen: "8.0",
 } as const;
+
+/**
+ * The clients that open fullscreen. A phone's Mini App takes the whole screen; on Telegram
+ * Desktop, macOS and the web clients fullscreen would take the whole MONITOR, so those keep
+ * the ordinary expanded window.
+ */
+const FULLSCREEN_PLATFORMS: ReadonlySet<string> = new Set(["ios", "android", "android_x"]);
 
 /** A story caption's bound for an account without Premium. */
 export const STORY_TEXT_MAX = 200;
@@ -107,6 +118,19 @@ export function createTelegramPlatform(webApp: TelegramWebApp, doc: Document = d
     ready() {
       webApp.ready();
       webApp.expand();
+      // Fullscreen on phones (Bot API 8.0). Telegram then draws the status bar and its own
+      // close/menu buttons over the page; styles/index.css keeps content below them using the
+      // SDK's --tg-safe-area-inset-* / --tg-content-safe-area-inset-* variables.
+      if (
+        FULLSCREEN_PLATFORMS.has(webApp.platform ?? "") &&
+        has("requestFullscreen", MIN_VERSION.fullscreen)
+      ) {
+        try {
+          webApp.requestFullscreen?.();
+        } catch {
+          /* A refusal (fullscreenFailed) leaves the expanded window, which works the same. */
+        }
+      }
     },
     colorScheme() {
       return "light";
@@ -115,6 +139,8 @@ export function createTelegramPlatform(webApp: TelegramWebApp, doc: Document = d
       // Always light, whatever Telegram's own theme is (platform/theme.ts): paint the client's
       // chrome in the palette instead of following themeParams.
       root.dataset["theme"] = "light";
+      // styles/index.css reserves Telegram's safe areas only inside the Mini App.
+      root.dataset["platform"] = "telegram";
       const chrome = readChrome(root);
       const call = (fn: ((color: string) => void) | undefined, color: string | null) => {
         if (fn === undefined || color === null) return;
