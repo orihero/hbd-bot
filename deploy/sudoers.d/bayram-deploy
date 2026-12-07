@@ -35,27 +35,34 @@ Cmnd_Alias BAYRAM_UNITS = \
   /usr/bin/systemctl enable bayram-worker.service, \
   /usr/bin/systemctl enable bayram-admin.service, \
   /usr/bin/systemctl enable bayram-payme.service, \
+  /usr/bin/systemctl enable bayram-webapi.service, \
   /usr/bin/systemctl disable bayram-bot.service, \
   /usr/bin/systemctl disable bayram-worker.service, \
   /usr/bin/systemctl disable bayram-admin.service, \
   /usr/bin/systemctl disable bayram-payme.service, \
+  /usr/bin/systemctl disable bayram-webapi.service, \
   /usr/bin/systemctl start bayram-bot.service, \
   /usr/bin/systemctl start bayram-worker.service, \
   /usr/bin/systemctl start bayram-admin.service, \
   /usr/bin/systemctl start bayram-payme.service, \
+  /usr/bin/systemctl start bayram-webapi.service, \
   /usr/bin/systemctl stop bayram-payme.service, \
+  /usr/bin/systemctl stop bayram-webapi.service, \
   /usr/bin/systemctl restart bayram-bot.service, \
   /usr/bin/systemctl restart bayram-worker.service, \
   /usr/bin/systemctl restart bayram-admin.service, \
   /usr/bin/systemctl restart bayram-payme.service, \
+  /usr/bin/systemctl restart bayram-webapi.service, \
   /usr/bin/systemctl status bayram-bot.service, \
   /usr/bin/systemctl status bayram-worker.service, \
   /usr/bin/systemctl status bayram-admin.service, \
   /usr/bin/systemctl status bayram-payme.service, \
+  /usr/bin/systemctl status bayram-webapi.service, \
   /usr/bin/systemctl is-active bayram-bot.service, \
   /usr/bin/systemctl is-active bayram-worker.service, \
   /usr/bin/systemctl is-active bayram-admin.service, \
-  /usr/bin/systemctl is-active bayram-payme.service
+  /usr/bin/systemctl is-active bayram-payme.service, \
+  /usr/bin/systemctl is-active bayram-webapi.service
 
 # The rollback path. `enable --now hbd-*` is what returns the fleet to the old units, and it is
 # NOT in hbd-deploy — which grants only `restart` for bot/worker/admin. Without these four lines
@@ -72,19 +79,29 @@ Cmnd_Alias HBD_ROLLBACK = \
   /usr/bin/systemctl stop hbd-worker.service, \
   /usr/bin/systemctl stop hbd-admin.service
 
+# bayram-webapi (WEB_AND_MINI_APP_BUILD_PLAN §4.8) is in all three bayram lists: its per-verb
+# lines above, the five-unit `--now` vectors and its own below (the four-unit vectors stay, so
+# the runbooks' existing commands keep matching), and its journal. `stop` is granted for it as
+# for the gateway: BAYRAM_WEBAPI_ENABLED=false plus a stop is its kill switch.
+#
 # `--now` is a flag on enable/disable, so it forms distinct argument vectors and must be matched
 # separately. Written out rather than globbed: a trailing `*` on a systemctl rule would match any
 # unit on the box, which is the whole thing this drop-in is trying not to do.
 Cmnd_Alias UNITS_NOW = \
   /usr/bin/systemctl enable --now bayram-bot.service bayram-worker.service bayram-admin.service bayram-payme.service, \
   /usr/bin/systemctl disable --now bayram-bot.service bayram-worker.service bayram-admin.service bayram-payme.service, \
+  /usr/bin/systemctl enable --now bayram-bot.service bayram-worker.service bayram-admin.service bayram-payme.service bayram-webapi.service, \
+  /usr/bin/systemctl disable --now bayram-bot.service bayram-worker.service bayram-admin.service bayram-payme.service bayram-webapi.service, \
+  /usr/bin/systemctl enable --now bayram-webapi.service, \
+  /usr/bin/systemctl disable --now bayram-webapi.service, \
   /usr/bin/systemctl enable --now hbd-bot.service hbd-worker.service hbd-admin.service hbd-payme.service, \
   /usr/bin/systemctl disable --now hbd-bot.service hbd-worker.service hbd-admin.service hbd-payme.service
 
 Cmnd_Alias BAYRAM_LOGS = /usr/bin/journalctl -u bayram-payme *, \
   /usr/bin/journalctl -u bayram-bot *, \
   /usr/bin/journalctl -u bayram-worker *, \
-  /usr/bin/journalctl -u bayram-admin *
+  /usr/bin/journalctl -u bayram-admin *, \
+  /usr/bin/journalctl -u bayram-webapi *
 
 # The gateway's env file moves to /etc/bayram/payme.env. `tee` rather than an editor for the same
 # reason hbd-deploy used it: one non-interactive write to a known target, no shell escape.

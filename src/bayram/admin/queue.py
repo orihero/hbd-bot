@@ -181,7 +181,7 @@ def job_id_for_test_send(broadcast_id: UUID) -> str:
 def job_id_for_payment_notification(public_ref: str) -> str:
     """Deterministic, and the determinism is doing two jobs rather than one.
 
-    Byte-for-byte ``bayram.runtime.payme_jobs.payme_notify_job_id``, restated for the reason
+    Byte-for-byte ``bayram.runtime.payme_jobs.payment_notify_job_id``, restated for the reason
     :data:`PAYMENT_NOTIFY_JOB_NAME` is. The two callers are now THREE processes — the Payme
     gateway's post-commit enqueue, the worker's own five-minute backstop sweep, and this panel
     — and ARQ refuses an id it already holds, so all three collapse onto ONE job rather than

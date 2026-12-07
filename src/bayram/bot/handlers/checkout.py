@@ -7,6 +7,13 @@ opens no socket and reports every charge paid — and
 Putting Payme in was a new ``CheckoutProvider`` class and one line in
 ``runtime/container.py``, which is what makes the seam a seam rather than an aspiration.
 
+**The charge-then-fulfil sequence now lives in** ``bayram.app.checkout.CheckoutService``
+(WEB_AND_MINI_APP_BUILD_PLAN §4.1, R1 item 3), so the web/Mini App runs the same steps. What
+stays in this module is the Telegram ADAPTER around it: the FSM state flip, the three replay
+guards (settled ``update_id`` list, double-tap window, per-scope counter), minting the key
+from that counter, and every screen and log line — all unchanged. ``_idempotency_key`` and
+``_balance_scope`` remain here as thin wrappers over ``bayram.app.checkout.keys``.
+
 **The claim that "nothing in this module changes" was wrong, and this is the module that
 found out.** It held for the charge, the key, the fulfiller and all three replay guards; it
 did not hold for the ANSWER. A redirect rail returns ``Ok`` with ``is_paid=False`` and a
@@ -179,6 +186,18 @@ from aiogram.filters import StateFilter
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Update
 
+from bayram.app.checkout import (
+    ChargeRefused,
+    CheckoutUnavailable,
+    FulfilmentFailed,
+    NowhereToPay,
+    PaymentStarted,
+    SingleFulfilled,
+    balance_scope,
+    idempotency_key,
+)
+from bayram.app.identity import Account
+from bayram.app.ordering.ids import resumable_order_id
 from bayram.bot.callbacks import NavAction, NavCB
 from bayram.bot.deps import BotDeps
 from bayram.bot.draft import WizardDraft
@@ -186,24 +205,33 @@ from bayram.bot.handlers.balance import show_balance, show_confirm
 from bayram.bot.handlers.common import error_text, expire, present, read_draft, say
 from bayram.bot.i18n import translate
 from bayram.bot.middleware import resolve_language
-from bayram.bot.order_id import order_id_for
 from bayram.bot.screens import checkout_link_screen, menu_screen
 from bayram.bot.states import Wizard
-from bayram.checkout import Product, PurchaseRequest
-from bayram.contracts import Err, Language
+from bayram.checkout import Product
+from bayram.contracts import Language
+from bayram.errors import BayramError
 from bayram.logging import get_logger
 
 __all__ = [
     "build_router",
     "handle_pay",
     "handle_subscribe",
+    "handle_pay_payme",
+    "handle_subscribe_payme",
     "handle_pay_from_balance",
     "handle_subscribe_from_balance",
+    "handle_pay_payme_from_balance",
+    "handle_subscribe_payme_from_balance",
+    "handle_pay_checkoutuz",
+    "handle_subscribe_checkoutuz",
+    "handle_pay_checkoutuz_from_balance",
+    "handle_subscribe_checkoutuz_from_balance",
     "SettleOutcome",
     "PURCHASE_SEQ_KEY",
     "PURCHASE_SETTLED_UPDATES_KEY",
     "PURCHASE_SETTLED_AT_KEY",
     "PURCHASE_SETTLED_PRODUCT_KEY",
+    "PURCHASE_SETTLED_RAIL_KEY",
     "DOUBLE_TAP_WINDOW",
 ]
 
@@ -294,6 +322,17 @@ PURCHASE_SETTLED_AT_KEY: Final[str] = "purchase_settled_at"
 #: rather than opening a hole at the deploy boundary to buy back a case measured in seconds.
 PURCHASE_SETTLED_PRODUCT_KEY: Final[str] = "purchase_settled_product"
 
+#: WHICH rail the press remembered by :data:`PURCHASE_SETTLED_AT_KEY` named — the button's
+#: ``preferred_provider``, or ``""`` for the generic 💳/🌟 that name none.
+#:
+#: The third half of the same marker, for the reason the product is the second: a press of
+#: the Payme button a second after the checkout.uz one is a customer who changed their mind
+#: about HOW to pay, not a bounced thumb, and each rail has its own idempotency key
+#: (:func:`_idempotency_key`, ``DECISIONS.md D28``) so the two cannot collapse onto one
+#: intent anyway. A session written before this key existed carries no rail and reads as
+#: "matches", exactly like a missing product.
+PURCHASE_SETTLED_RAIL_KEY: Final[str] = "purchase_settled_rail"
+
 #: How long after a settled purchase a further press is read as the same intent, in seconds.
 #:
 #: Five, and the two bounds it sits between are worth writing down because a future edit will
@@ -306,6 +345,11 @@ DOUBLE_TAP_WINDOW: Final[float] = 5.0
 
 #: How many settled ``update_id`` values are remembered. See :data:`PURCHASE_SETTLED_UPDATES_KEY`.
 _SETTLED_UPDATES_KEPT: Final[int] = 8
+
+#: The rail name the checkout.uz buttons route to. Spelled here rather than imported from
+#: ``bayram.checkoutuz`` so the bot's handler layer never imports a rail package; it must equal
+#: ``CHECKOUTUZ_PROVIDER_NAME``, which ``test_bot_multi_checkout`` asserts.
+_CHECKOUTUZ: Final[str] = "checkoutuz"
 
 
 async def handle_pay(
@@ -322,6 +366,52 @@ async def handle_subscribe(
     await _buy_in_wizard(callback, state, deps, event_update, product=Product.STARTER)
 
 
+async def handle_pay_payme(
+    callback: CallbackQuery, state: FSMContext, deps: BotDeps, event_update: Update
+) -> None:
+    """📲 One song, paid via Payme, pressed on the Confirm screen."""
+    await _buy_in_wizard(
+        callback, state, deps, event_update, product=Product.SINGLE, preferred_provider="payme"
+    )
+
+
+async def handle_subscribe_payme(
+    callback: CallbackQuery, state: FSMContext, deps: BotDeps, event_update: Update
+) -> None:
+    """💎 The starter plan, paid via Payme, pressed on the Confirm screen."""
+    await _buy_in_wizard(
+        callback, state, deps, event_update, product=Product.STARTER, preferred_provider="payme"
+    )
+
+
+async def handle_pay_checkoutuz(
+    callback: CallbackQuery, state: FSMContext, deps: BotDeps, event_update: Update
+) -> None:
+    """💸 One song, paid via checkout.uz (Click or Payme on its page), on the Confirm screen."""
+    await _buy_in_wizard(
+        callback,
+        state,
+        deps,
+        event_update,
+        product=Product.SINGLE,
+        preferred_provider=_CHECKOUTUZ,
+    )
+
+
+async def handle_subscribe_checkoutuz(
+    callback: CallbackQuery, state: FSMContext, deps: BotDeps, event_update: Update
+) -> None:
+    """💰 The starter plan, paid via checkout.uz, pressed on the Confirm screen."""
+    await _buy_in_wizard(
+        callback,
+        state,
+        deps,
+        event_update,
+        product=Product.STARTER,
+        preferred_provider=_CHECKOUTUZ,
+    )
+
+
 async def handle_pay_from_balance(
     callback: CallbackQuery, state: FSMContext, deps: BotDeps, event_update: Update
 ) -> None:
@@ -336,6 +426,52 @@ async def handle_subscribe_from_balance(
     await _buy_from_balance(callback, state, deps, event_update, product=Product.STARTER)
 
 
+async def handle_pay_payme_from_balance(
+    callback: CallbackQuery, state: FSMContext, deps: BotDeps, event_update: Update
+) -> None:
+    """📲 One song, paid via Payme, pressed on the ``/balance`` screen."""
+    await _buy_from_balance(
+        callback, state, deps, event_update, product=Product.SINGLE, preferred_provider="payme"
+    )
+
+
+async def handle_subscribe_payme_from_balance(
+    callback: CallbackQuery, state: FSMContext, deps: BotDeps, event_update: Update
+) -> None:
+    """💎 The starter plan, paid via Payme, pressed on the ``/balance`` screen."""
+    await _buy_from_balance(
+        callback, state, deps, event_update, product=Product.STARTER, preferred_provider="payme"
+    )
+
+
+async def handle_pay_checkoutuz_from_balance(
+    callback: CallbackQuery, state: FSMContext, deps: BotDeps, event_update: Update
+) -> None:
+    """💸 One song, paid via checkout.uz, pressed on the ``/balance`` screen."""
+    await _buy_from_balance(
+        callback,
+        state,
+        deps,
+        event_update,
+        product=Product.SINGLE,
+        preferred_provider=_CHECKOUTUZ,
+    )
+
+
+async def handle_subscribe_checkoutuz_from_balance(
+    callback: CallbackQuery, state: FSMContext, deps: BotDeps, event_update: Update
+) -> None:
+    """💰 The starter plan, paid via checkout.uz, pressed on the ``/balance`` screen."""
+    await _buy_from_balance(
+        callback,
+        state,
+        deps,
+        event_update,
+        product=Product.STARTER,
+        preferred_provider=_CHECKOUTUZ,
+    )
+
+
 async def _buy_in_wizard(
     callback: CallbackQuery,
     state: FSMContext,
@@ -343,6 +479,7 @@ async def _buy_in_wizard(
     event_update: Update,
     *,
     product: Product,
+    preferred_provider: str | None = None,
 ) -> None:
     """Charge from the Confirm screen and put the customer back on it, drawn from the meter.
 
@@ -377,13 +514,16 @@ async def _buy_in_wizard(
             scope=draft.session_id,
             update_id=event_update.update_id,
             redraw=redraw,
-            # The render this payment buys, if it buys one. Computed HERE rather than at
-            # settlement because the draft is HERE: the id is a UUID5 over these exact
-            # answers, so one value is simultaneously the order's address and the proof, when
-            # the money lands, that the draft has not moved since. See
-            # :func:`_resumable_order_id` for the two refusals that make it ``None``.
-            resume_order_id=_resumable_order_id(callback.from_user.id, draft),
+            # The render this payment buys, if it buys one. The marker is derived from the
+            # draft at PURCHASE time rather than at settlement because the draft is HERE: the
+            # id is a UUID5 over these exact answers, so one value is simultaneously the
+            # order's address and the proof, when the money lands, that the draft has not
+            # moved since. See :func:`_resumable_order_id` for the two refusals that make it
+            # ``None``.
+            draft=draft,
+            preferred_provider=preferred_provider,
         )
+
     finally:
         # Fact 2. Only a path that neither redrew nor cleared can still be parked here, and
         # leaving it parked would strand the customer behind ``handlers.submitting``.
@@ -398,6 +538,7 @@ async def _buy_from_balance(
     event_update: Update,
     *,
     product: Product,
+    preferred_provider: str | None = None,
 ) -> None:
     """Charge from the ``/balance`` screen, where there is no draft and maybe no session.
 
@@ -448,7 +589,8 @@ async def _buy_from_balance(
         # not stranded by this: ``runtime.render_resume`` reads the session anyway to choose
         # the announcement's keyboard, so they are handed a live 🎬 on the draft they were
         # working on. One tap instead of none, and no guess about whose money it was.
-        resume_order_id=None,
+        draft=None,
+        preferred_provider=preferred_provider,
     )
     # ``SETTLED`` only, and ``PENDING`` deliberately not. The menu is drawn here as the next
     # step for somebody who has just bought a song — and a customer who has just been handed
@@ -457,7 +599,12 @@ async def _buy_from_balance(
     # ``Screen.markup``), so "what are we making?" would be the last thing under a 🔗 button
     # the customer has not tapped.
     if outcome is SettleOutcome.SETTLED and await state.get_state() is None:
-        await present(callback, menu_screen(language))
+        await present(
+            callback,
+            menu_screen(
+                language,
+            ),
+        )
 
 
 async def _settle(
@@ -470,7 +617,8 @@ async def _settle(
     scope: str,
     update_id: int,
     redraw: Callable[[], Awaitable[None]],
-    resume_order_id: UUID | None = None,
+    draft: WizardDraft | None = None,
+    preferred_provider: str | None = None,
 ) -> SettleOutcome:
     """Charge, fulfil, remember, redraw — or hand over a link and grant nothing.
 
@@ -495,12 +643,30 @@ async def _settle(
     ``bool``.
     """
     user = callback.from_user
-    store, pricing = deps.purchases, deps.pricing
-    if store is None or pricing is None:
+    # The purchase sequence itself is ``app.checkout.CheckoutService`` (WEB_AND_MINI_APP_BUILD_PLAN
+    # §4.1); what stays here is the Telegram adapter around it — the refusal BEFORE the replay
+    # guards, the three guards, the key minted from the FSM counter, and the screens.
+    service = deps.app_services.checkout_service()
+    unavailable = service.unavailable(preferred_provider)
+    if unavailable is not None and unavailable.reason == "cannot_sell":
         # A button drawn by a deployment that could sell, pressed against one that
         # cannot — a stale message, or a rail withdrawn between deploys. Say so and
         # redraw; the redraw is what removes the button that should not be there.
         _LOG.info("a purchase button was pressed on a deployment that cannot sell")
+        await say(callback, translate("checkout.unavailable", language))
+        await redraw()
+        return SettleOutcome.NOTHING
+    if unavailable is not None:
+        # A NAMED-rail button (📲 Payme, 💸 checkout.uz) drawn by a deployment that wired that
+        # rail, pressed after a restart that no longer does — e.g. the D28 fallback
+        # BAYRAM_CHECKOUTUZ_ENABLED=false. With one rail left ``bayram.main`` wires the BARE
+        # provider, not the composite, and a bare rail ignores ``preferred_provider``: without
+        # this check the press would silently open a payment on a rail the customer never
+        # chose. Refused before anything is charged, and the redraw removes the button.
+        _LOG.info(
+            "a named-rail button was pressed for a rail this deployment does not wire",
+            extra={"rail": preferred_provider, "wired": list(deps.checkout_rails)},
+        )
         await say(callback, translate("checkout.unavailable", language))
         await redraw()
         return SettleOutcome.NOTHING
@@ -516,7 +682,9 @@ async def _settle(
         )
         await redraw()
         return SettleOutcome.NOTHING
-    if _within_double_tap_window(data, now=deps.clock().timestamp(), product=product):
+    if _within_double_tap_window(
+        data, now=deps.clock().timestamp(), product=product, rail=preferred_provider
+    ):
         _LOG.info(
             "a purchase button was pressed again within the double-tap window",
             extra={"update_id": update_id, "product": product.value},
@@ -524,26 +692,28 @@ async def _settle(
         await redraw()
         return SettleOutcome.NOTHING
     seq = int(data.get(PURCHASE_SEQ_KEY, 0))
-    key = _idempotency_key(user.id, scope, product=product, seq=seq)
-    amount_minor = (
-        pricing.single_amount_minor if product is Product.SINGLE else pricing.plan_amount_minor
+    key = _idempotency_key(user.id, scope, product=product, seq=seq, rail=preferred_provider)
+    outcome = await service.start(
+        Account(telegram_user_id=user.id, ui_language=language),
+        product,
+        # The render this payment buys, if it buys one: the service derives the D17 marker
+        # from the draft through the Confirm press's own gates (:func:`_resumable_order_id`).
+        draft,
+        preferred_provider,
+        key,
     )
-    charged = await deps.checkout.charge(
-        PurchaseRequest(
-            telegram_user_id=user.id,
-            product=product,
-            amount_minor=amount_minor,
-            currency=pricing.currency,
-            idempotency_key=key,
-            # Passed through untouched, and meaningful only to a REDIRECT rail: it records
-            # which render this money buys, so the settlement — which happens in another
-            # process, after the customer has put their phone away — can start it. An inline
-            # rail ignores it, because there is nothing to resume when the answer arrives on
-            # this very call.
-            resume_order_id=resume_order_id,
+    if isinstance(outcome, CheckoutUnavailable):
+        # Refused above by the same pure check, so this should not happen. If the pre-check
+        # and ``start`` ever drift apart, the customer still hears the same refusal as above
+        # instead of a silent redraw, and the drift is logged.
+        _LOG.warning(
+            "the checkout service refused a purchase the pre-check allowed",
+            extra={"reason": outcome.reason, "rail": preferred_provider},
         )
-    )
-    if isinstance(charged, Err):
+        await say(callback, translate("checkout.unavailable", language))
+        await redraw()
+        return SettleOutcome.NOTHING
+    if isinstance(outcome, ChargeRefused):
         # The rail refused, and the typed error is what says which refusal it was. This used
         # to be a hardcoded ``translate("checkout.failed", ...)``, which was correct while the
         # only rail could not fail; a real one refuses for reasons a customer can act on
@@ -552,18 +722,16 @@ async def _settle(
         # because ``CheckoutError.default_user_message_key`` is ``checkout.failed``.
         _LOG.info(
             "a purchase did not settle",
-            extra={"product": product.value, "idempotency_key": key, **charged.error.to_log_dict()},
+            extra={"product": product.value, "idempotency_key": key, **outcome.error.to_log_dict()},
         )
-        await say(callback, error_text(charged.error, language))
+        await say(callback, error_text(outcome.error, language))
         await redraw()
         return SettleOutcome.NOTHING
-    link = charged.value.checkout_url
-    if not charged.value.is_paid and link is not None:
+    if isinstance(outcome, PaymentStarted):
         # **THE PENDING BRANCH: this is a SUCCESSFUL START, not a failure.** An unpaid
         # receipt carrying somewhere to pay is what a redirect rail returns every single time
-        # it opens a payment, so the fulfiller is not called, nothing is granted, and the
-        # customer is handed the link. Reaching ``store.fulfil_single`` from here would give
-        # away a song for every checkout anybody ever abandoned.
+        # it opens a payment, so the fulfiller was not called, nothing is granted, and the
+        # customer is handed the link.
         _LOG.info(
             "a purchase was started at a redirect rail",
             extra={
@@ -572,11 +740,16 @@ async def _settle(
                 # Whether, and never WHICH. The marker is a fingerprint of the customer's own
                 # words — a name, a note, a lyric — and the key above already identifies the
                 # intent for anybody reading this line.
-                "has_resume_marker": resume_order_id is not None,
+                "has_resume_marker": outcome.has_resume_marker,
             },
         )
         await _remember_pending(
-            state, data, update_id=update_id, now=deps.clock().timestamp(), product=product
+            state,
+            data,
+            update_id=update_id,
+            now=deps.clock().timestamp(),
+            product=product,
+            rail=preferred_provider,
         )
         # Fact 4 holds on this branch too. The redraw re-reads the meter — which on the
         # ``/balance`` surface really can have moved, because a DIFFERENT intent may have
@@ -594,9 +767,22 @@ async def _settle(
         # button. On a message Telegram will no longer let us edit — a different 400 — the
         # fallback still sends, and the link arrives as a new message.
         await redraw()
-        await present(callback, checkout_link_screen(language, url=link, amount_minor=amount_minor))
+        await present(
+            callback,
+            checkout_link_screen(
+                language,
+                url=outcome.checkout_url,
+                amount_minor=outcome.amount_minor,
+                # Which rail opened it picks the "how long is this link good for" sentence:
+                # checkout.uz's page lives one hour, the others twelve (``DECISIONS.md D28``).
+                provider=outcome.purchase.provider,
+                # One button per payment method the rail offered (checkout.uz's ``_pay_via``);
+                # empty for every other rail, whose keyboard is then unchanged.
+                pay_options=outcome.purchase.pay_options,
+            ),
+        )
         return SettleOutcome.PENDING
-    if not charged.value.is_paid:
+    if isinstance(outcome, NowhereToPay):
         # Unpaid, and nowhere to pay. For an INLINE rail this is an ordinary decline and
         # ``checkout.failed`` — "nothing was charged" — is exactly right, which is why the
         # sentence is unchanged. For a REDIRECT rail it is impossible by construction and
@@ -609,66 +795,46 @@ async def _settle(
             extra={
                 "product": product.value,
                 "idempotency_key": key,
-                "provider": charged.value.provider,
-                "reference": charged.value.reference,
+                "provider": outcome.purchase.provider,
+                "reference": outcome.purchase.reference,
             },
         )
         await say(callback, translate("checkout.failed", language))
         await redraw()
         return SettleOutcome.NOTHING
-    if product is Product.SINGLE:
-        single = await store.fulfil_single(
-            telegram_user_id=user.id, purchase=charged.value, idempotency_key=key
-        )
-        if isinstance(single, Err):
-            await _fulfilment_failed(callback, deps, language, single, redraw)
-            return SettleOutcome.NOTHING
-        await _remember(
-            state,
-            data,
-            seq=seq,
-            update_id=update_id,
-            now=deps.clock().timestamp(),
-            product=product,
-        )
+    if isinstance(outcome, FulfilmentFailed):
+        await _fulfilment_failed(callback, language, outcome.error, redraw)
+        return SettleOutcome.NOTHING
+    await _remember(
+        state,
+        data,
+        seq=seq,
+        update_id=update_id,
+        now=deps.clock().timestamp(),
+        product=product,
+        rail=preferred_provider,
+    )
+    if isinstance(outcome, SingleFulfilled):
         await say(
             callback,
-            translate("checkout.paid_single", language, credits=single.value.credits),
+            translate("checkout.paid_single", language, credits=outcome.balance.credits),
         )
     else:
-        plan = await store.start_plan(
-            telegram_user_id=user.id,
-            purchase=charged.value,
-            songs=pricing.plan_songs,
-            days=pricing.plan_days,
-            idempotency_key=key,
-        )
-        if isinstance(plan, Err):
-            await _fulfilment_failed(callback, deps, language, plan, redraw)
-            return SettleOutcome.NOTHING
-        await _remember(
-            state,
-            data,
-            seq=seq,
-            update_id=update_id,
-            now=deps.clock().timestamp(),
-            product=product,
-        )
         await say(
             callback,
             translate(
                 "checkout.paid_plan",
                 language,
-                songs=plan.value.songs_left,
-                ends_on=plan.value.ends_at.date().isoformat(),
+                songs=outcome.plan.songs_left,
+                ends_on=outcome.plan.ends_at.date().isoformat(),
             ),
         )
     _LOG.info(
         "a purchase was fulfilled",
         extra={
             "product": product.value,
-            "provider": charged.value.provider,
-            "reference": charged.value.reference,
+            "provider": outcome.purchase.provider,
+            "reference": outcome.purchase.reference,
             "idempotency_key": key,
         },
     )
@@ -684,8 +850,9 @@ async def _remember(
     update_id: int,
     now: float,
     product: Product,
+    rail: str | None = None,
 ) -> None:
-    """Record that this press bought something, in ONE write. All four markers or none.
+    """Record that this press bought something, in ONE write. All five markers or none.
 
     One ``update_data`` call and not four, because a process that died between them would
     leave the markers disagreeing about what happened — a bumped counter with no settled
@@ -708,6 +875,7 @@ async def _remember(
             PURCHASE_SETTLED_UPDATES_KEY: kept,
             PURCHASE_SETTLED_AT_KEY: now,
             PURCHASE_SETTLED_PRODUCT_KEY: product.value,
+            PURCHASE_SETTLED_RAIL_KEY: rail or "",
         }
     )
 
@@ -719,8 +887,9 @@ async def _remember_pending(
     update_id: int,
     now: float,
     product: Product,
+    rail: str | None = None,
 ) -> None:
-    """Record that this press opened a payment. Three markers of four, in ONE write.
+    """Record that this press opened a payment. Four markers of five, in ONE write.
 
     The same single ``update_data`` call as :func:`_remember` and for the same reason — FSM
     storage gives no transaction across separate writes, so the atom has to be the write
@@ -753,6 +922,7 @@ async def _remember_pending(
             PURCHASE_SETTLED_UPDATES_KEY: kept,
             PURCHASE_SETTLED_AT_KEY: now,
             PURCHASE_SETTLED_PRODUCT_KEY: product.value,
+            PURCHASE_SETTLED_RAIL_KEY: rail or "",
         }
     )
 
@@ -773,8 +943,14 @@ def _settled_updates(data: dict[str, object]) -> list[int]:
     return [item for item in raw if isinstance(item, int)]
 
 
-def _within_double_tap_window(data: dict[str, object], *, now: float, product: Product) -> bool:
-    """Did a purchase of THIS product settle within :data:`DOUBLE_TAP_WINDOW` seconds?
+def _within_double_tap_window(
+    data: dict[str, object], *, now: float, product: Product, rail: str | None = None
+) -> bool:
+    """Did a purchase of THIS product, on THIS rail, settle within :data:`DOUBLE_TAP_WINDOW`?
+
+    The rail half is :data:`PURCHASE_SETTLED_RAIL_KEY`'s, and it reads exactly like the
+    product half: a different rail's button is a different decision, and a missing marker
+    (a session older than the key) matches.
 
     Both halves are required, and the product half is the one that is easy to leave out —
     see :data:`PURCHASE_SETTLED_PRODUCT_KEY` for the sale that omitting it refused without
@@ -801,16 +977,18 @@ def _within_double_tap_window(data: dict[str, object], *, now: float, product: P
     if not 0.0 <= elapsed < DOUBLE_TAP_WINDOW:
         return False
     settled = data.get(PURCHASE_SETTLED_PRODUCT_KEY)
-    if not isinstance(settled, str):
+    if isinstance(settled, str) and settled != product.value:
+        return False
+    settled_rail = data.get(PURCHASE_SETTLED_RAIL_KEY)
+    if not isinstance(settled_rail, str):
         return True
-    return settled == product.value
+    return settled_rail == (rail or "")
 
 
 async def _fulfilment_failed(
     callback: CallbackQuery,
-    deps: BotDeps,
     language: Language,
-    result: Err,
+    error: BayramError,
     redraw: Callable[[], Awaitable[None]],
 ) -> None:
     """The write failed after the rail said paid. Say why, redraw, and remember NOTHING.
@@ -828,8 +1006,8 @@ async def _fulfilment_failed(
     money DID move on this path and "nothing was charged" would be false. The typed error
     says what actually happened, in the customer's language.
     """
-    _LOG.error("a paid purchase could not be fulfilled", extra=result.error.to_log_dict())
-    await say(callback, error_text(result.error, language))
+    _LOG.error("a paid purchase could not be fulfilled", extra=error.to_log_dict())
+    await say(callback, error_text(error, language))
     await redraw()
 
 
@@ -845,7 +1023,7 @@ def _balance_scope(callback: CallbackQuery) -> str:
     fallback cannot itself mint a fresh key on every press.
     """
     message = callback.message
-    return "balance" if message is None else f"balance:{message.message_id}"
+    return balance_scope(None if message is None else message.message_id)
 
 
 def _resumable_order_id(telegram_user_id: int, draft: WizardDraft) -> UUID | None:
@@ -869,12 +1047,14 @@ def _resumable_order_id(telegram_user_id: int, draft: WizardDraft) -> UUID | Non
     the payment and leaves them a button, which is what this product did for every purchase
     before the resume existed.
     """
-    if isinstance(draft.to_brief(), Err) or draft.lyrics is None:
-        return None
-    return order_id_for(telegram_user_id, draft)
+    # The two gates are ``app.ordering.gates.check_draft`` — the very function the Confirm
+    # press runs (WEB_AND_MINI_APP_BUILD_PLAN §4.1), so the two can no longer drift apart.
+    return resumable_order_id(telegram_user_id, draft)
 
 
-def _idempotency_key(telegram_user_id: int, scope: str, *, product: Product, seq: int) -> str:
+def _idempotency_key(
+    telegram_user_id: int, scope: str, *, product: Product, seq: int, rail: str | None = None
+) -> str:
     """The string a retry and a half-written purchase collapse onto.
 
     Shaped ``topup:{tg}:{scope}:{seq}`` and ``plan:starter:{tg}:{scope}:{seq}``. The product
@@ -901,9 +1081,18 @@ def _idempotency_key(telegram_user_id: int, scope: str, *, product: Product, seq
     Those two are the module docstring's second section, and they are closed by
     :data:`PURCHASE_SETTLED_UPDATES_KEY` and :data:`PURCHASE_SETTLED_AT_KEY` rather than
     here. Reading this function as the whole defence is how the gap got shipped.
+
+    **A button that names a rail gets a rail-qualified key**, ``…:{seq}:{rail}``
+    (``DECISIONS.md D28``). A redirect rail never bumps ``seq`` (:func:`_remember_pending`),
+    so without the suffix the Payme button pressed after the generic one in the same scope
+    re-minted the generic press's key — and the intent store, keyed on it, handed back the
+    OTHER rail's intent. The generic buttons name no rail and keep the unsuffixed key, so
+    every key minted before this change still collapses onto the same intent.
     """
-    prefix = "topup" if product is Product.SINGLE else f"plan:{product.value}"
-    return f"{prefix}:{telegram_user_id}:{scope}:{seq}"
+    # Minted by ``app.checkout.keys.idempotency_key`` (WEB_AND_MINI_APP_BUILD_PLAN §4.1),
+    # the same strings byte for byte; this name stays because the tests and the docstrings
+    # above reach the key through it.
+    return idempotency_key(telegram_user_id, scope, product=product, seq=seq, rail=rail)
 
 
 def build_router() -> Router:
@@ -933,6 +1122,22 @@ def build_router() -> Router:
         handle_subscribe, Wizard.confirm, NavCB.filter(F.action == NavAction.SUBSCRIBE)
     )
     router.callback_query.register(
+        handle_pay_payme, Wizard.confirm, NavCB.filter(F.action == NavAction.PAY_PAYME)
+    )
+    router.callback_query.register(
+        handle_subscribe_payme, Wizard.confirm, NavCB.filter(F.action == NavAction.SUBSCRIBE_PAYME)
+    )
+    router.callback_query.register(
+        handle_pay_checkoutuz,
+        Wizard.confirm,
+        NavCB.filter(F.action == NavAction.PAY_CHECKOUTUZ),
+    )
+    router.callback_query.register(
+        handle_subscribe_checkoutuz,
+        Wizard.confirm,
+        NavCB.filter(F.action == NavAction.SUBSCRIBE_CHECKOUTUZ),
+    )
+    router.callback_query.register(
         handle_pay_from_balance,
         ~StateFilter(Wizard.submitting),
         NavCB.filter(F.action == NavAction.PAY),
@@ -941,5 +1146,25 @@ def build_router() -> Router:
         handle_subscribe_from_balance,
         ~StateFilter(Wizard.submitting),
         NavCB.filter(F.action == NavAction.SUBSCRIBE),
+    )
+    router.callback_query.register(
+        handle_pay_payme_from_balance,
+        ~StateFilter(Wizard.submitting),
+        NavCB.filter(F.action == NavAction.PAY_PAYME),
+    )
+    router.callback_query.register(
+        handle_subscribe_payme_from_balance,
+        ~StateFilter(Wizard.submitting),
+        NavCB.filter(F.action == NavAction.SUBSCRIBE_PAYME),
+    )
+    router.callback_query.register(
+        handle_pay_checkoutuz_from_balance,
+        ~StateFilter(Wizard.submitting),
+        NavCB.filter(F.action == NavAction.PAY_CHECKOUTUZ),
+    )
+    router.callback_query.register(
+        handle_subscribe_checkoutuz_from_balance,
+        ~StateFilter(Wizard.submitting),
+        NavCB.filter(F.action == NavAction.SUBSCRIBE_CHECKOUTUZ),
     )
     return router

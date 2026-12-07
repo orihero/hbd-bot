@@ -115,6 +115,10 @@ async def handle_back(callback: CallbackQuery, state: FSMContext) -> None:
     # customer from the words to the voice question — a step they have not reached — and
     # from the genre to a NOTE screen their path does not contain.
     target = previous_step(current, is_own_lyrics=draft.is_own_lyrics) or current
+    if current is WizardStep.NAME_CONFIRM:
+        # A confirmation screen left over from before it was removed: it is in no order, so
+        # it has no predecessor, and Back on it meant "let me look at the name again".
+        target = WizardStep.NAME
     _LOG.info(
         "wizard back",
         extra={
@@ -127,7 +131,11 @@ async def handle_back(callback: CallbackQuery, state: FSMContext) -> None:
 
 
 async def handle_retype(callback: CallbackQuery, state: FSMContext) -> None:
-    """Drop the resolved name and ask for it again. Nothing else in the draft is touched."""
+    """Drop the resolved name and ask for it again. Nothing else in the draft is touched.
+
+    No screen draws this button since the name confirmation was removed; it stays for the
+    ones still on customers' message rolls, which would otherwise match no filter.
+    """
     await callback.answer()
     if await _refuse_while_running(callback, state):
         return
@@ -177,9 +185,6 @@ async def handle_report_problem(callback: CallbackQuery, state: FSMContext, deps
     and ``source`` plus a null ``order_id`` is how an operator tells them apart.
     """
     await callback.answer()
-    # Said as a NEW message rather than edited over the screen it was tapped from: that
-    # screen is the closing message, and it carries both the order number and the button
-    # for the next song.
     await open_ticket(
         callback, state, deps, source=SupportTicketSource.DELIVERY_BUTTON, order_id=None
     )

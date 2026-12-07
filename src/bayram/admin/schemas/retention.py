@@ -92,6 +92,11 @@ class SweepCounts(ApiModel):
     #: model, and worth watching more than any of them: the table takes a row per account per
     #: campaign, so this is where a sweep falling behind becomes visible first.
     broadcast_recipients_deleted: int = 0
+    #: The web surface's three clocks (revision 0043, WEB_AND_MINI_APP_BUILD_PLAN §4.4).
+    #: Defaulted so a run stored before the web tables existed still projects onto this model.
+    share_links_deleted: int = 0
+    web_drafts_deleted: int = 0
+    web_sessions_deleted: int = 0
 
     @property
     def total(self) -> int:
@@ -232,6 +237,9 @@ def _counts(row: PurgeRunRow) -> SweepCounts:
         payme_rpc_rows_deleted=row.payme_rpc_rows_deleted,
         payment_intents_deleted=row.payment_intents_deleted,
         broadcast_recipients_deleted=row.broadcast_recipients_deleted,
+        share_links_deleted=row.share_links_deleted,
+        web_drafts_deleted=row.web_drafts_deleted,
+        web_sessions_deleted=row.web_sessions_deleted,
     )
 
 

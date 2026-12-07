@@ -146,6 +146,8 @@ class RecordingSession(BaseSession):
             return self.responses[name]
         if name == "AnswerCallbackQuery":
             return True
+        if name == "GetUserProfilePhotos":
+            return profile_photos(total_count=0)
         return self._message_for(method)
 
     async def stream_content(
@@ -397,6 +399,9 @@ class RecordingCheckout:
         self.requests: list[PurchaseRequest] = []
         #: Reference minted per IDEMPOTENCY KEY, not per call. See the class docstring.
         self.opened: dict[str, str] = {}
+        #: The per-method pages every receipt carries (checkout.uz's ``_pay_via``). Empty by
+        #: default, so every existing test's receipt is unchanged.
+        self.pay_options: tuple[tuple[str, str], ...] = ()
 
     async def charge(self, request: PurchaseRequest) -> Result[Purchase]:
         self.requests.append(request)
@@ -414,6 +419,7 @@ class RecordingCheckout:
                 currency=request.currency,
                 is_paid=self.is_paid,
                 checkout_url=link,
+                pay_options=self.pay_options,
             )
         )
 
@@ -561,7 +567,7 @@ def _fresh_profile(telegram_user_id: int, ui_language: Language) -> UserProfile:
         avatar_stored_at=None,
         language_chosen_at=FIXED_MOMENT,
         phone_shared_at=None,
-        onboarded_at=None,
+        onboarded_at=FIXED_MOMENT,
         created_at=FIXED_MOMENT,
         updated_at=FIXED_MOMENT,
     )
@@ -666,7 +672,8 @@ class FakeProfiles:
             else replace(
                 existing,
                 ui_language=ui_language,
-                language_chosen_at=FIXED_MOMENT,
+                language_chosen_at=existing.language_chosen_at or FIXED_MOMENT,
+                onboarded_at=existing.onboarded_at or FIXED_MOMENT,
                 updated_at=FIXED_MOMENT,
             )
         )
@@ -858,6 +865,17 @@ def dispatcher(deps: BotDeps, storage: MemoryStorage) -> Dispatcher:
 def state(storage: MemoryStorage) -> FSMContext:
     key = StorageKey(bot_id=BOT_ID, chat_id=CHAT_ID, user_id=USER_ID)
     return FSMContext(storage=storage, key=key)
+
+
+def without_layout(data: dict[str, Any]) -> dict[str, Any]:
+    """FSM data minus the chat-layout ids ``bot.cleanup`` keeps (``TRACKING_KEYS``).
+
+    Those record which of the bot's messages are still on the chat — not session state — so a
+    test about what a session REMEMBERS compares the dict without them.
+    """
+    from bayram.bot.cleanup import TRACKING_KEYS
+
+    return {key: value for key, value in data.items() if key not in TRACKING_KEYS}
 
 
 # ---------------------------------------------------------------------------

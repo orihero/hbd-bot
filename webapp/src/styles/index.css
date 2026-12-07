@@ -1,0 +1,114 @@
+@import "@fontsource-variable/nunito";
+@import "./tokens.css";
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  min-height: 100%;
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-family: var(--font-sans);
+  font-size: 16px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  overflow-x: hidden;
+}
+
+#root {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
+
+/*
+ * Inside the Telegram Mini App (platform/telegram.ts). Fullscreen on phones puts the status bar
+ * and Telegram's close/menu buttons over the page; the SDK publishes their heights as
+ * --tg-safe-area-inset-* (the device) and --tg-content-safe-area-inset-* (Telegram's own
+ * controls). Outside fullscreen they are 0 and nothing below changes.
+ */
+html[data-platform="telegram"] {
+  --tg-top-inset: calc(
+    var(--tg-safe-area-inset-top, 0px) + var(--tg-content-safe-area-inset-top, 0px)
+  );
+}
+
+html[data-platform="telegram"] #root {
+  padding-top: var(--tg-top-inset);
+  padding-bottom: var(--tg-safe-area-inset-bottom, 0px);
+  padding-left: var(--tg-safe-area-inset-left, 0px);
+  padding-right: var(--tg-safe-area-inset-right, 0px);
+}
+
+/* The band behind the status bar and Telegram's buttons: the header colour the windowed Mini
+   App showed (--tg-header), so the buttons keep their contrast and content scrolls under it. */
+html[data-platform="telegram"] body::before {
+  content: "";
+  position: fixed;
+  inset: 0 0 auto;
+  height: var(--tg-top-inset);
+  background: var(--tg-header, var(--color-accent));
+  z-index: 100;
+  pointer-events: none;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+}
+
+a {
+  color: var(--color-accent);
+}
+
+img {
+  max-width: 100%;
+}
+
+/* One visible focus ring for everything the keyboard can reach. */
+:focus-visible {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.visually-hidden {
+  position: absolute !important;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

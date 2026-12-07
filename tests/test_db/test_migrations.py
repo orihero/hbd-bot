@@ -154,12 +154,58 @@ _BOT_CHATS_TABLE: Final[str] = "bot_chats"
 #: because that test compares NAMES in one direction only.
 _SELECTED_SUPPORT_GROUP_INDEX: Final[str] = "ix_bot_chats_selected_support_group"
 
+#: The table revision ``0030`` adds: one row per checkout.uz payment link. Named by hand for the
+#: reason stated on ``_EXPECTED_TABLES``, and the stake is the poller. checkout.uz's webhook is
+#: unsigned and never retried, so this table is the ONLY record of which orders a worker must
+#: still ask checkout.uz about — and every test that proves a paid order is granted exactly once
+#: builds its schema with ``create_all``. An unregistered model would leave that suite green
+#: against a database where no payment link was ever recorded.
+_CHECKOUTUZ_PAYMENTS_TABLE: Final[str] = "checkoutuz_payments"
+#: The poller's composite index, hand-named in the model and in revision 0030. Asserted by name
+#: AND by shape, the way the support card latch is: the generic comparison checks names in one
+#: direction only, and an index on the wrong columns would leave both poll reads full scans.
+_CHECKOUTUZ_POLL_INDEX: Final[str] = "ix_checkoutuz_payments_state_valid_until"
+
 #: The revision that adds the lyric the customer approves in the wizard, and the one it
 #: builds on. Named here because both halves of the product depend on this column existing
 #: before the wizard ships: without it the worker silently sings a lyric nobody approved.
 _APPROVED_LYRICS_REVISION: Final[str] = "0003"
 _REVISION_BEFORE_APPROVED_LYRICS: Final[str] = "0002"
 _APPROVED_LYRICS_COLUMN: Final[str] = "approved_lyrics"
+
+#: The revision that records every Rahmat invoice behind an intent (§4.0 F5), and the
+#: production head it chains from. Numbered 0040 after 0030 by the branch rule in
+#: ``WEB_AND_MINI_APP_BUILD_PLAN §8``: nothing here enforces contiguous numbers, only one head.
+#: Named by hand for the reason stated on ``_EXPECTED_TABLES``, and the stake is the poller:
+#: this table is the ONLY record of which Multicard invoices a worker must ask about when a
+#: callback was lost, and every test proving a recovered payment is granted exactly once builds
+#: its schema with ``create_all``.
+_RHMT_INVOICES_REVISION: Final[str] = "0040"
+_REVISION_BEFORE_RHMT_INVOICES: Final[str] = "0030"
+_RHMT_INVOICES_TABLE: Final[str] = "rhmt_invoices"
+
+#: The web surface's data model (WEB_AND_MINI_APP_BUILD_PLAN §4.4), numbered on from 0040 by
+#: the same branch rule. 0041 adds columns only; 0042 and 0043 add tables. Named by hand for
+#: the reason stated on ``_EXPECTED_TABLES``.
+_SALE_CHANNELS_REVISION: Final[str] = "0041"
+_SHARE_LINKS_REVISION: Final[str] = "0042"
+_WEB_DRAFTS_REVISION: Final[str] = "0043"
+_SALE_CHANNEL_COLUMNS: Final[dict[str, set[str]]] = {
+    "orders": {"channel", "attribution_id"},
+    "payment_intents": {"channel"},
+    "users": {"bot_chat_started_at"},
+}
+_SHARE_LINK_TABLES: Final[frozenset[str]] = frozenset({"share_links", "share_link_stats"})
+_WEB_SESSION_TABLES: Final[frozenset[str]] = frozenset({"web_drafts", "web_sessions"})
+#: The Mini App's bearer marker (revision 0045, WEB_AND_MINI_APP_BUILD_PLAN §11): a column a
+#: LATER revision adds to a table 0043 created, so 0043's own schema check leaves it out.
+_WEB_SESSION_CHANNEL_REVISION: Final[str] = "0045"
+_LATER_COLUMNS: Final[dict[str, set[str]]] = {"web_sessions": {"channel"}}
+_WEB_PURGE_COUNTERS: Final[set[str]] = {
+    "share_links_deleted",
+    "web_drafts_deleted",
+    "web_sessions_deleted",
+}
 
 
 def _config() -> Config:
@@ -527,6 +573,31 @@ def test_the_bot_chats_table_is_registered_as_well_as_migrated() -> None:
     )
 
 
+def test_the_checkoutuz_payments_table_is_registered_as_well_as_migrated() -> None:
+    """Revision 0030 creates ``checkoutuz_payments``; a model has to declare it too.
+
+    The same companion the registration tests above are, and the same blind spot in
+    ``_EXPECTED_TABLES``: a model file that exists but is never imported in
+    ``db/models/__init__.py`` is invisible to ``Base.metadata``, so it drops out of BOTH sides
+    of every comparison in this module at once.
+
+    Named rather than left to the derived comparison because of what the table is FOR. A
+    checkout.uz link outlives nothing on our side but this row: the webhook is unsigned and
+    never retried, so the poller walking this table is the only path by which a payment made on
+    checkout.uz's page becomes a song. An unregistered model would leave every settlement test
+    green against a database with no payment links in it — and the symptom in production would
+    be customers who paid and were never granted anything.
+    """
+    # Arrange / Act
+    registered = set(Base.metadata.tables)
+
+    # Assert
+    assert _CHECKOUTUZ_PAYMENTS_TABLE in registered, (
+        f"{_CHECKOUTUZ_PAYMENTS_TABLE} is created by revision 0030 but no model declares it; "
+        "import CheckoutUzPaymentRow in src/bayram/db/models/__init__.py"
+    )
+
+
 def test_the_approved_lyrics_revision_is_reachable_from_head() -> None:
     # Arrange — walk_revisions starts at head, so membership proves the chain resolves.
     script = ScriptDirectory.from_config(_config())
@@ -750,6 +821,27 @@ def test_the_support_group_selection_index_is_unique_and_partial(
     )
 
 
+def test_the_checkoutuz_poll_index_spans_state_then_the_link_clock(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Both poll reads filter ``state = 'pending'`` and range over ``link_valid_until``.
+
+    The leading column is the equality and the second the range, which is the only order in
+    which one index serves both :func:`bayram.db.checkoutuz_sql.pollable_payments` and
+    :func:`bayram.db.checkoutuz_sql.final_check_payments`. Not unique: many links share a state.
+    """
+    # Arrange
+    url = _sqlite_url(tmp_path, "checkoutuz.db")
+    _upgrade(url, monkeypatch)
+
+    # Act
+    indexes = _index_columns_of(url, _CHECKOUTUZ_PAYMENTS_TABLE)
+
+    # Assert
+    assert indexes[_CHECKOUTUZ_POLL_INDEX] == (("state", "link_valid_until"), False)
+    assert indexes["ix_checkoutuz_payments_intent_id"] == (("intent_id",), False)
+
+
 def test_upgrade_then_downgrade_leaves_no_tables_behind(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -799,6 +891,138 @@ def test_the_approved_lyrics_column_is_added_and_dropped_by_its_own_revision(
     assert _APPROVED_LYRICS_COLUMN not in before
     assert after == before | {_APPROVED_LYRICS_COLUMN}
     assert reverted == before
+
+
+def test_the_rhmt_invoices_table_is_registered_as_well_as_migrated() -> None:
+    # Arrange / Act
+    registered = set(Base.metadata.tables)
+
+    # Assert
+    assert _RHMT_INVOICES_TABLE in registered, (
+        f"{_RHMT_INVOICES_TABLE} is created by revision 0040 but no model declares it; "
+        "import RhmtInvoiceRow in src/bayram/db/models/__init__.py"
+    )
+
+
+def test_the_rhmt_invoices_table_is_added_and_dropped_by_its_own_revision(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange — stop at the production head, one revision short of the table.
+    url = _sqlite_url(tmp_path, "rhmt.db")
+    _upgrade(url, monkeypatch, to=_REVISION_BEFORE_RHMT_INVOICES)
+    before = _schema_of(url)
+
+    # Act
+    _upgrade(url, monkeypatch, to=_RHMT_INVOICES_REVISION)
+    after = _schema_of(url)
+    _downgrade(url, monkeypatch, to=_REVISION_BEFORE_RHMT_INVOICES)
+    reverted = _schema_of(url)
+
+    # Assert — exactly one new table, no other table touched (``payment_intents`` included:
+    # an earlier draft of this fix put the uuid there, and could hold only one per intent).
+    assert _RHMT_INVOICES_TABLE not in before
+    assert set(after) == set(before) | {_RHMT_INVOICES_TABLE}
+    assert {name: columns for name, columns in after.items() if name in before} == before
+    assert after[_RHMT_INVOICES_TABLE] == {
+        column.name for column in Base.metadata.tables[_RHMT_INVOICES_TABLE].columns
+    }
+    assert reverted == before
+
+
+def test_the_web_tables_are_registered_as_well_as_migrated() -> None:
+    # Arrange / Act
+    missing = sorted((_SHARE_LINK_TABLES | _WEB_SESSION_TABLES) - set(Base.metadata.tables))
+
+    # Assert
+    assert missing == [], (
+        f"{missing} are created by revisions 0042-0043 but no model declares them; "
+        "import them in src/bayram/db/models/__init__.py"
+    )
+
+
+def test_the_sale_channel_columns_are_added_and_dropped_by_their_own_revision(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    url = _sqlite_url(tmp_path, "channels.db")
+    _upgrade(url, monkeypatch, to=_REVISION_BEFORE_RHMT_INVOICES)
+    _upgrade(url, monkeypatch, to=_RHMT_INVOICES_REVISION)
+    before = _schema_of(url)
+
+    # Act
+    _upgrade(url, monkeypatch, to=_SALE_CHANNELS_REVISION)
+    after = _schema_of(url)
+    _downgrade(url, monkeypatch, to=_RHMT_INVOICES_REVISION)
+    reverted = _schema_of(url)
+
+    # Assert — columns only, no table; payment_intents.rhmt_uuid deliberately absent (0040's
+    # rhmt_invoices already holds every invoice uuid).
+    assert set(after) == set(before)
+    for table, columns in _SALE_CHANNEL_COLUMNS.items():
+        assert after[table] == before[table] | columns
+    assert "rhmt_uuid" not in after["payment_intents"]
+    assert reverted == before
+
+
+def test_the_share_and_web_tables_are_added_and_dropped_by_their_own_revisions(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    url = _sqlite_url(tmp_path, "web.db")
+    _upgrade(url, monkeypatch, to=_SALE_CHANNELS_REVISION)
+    before = _schema_of(url)
+
+    # Act
+    _upgrade(url, monkeypatch, to=_SHARE_LINKS_REVISION)
+    with_links = _schema_of(url)
+    _upgrade(url, monkeypatch, to=_WEB_DRAFTS_REVISION)
+    with_web = _schema_of(url)
+    _downgrade(url, monkeypatch, to=_SALE_CHANNELS_REVISION)
+    reverted = _schema_of(url)
+
+    # Assert
+    assert set(with_links) == set(before) | _SHARE_LINK_TABLES
+    assert set(with_web) == set(before) | _SHARE_LINK_TABLES | _WEB_SESSION_TABLES
+    assert with_web["purge_runs"] == before["purge_runs"] | _WEB_PURGE_COUNTERS
+    for table in _SHARE_LINK_TABLES | _WEB_SESSION_TABLES:
+        modelled = {c.name for c in Base.metadata.tables[table].columns}
+        assert with_web[table] == modelled - _LATER_COLUMNS.get(table, set())
+    assert reverted == before
+
+
+def test_the_web_session_channel_is_added_and_dropped_by_its_own_revision(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    url = _sqlite_url(tmp_path, "web-session-channel.db")
+    _upgrade(url, monkeypatch, to=_WEB_DRAFTS_REVISION)
+    before = _schema_of(url)
+
+    # Act
+    _upgrade(url, monkeypatch, to=_WEB_SESSION_CHANNEL_REVISION)
+    after = _schema_of(url)
+    _downgrade(url, monkeypatch, to=_WEB_DRAFTS_REVISION)
+    reverted = _schema_of(url)
+
+    # Assert
+    assert after["web_sessions"] == before["web_sessions"] | {"channel"}
+    assert after["web_sessions"] == {c.name for c in Base.metadata.tables["web_sessions"].columns}
+    assert reverted == before
+
+
+def test_the_live_share_link_index_is_unique_and_partial(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    url = _sqlite_url(tmp_path, "live-link.db")
+    _upgrade(url, monkeypatch)
+
+    # Act
+    indexes = _index_columns_of(url, "share_links")
+
+    # Assert — unique on order_id; the partial predicate is what lets revoked rows pile up.
+    assert indexes["uq_share_links_live_order_id"] == (("order_id",), True)
+    assert indexes["ix_share_links_short_code"] == (("short_code",), True)
 
 
 def test_the_migration_records_its_revision(

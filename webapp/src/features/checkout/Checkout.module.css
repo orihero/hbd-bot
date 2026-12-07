@@ -1,0 +1,251 @@
+/* W-4: single column on a phone, 7/5 split on desktop with the live lyric preview. */
+.page {
+  flex: 1;
+  width: 100%;
+  max-width: var(--page-max);
+  margin: 0 auto;
+  padding: var(--space-6) var(--gutter) var(--space-8);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 40px;
+  align-items: flex-start;
+}
+
+.main {
+  flex: 7 1 520px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+
+.back {
+  align-self: flex-start;
+  font-size: 0.875rem;
+  font-weight: 700;
+  color: var(--color-text-muted);
+  text-decoration: none;
+  min-height: 32px;
+}
+
+.headline {
+  margin: 0;
+  font-size: clamp(1.625rem, 4.5vw, 2.5rem);
+  line-height: 1.1;
+  font-weight: 900;
+  letter-spacing: -0.8px;
+  text-wrap: balance;
+}
+
+.summary {
+  padding: 18px 20px;
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-card);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  align-items: center;
+}
+
+.cover {
+  width: 72px;
+  height: 72px;
+  border-radius: 14px;
+  object-fit: cover;
+  flex: none;
+}
+
+.summaryText {
+  flex: 1 1 180px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.summaryTitle {
+  font-size: 1.125rem;
+  font-weight: 800;
+}
+
+.edit {
+  font-size: 0.875rem;
+  font-weight: 800;
+}
+
+.steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.step,
+.stepActive,
+.stepDone {
+  padding: var(--space-5);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-card);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.stepActive {
+  box-shadow: 0 0 0 2px var(--color-accent);
+}
+
+.stepHead {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.stepTitle {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 800;
+}
+
+.badge,
+.badgeDone {
+  width: 32px;
+  height: 32px;
+  flex: none;
+  border-radius: 16px;
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+  font-weight: 900;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.badgeDone {
+  background: var(--color-success);
+}
+
+.signedIn {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.rail {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px var(--space-4);
+  border-radius: 16px;
+  background: var(--color-surface-soft);
+}
+
+.railIcon {
+  width: 44px;
+  height: 44px;
+  flex: none;
+  border-radius: var(--radius-field);
+  background: var(--color-surface);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.375rem;
+}
+
+.railText {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.total {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  font-size: 1.125rem;
+}
+
+.totalAmount {
+  font-size: 1.875rem;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+}
+
+.trust {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-2) var(--space-6);
+  font-size: 0.8125rem;
+  color: var(--color-text-muted);
+}
+
+.preview {
+  flex: 5 1 320px;
+  min-width: 0;
+  padding: 28px;
+  border-radius: 24px;
+  background: var(--feature-bg);
+  color: var(--feature-text);
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  box-shadow: inset 0 0 0 2px var(--feature-line);
+}
+
+.previewHead {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.previewPlay {
+  width: 52px;
+  height: 52px;
+  flex: none;
+  border-radius: 26px;
+  background: var(--feature-line);
+  color: var(--feature-text-faint);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.previewText {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.previewText span {
+  font-size: 0.875rem;
+  color: var(--feature-text-faint);
+}
+
+.previewLabel {
+  font-size: 0.75rem;
+  font-weight: 900;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  color: var(--feature-accent);
+}
+
+.previewLines {
+  margin: 0;
+  font-size: 1.0625rem;
+  line-height: 1.6;
+  display: flex;
+  flex-direction: column;
+}
+
+.previewLines mark {
+  background: var(--color-mark-bg);
+  color: var(--color-mark-text);
+}

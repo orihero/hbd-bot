@@ -24,29 +24,39 @@ covering one half.
 from __future__ import annotations
 
 from collections.abc import Iterator
+from dataclasses import replace
+from typing import Final
 
 import pytest
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, ReplyKeyboardMarkup
 
-from bayram.bot.callbacks import LanguageSlot, NavAction, NavCB
+from bayram.bot.callbacks import EditAction, EditSongCB, LanguageSlot, NavAction, NavCB
 from bayram.bot.i18n import translate
 from bayram.bot.keyboards import (
+    ALL_PAY_METHODS_LABEL_KEY,
+    GO_STYLE,
     KEEP_NOTE_LABEL_KEY,
+    LEAVE_STYLE,
     MAX_REPLY_ROW_LABEL_CHARS,
     MAX_ROW_BUTTONS,
     MAX_ROW_LABEL_CHARS,
+    NAV_BUTTON_STYLES,
+    PAY_NOW_LABEL_KEY,
+    PAY_STYLE,
     SKIP_LABEL_KEY,
+    back_to_settings_keyboard,
     checkout_keyboard,
     checkout_link_keyboard,
     confirm_keyboard,
     contact_request_keyboard,
+    copy_lyrics_keyboard,
+    edit_options_keyboard,
     genre_keyboard,
     language_keyboard,
     lyrics_failed_keyboard,
     lyrics_keyboard,
     lyrics_writing_keyboard,
     main_menu_keyboard,
-    name_confirm_keyboard,
     name_prompt_keyboard,
     note_keyboard,
     occasion_keyboard,
@@ -55,6 +65,7 @@ from bayram.bot.keyboards import (
     post_delivery_keyboard,
     settings_keyboard,
     start_over_keyboard,
+    support_reasons_keyboard,
     vocal_gender_keyboard,
 )
 from bayram.bot.pricing import CheckoutOffer, Pricing
@@ -106,14 +117,16 @@ SAMPLE_CHECKOUT_URL = (
 )
 
 
-def sample_offer(*, is_plan_offered: bool) -> CheckoutOffer:
-    """A paywalled offer, with and without the plan button.
+def sample_offer(*, is_plan_offered: bool, rails: tuple[str, ...] = ("stub",)) -> CheckoutOffer:
+    """A paywalled offer, with and without the plan button, on one rail or several.
 
-    Both shapes are registered below because they are different KEYBOARDS — one row or
+    Both plan shapes are registered below because they are different KEYBOARDS — one row or
     two — and the second one is what a customer with a spent-but-running plan sees. A
     register that yielded only the two-button shape would leave the top-up screen
     unmeasured in all four locales, which is the exact gap ``every_keyboard`` exists to
-    close.
+    close. The rail sets are registered for the same reason: every named rail button carries
+    a price and a noun, and each one has to be measured against ``MAX_ROW_LABEL_CHARS`` and
+    the one-emoji-per-screen rule in every locale.
     """
     return CheckoutOffer(
         is_paywalled=True,
@@ -122,7 +135,20 @@ def sample_offer(*, is_plan_offered: bool) -> CheckoutOffer:
         plan_ends_on=None if is_plan_offered else "2026-04-20",
         is_plan_offered=is_plan_offered,
         pricing=SAMPLE_PRICING,
+        rails=rails,
     )
+
+
+#: Every wired rail, the shape with the most price buttons on one screen (``DECISIONS.md D28``).
+ALL_RAILS: Final[tuple[str, ...]] = ("rhmt", "payme", "checkoutuz")
+
+
+#: checkout.uz's ``_pay_via`` for the live merchant, in the order ``get_payment_methods``
+#: returned them on 2026-10-03 — seven methods, so the last row of the register carries one.
+SAMPLE_PAY_OPTIONS: tuple[tuple[str, str], ...] = tuple(
+    (method, f"https://checkout.uz/pay/550e8400-e29b-41d4-a716-446655440000/{method}")
+    for method in ("click", "payme", "card", "plum", "paylov", "xazna", "oson")
+)
 
 
 def every_keyboard(language: Language) -> Iterator[tuple[str, InlineKeyboardMarkup]]:
@@ -172,7 +198,6 @@ def every_keyboard(language: Language) -> Iterator[tuple[str, InlineKeyboardMark
     yield "note", note_keyboard(language)
     yield "note_with_a_note_already_written", note_keyboard(language, is_note_present=True)
     yield "name_prompt", name_prompt_keyboard(language)
-    yield "name_confirm", name_confirm_keyboard(language)
     yield "lyrics", lyrics_keyboard(language)
     yield "lyrics_the_customer_wrote", lyrics_keyboard(language, is_own_lyrics=True)
     yield "own_lyrics_prompt", own_lyrics_keyboard(language)
@@ -181,14 +206,53 @@ def every_keyboard(language: Language) -> Iterator[tuple[str, InlineKeyboardMark
     yield "confirm", confirm_keyboard(language)
     yield "checkout", checkout_keyboard(language, sample_offer(is_plan_offered=True))
     yield (
+        "checkout_dual_provider",
+        checkout_keyboard(language, sample_offer(is_plan_offered=True, rails=("rhmt", "payme"))),
+    )
+    yield (
+        "checkout_every_rail",
+        checkout_keyboard(language, sample_offer(is_plan_offered=True, rails=ALL_RAILS)),
+    )
+    yield (
+        "checkout_primary_rail_switched_off",
+        checkout_keyboard(
+            language,
+            replace(
+                sample_offer(is_plan_offered=True, rails=("payme", "checkoutuz")),
+                primary_rail="rhmt",
+            ),
+        ),
+    )
+    yield (
+        "checkout_every_rail_switched_off",
+        checkout_keyboard(language, sample_offer(is_plan_offered=True, rails=())),
+    )
+    yield (
         "checkout_with_a_plan_already_running",
         checkout_keyboard(language, sample_offer(is_plan_offered=False)),
     )
+    yield (
+        "checkout_with_a_plan_already_running_dual_provider",
+        checkout_keyboard(language, sample_offer(is_plan_offered=False, rails=("rhmt", "payme"))),
+    )
+    yield (
+        "checkout_with_a_plan_already_running_every_rail",
+        checkout_keyboard(language, sample_offer(is_plan_offered=False, rails=ALL_RAILS)),
+    )
     yield "checkout_link", checkout_link_keyboard(language, SAMPLE_CHECKOUT_URL)
+    yield (
+        "checkout_link_with_pay_methods",
+        checkout_link_keyboard(language, SAMPLE_CHECKOUT_URL, options=SAMPLE_PAY_OPTIONS),
+    )
+
     yield "start_over", start_over_keyboard(language)
     yield "paid_late", paid_late_keyboard(language)
     yield "post_delivery", post_delivery_keyboard(language)
+    yield "edit_options", edit_options_keyboard(language)
+    yield "copy_lyrics", copy_lyrics_keyboard(language, lyric_text="Sample lyrics")
+    yield "support_reasons", support_reasons_keyboard(language)
     yield "settings", settings_keyboard(language)
+    yield "back_to_settings", back_to_settings_keyboard(language)
 
 
 def every_reply_keyboard(language: Language) -> Iterator[tuple[str, ReplyKeyboardMarkup]]:
@@ -493,6 +557,7 @@ def test_post_delivery_offers_another_song_a_way_to_complain_and_the_way_home() 
     # done" rather than putting an exit between an order and a grievance
     assert [[button.callback_data for button in row] for row in markup.inline_keyboard] == [
         [NavCB(action=NavAction.MAKE_ANOTHER).pack()],
+        [EditSongCB(action=EditAction.MENU).pack()],
         [NavCB(action=NavAction.REPORT_PROBLEM).pack()],
         [NavCB(action=NavAction.TO_MENU).pack()],
     ]
@@ -641,6 +706,69 @@ def test_a_screen_whose_only_control_left_telegram_would_strand_the_customer() -
     assert [data for _, data in offered] == ["", NavCB(action=NavAction.TO_MENU).pack()]
 
 
+@pytest.mark.parametrize("language", list(Language))
+def test_pay_methods_are_url_buttons_two_per_row_then_all_methods_then_home(
+    language: Language,
+) -> None:
+    """checkout.uz's per-method pages: brand-named URL buttons, then the general page, then 🏠."""
+    # Arrange / Act
+    rows = checkout_link_keyboard(
+        language, SAMPLE_CHECKOUT_URL, options=SAMPLE_PAY_OPTIONS
+    ).inline_keyboard
+
+    # Assert
+    *methods, every, home = rows
+    assert [[button.text for button in row] for row in methods] == [
+        ["Click", "Payme"],
+        ["Uzcard / Humo", "Plum"],
+        ["Paylov", "Xazna"],
+        ["OSON"],
+    ]
+    assert [button.url for row in methods for button in row] == [
+        url for _, url in SAMPLE_PAY_OPTIONS
+    ]
+    assert all(button.callback_data is None for row in methods for button in row)
+    for row in methods:
+        assert row_width(row) <= MAX_ROW_LABEL_CHARS, [button.text for button in row]
+    assert [(button.text, button.url) for button in every] == [
+        (translate(ALL_PAY_METHODS_LABEL_KEY, language), SAMPLE_CHECKOUT_URL)
+    ]
+    assert row_width(every) <= MAX_ROW_LABEL_CHARS
+    assert [button.callback_data for button in home] == [NavCB(action=NavAction.TO_MENU).pack()]
+    assert translate(PAY_NOW_LABEL_KEY, language) not in [
+        button.text for row in rows for button in row
+    ]
+
+
+def test_an_unknown_pay_method_is_drawn_under_its_own_key() -> None:
+    """A method checkout.uz adds tomorrow still gets a button, named after its slug."""
+    # Arrange / Act
+    rows = checkout_link_keyboard(
+        Language.EN, SAMPLE_CHECKOUT_URL, options=(("newpay", "https://checkout.uz/pay/x/newpay"),)
+    ).inline_keyboard
+
+    # Assert
+    assert [(button.text, button.url) for button in rows[0]] == [
+        ("Newpay", "https://checkout.uz/pay/x/newpay")
+    ]
+    assert len(rows) == 3
+
+
+@pytest.mark.parametrize("language", list(Language))
+def test_no_pay_methods_leaves_the_link_keyboard_exactly_as_it_was(language: Language) -> None:
+    """Payme and Rahmat pass no options; their keyboard must not move by a byte."""
+    # Arrange / Act
+    without = checkout_link_keyboard(language, SAMPLE_CHECKOUT_URL)
+    empty = checkout_link_keyboard(language, SAMPLE_CHECKOUT_URL, options=())
+
+    # Assert
+    assert empty.model_dump_json() == without.model_dump_json()
+    assert [[button.text for button in row] for row in without.inline_keyboard] == [
+        [translate(PAY_NOW_LABEL_KEY, language)],
+        [translate("button.to_menu", language)],
+    ]
+
+
 def test_the_writing_screen_can_be_escaped() -> None:
     """Forty-five seconds with nothing to press is indistinguishable from a hung bot."""
     # Arrange / Act
@@ -700,3 +828,96 @@ def test_every_keyboard_builder_is_covered() -> None:
         if not any(entry.startswith(name[: -len("_keyboard")]) for entry in covered)
     }
     assert not missing, f"keyboards built but never measured: {sorted(missing)}"
+
+
+# --- Button colour (Bot API 9.4 ``style``) ---------------------------------------------------
+
+
+def _nav_action(button: InlineKeyboardButton) -> NavAction | None:
+    data = button.callback_data or ""
+    return NavCB.unpack(data).action if data.startswith(NAV_PREFIX) else None
+
+
+@pytest.mark.parametrize("language", list(Language))
+def test_every_nav_button_wears_the_colour_its_action_is_given(language: Language) -> None:
+    """One action, one colour, on every screen — the policy lives in ``NAV_BUTTON_STYLES``.
+
+    Walks every keyboard rather than spot-checking one, so a builder that draws a nav button
+    by hand (as ``copy_lyrics_keyboard`` draws its CONFIRM) cannot quietly drop the colour.
+    """
+    for name, markup in every_keyboard(language):
+        for row in markup.inline_keyboard:
+            for button in row:
+                action = _nav_action(button)
+                if action is None:
+                    continue
+                assert button.style == NAV_BUTTON_STYLES.get(action), (name, action)
+
+
+def test_the_policy_is_go_and_pay_green_and_cancel_red() -> None:
+    """Pinned as values, so a change of colour is a decision someone makes in this file."""
+    assert GO_STYLE == "success"
+    assert PAY_STYLE == "success"
+    assert LEAVE_STYLE == "danger"
+    for action in (NavAction.CONFIRM, NavAction.LYRICS_OK, NavAction.MAKE_ANOTHER):
+        assert NAV_BUTTON_STYLES[action] == GO_STYLE
+    for action in (NavAction.PAY, NavAction.SUBSCRIBE, NavAction.PAY_PAYME):
+        assert NAV_BUTTON_STYLES[action] == PAY_STYLE
+    assert NAV_BUTTON_STYLES[NavAction.CANCEL] == LEAVE_STYLE
+    for action in (NavAction.BACK, NavAction.SKIP, NavAction.TO_MENU, NavAction.OWN_LYRICS):
+        assert action not in NAV_BUTTON_STYLES
+
+
+def test_the_confirm_and_checkout_screens_are_coloured() -> None:
+    confirm = confirm_keyboard(Language.EN).inline_keyboard
+    assert confirm[0][0].style == "success"
+    assert {b.style for b in confirm[-1] if _nav_action(b) is NavAction.CANCEL} == {"danger"}
+
+    checkout = checkout_keyboard(Language.EN, sample_offer(is_plan_offered=True))
+    pay_rows = [
+        b
+        for row in checkout.inline_keyboard
+        for b in row
+        if _nav_action(b) in (NavAction.PAY, NavAction.SUBSCRIBE)
+    ]
+    assert len(pay_rows) == 2
+    assert all(b.style == "success" for b in pay_rows)
+
+
+@pytest.mark.parametrize("with_options", [False, True])
+def test_every_pay_link_is_green(with_options: bool) -> None:
+    options = (("click", "https://pay.example/click"), ("payme", "https://pay.example/payme"))
+    markup = checkout_link_keyboard(
+        Language.EN, SAMPLE_CHECKOUT_URL, options=options if with_options else ()
+    )
+    links = [b for row in markup.inline_keyboard for b in row if b.url]
+    assert links
+    assert all(b.style == "success" for b in links)
+
+
+@pytest.mark.parametrize("language", list(Language))
+def test_answers_to_a_question_stay_the_default_colour(language: Language) -> None:
+    """Options are not a rainbow: only nav and pay buttons are ever coloured, and never blue."""
+    for name, markup in every_keyboard(language):
+        for row in markup.inline_keyboard:
+            for button in row:
+                if button.url is None and _nav_action(button) is None:
+                    assert button.style is None, (name, button.text)
+                assert button.style != "primary", (name, button.text)
+
+
+def test_the_menu_paints_only_the_way_to_a_song_green() -> None:
+    rows = main_menu_keyboard(Language.EN).keyboard
+    styles = {b.text: b.style for row in rows for b in row}
+    assert styles[translate("menu.generate", Language.EN)] == "success"
+    for key in ("menu.balance", "menu.settings", "menu.help"):
+        assert styles[translate(key, Language.EN)] is None
+
+
+def test_the_style_reaches_the_wire_as_a_plain_string() -> None:
+    """What Telegram is sent: ``"style": "success"``, and nothing at all on a plain button."""
+    row = confirm_keyboard(Language.EN).inline_keyboard
+    sent = row[0][0].model_dump(mode="json", exclude_none=True)
+    assert sent["style"] == "success"
+    back = next(b for b in row[-1] if _nav_action(b) is NavAction.BACK)
+    assert "style" not in back.model_dump(mode="json", exclude_none=True)

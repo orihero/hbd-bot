@@ -29,6 +29,7 @@ from uuid import UUID
 import pytest
 from aiogram import Bot
 from aiogram.exceptions import TelegramBadRequest
+from aiogram.methods import EditMessageText
 from arq.worker import Retry
 
 from bayram.bot.i18n import translate
@@ -350,9 +351,11 @@ async def test_a_ledger_that_refuses_the_settlement_still_lets_the_customer_hear
 
     # Assert — the run finished, the reason was said, and the failure was not swallowed
     assert summary["is_delivered"] is False
-    assert session.last_named("SendMessage").text == translate(
-        "error.content_not_allowed", order.brief.ui_language
-    )
+    # The reason is drawn over the progress message (the chat cleanup of rc7), not sent anew.
+    said = session.last_named("EditMessageText")
+    assert isinstance(said, EditMessageText)
+    assert said.message_id == MESSAGE_ID
+    assert said.text == translate("error.content_not_allowed", order.brief.ui_language)
     assert [r.message for r in caplog.records if r.levelname == "ERROR"].count(
         "the credit could not be settled; the debit stays open"
     ) == 1
@@ -430,9 +433,11 @@ async def test_a_ledger_that_raises_on_the_failure_path_still_says_why(
 
     # Assert — the reason arrived, and the swallowed exception was still made loud
     assert summary["is_delivered"] is False
-    assert session.last_named("SendMessage").text == translate(
-        "error.content_not_allowed", order.brief.ui_language
-    )
+    # The reason is drawn over the progress message (the chat cleanup of rc7), not sent anew.
+    said = session.last_named("EditMessageText")
+    assert isinstance(said, EditMessageText)
+    assert said.message_id == MESSAGE_ID
+    assert said.text == translate("error.content_not_allowed", order.brief.ui_language)
     assert [r.message for r in caplog.records if r.levelname == "ERROR"].count(
         "settling the credit raised; the debit stays open"
     ) == 1

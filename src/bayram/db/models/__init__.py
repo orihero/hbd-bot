@@ -21,7 +21,9 @@ from bayram.db.models.brief import BriefRow
 from bayram.db.models.broadcast import BroadcastRow
 from bayram.db.models.broadcast_body import BroadcastBodyRow
 from bayram.db.models.broadcast_recipient import BroadcastRecipientRow
+from bayram.db.models.channel_attribution import ChannelAttributionRow
 from bayram.db.models.chat_message import ChatMessageRow
+from bayram.db.models.checkoutuz_payment import CheckoutUzPaymentRow
 from bayram.db.models.credit_account import CreditAccountRow
 from bayram.db.models.credit_ledger import CreditLedgerRow
 from bayram.db.models.generation_attempt import GenerationAttemptRow
@@ -33,6 +35,8 @@ from bayram.db.models.payme_transaction import PaymeTransactionRow
 from bayram.db.models.payment_intent import PaymentIntentRow
 from bayram.db.models.plan_purchase import PlanPurchaseRow
 from bayram.db.models.purge_run import PurgeRunRow
+from bayram.db.models.rhmt_invoice import RhmtInvoiceRow
+from bayram.db.models.share_link import ShareLinkRow, ShareLinkStatsRow
 from bayram.db.models.support_ticket import SupportTicketRow
 from bayram.db.models.support_ticket_event import SupportTicketEventRow
 from bayram.db.models.topup_purchase import TopupPurchaseRow
@@ -41,6 +45,8 @@ from bayram.db.models.user_activity_snapshot import UserActivitySnapshotRow
 from bayram.db.models.user_profile import UserProfileRow
 from bayram.db.models.vendor_balance import VendorBalanceRow
 from bayram.db.models.vendor_usage import VendorUsageRow
+from bayram.db.models.web_draft import WebDraftRow
+from bayram.db.models.web_session import WebSessionRow
 
 __all__ = [
     "Base",
@@ -63,6 +69,12 @@ __all__ = [
     "PaymentIntentRow",
     "PaymeTransactionRow",
     "PaymeRpcLogRow",
+    "CheckoutUzPaymentRow",
+    "RhmtInvoiceRow",
+    "ShareLinkRow",
+    "ShareLinkStatsRow",
+    "WebDraftRow",
+    "WebSessionRow",
     "LyricBudgetRow",
     "PurgeRunRow",
     "VendorUsageRow",
@@ -73,6 +85,7 @@ __all__ = [
     "BroadcastRow",
     "BroadcastBodyRow",
     "BroadcastRecipientRow",
+    "ChannelAttributionRow",
     "SupportTicketRow",
     "SupportTicketEventRow",
 ]

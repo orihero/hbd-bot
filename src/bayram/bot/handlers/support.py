@@ -101,7 +101,6 @@ fine and is not the same thing.
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Final
@@ -122,16 +121,31 @@ from aiogram.types import (
     TelegramObject,
 )
 
-from bayram.bot.callbacks import SupportAction, SupportCB, read_reference
-from bayram.bot.delivery import MAX_MESSAGE_CHARS, is_blocked_by_customer, order_reference
+from bayram.bot.callbacks import (
+    SupportAction,
+    SupportCB,
+    SupportReason,
+    SupportReasonCB,
+    read_reference,
+)
+from bayram.bot.cleanup import SCREEN_MESSAGE_ID_KEY, retire_message, retire_message_id
+from bayram.bot.delivery import is_blocked_by_customer, order_reference
 from bayram.bot.deps import BotDeps
-from bayram.bot.handlers.common import COMMAND_PREFIX, Event, say, support_text
+from bayram.bot.handlers.common import COMMAND_PREFIX, Event, present, say, support_text
 from bayram.bot.i18n import escape_html, translate
+from bayram.bot.keyboards import support_reasons_keyboard
 from bayram.bot.middleware import resolve_language
+from bayram.bot.screens import Screen
 from bayram.bot.states import Wizard
 from bayram.bot.support_card import card_keyboard, render_card
-from bayram.bot_chats import BotChatDirectory, SupportGroupTarget
-from bayram.config import Settings
+from bayram.bot.support_relay import (
+    fit_to_one_message as _fit_to_one_message,
+)
+from bayram.bot.support_relay import (
+    post_card,
+    relay_text_for,
+    support_group_target,
+)
 from bayram.contracts import (
     Language,
     SupportTicketEventKind,
@@ -143,7 +157,6 @@ from bayram.contracts import (
 from bayram.logging import get_logger
 from bayram.support import (
     EventAuthor,
-    RelayAddressee,
     SupportTicketStore,
     TicketQuotaVerdict,
     TicketSnapshot,
@@ -184,9 +197,6 @@ MAX_BODY_CHARS: Final[int] = 4_096
 #: the suite. Cut here, where the value is made.
 MAX_STAFF_NAME_CHARS: Final[int] = 64
 
-#: The catalogue key the relay is rendered from, named so it is one string and so the locale
-#: contract's constant scan (``*_KEY`` holding a dotted literal) enrols it automatically.
-_RELAY_KEY: Final[str] = "support.ticket.reply"
 
 #: What the customer is told when their follow-up joined a ticket that already has a body.
 _FOLLOW_UP_KEY: Final[str] = "support.ticket.follow_up"
@@ -281,9 +291,6 @@ _COMMANDS_ARE_PRIVATE: Final[str] = (
     "account, and this room is other people. Send it to me in a direct message instead."
 )
 
-#: What a trimmed relay ends with, so a customer can tell a cut answer from a complete one.
-_RELAY_ELLIPSIS: Final[str] = "…"
-
 #: How a customer's follow-up appears in the group, under the card it belongs to.
 #:
 #: A literal rather than a catalogue key, and NOT named ``*_KEY``, because it is staff copy —
@@ -307,6 +314,20 @@ _FOLLOW_UP_CARD_TEMPLATE: Final[str] = (
 #: that MATTERS is the undelivered relay, and that one is always a message.
 _RELAY_ACK: Final[str] = "👌"
 
+REASON_PROMPTS: Final[dict[SupportReason, str]] = {
+    SupportReason.NAME_WRONG: "support.reason.name_prompt",
+    SupportReason.DISLIKED: "support.reason.disliked_prompt",
+    SupportReason.NOT_RECEIVED: "support.reason.not_received_prompt",
+    SupportReason.OTHER: "support.reason.other_prompt",
+}
+
+REASON_TAGS: Final[dict[str, str]] = {
+    SupportReason.NAME_WRONG.value: "Name spelled wrong",
+    SupportReason.DISLIKED.value: "Did not like the song",
+    SupportReason.NOT_RECEIVED.value: "Did not receive song",
+    SupportReason.OTHER.value: "Other",
+}
+
 
 # ---------------------------------------------------------------------------
 # Opening a ticket: the ⚠️ button, /support, and the ForceReply prompt
@@ -318,6 +339,7 @@ async def open_ticket(
     *,
     source: SupportTicketSource,
     order_id: UUID | None,
+    reason: SupportReason | None = None,
 ) -> None:
     """Write the row a complaint starts as, then ask for the words. The one entry point.
 
@@ -404,7 +426,7 @@ async def open_ticket(
             "has_order": order_id is not None,
         },
     )
-    await _ask_for_the_words(event, store, ticket, language=language, now=now)
+    await _ask_for_the_words(event, store, ticket, language=language, now=now, reason=reason)
 
 
 async def _quota_verdict(
@@ -484,6 +506,12 @@ async def _reprompt_the_open_ticket(
         _LOG.error(
             "the support re-prompt could not be recorded", extra=listening.error.to_log_dict()
         )
+        return True
+    # Only once the ticket listens on the NEW prompt: deleting the old one first would leave a
+    # window in which the ticket waits on a message that no longer exists.
+    old_prompt = ticket.prompt_message_id
+    if old_prompt is not None and old_prompt != prompt and event.bot is not None:
+        await retire_message_id(event.bot, telegram_user_id, old_prompt)
     return True
 
 
@@ -494,6 +522,7 @@ async def _ask_for_the_words(
     *,
     language: Language,
     now: datetime,
+    reason: SupportReason | None = None,
 ) -> None:
     """Send the ForceReply prompt and record which message the ticket is waiting on.
 
@@ -513,7 +542,12 @@ async def _ask_for_the_words(
     It is logged and nothing else is attempted: there is no second channel to apologise
     through, since the failure is precisely that we cannot message this chat.
     """
-    prompt = await _send_prompt(event, translate("support.ticket.prompt", language))
+    prompt_key = (
+        REASON_PROMPTS.get(reason, "support.ticket.prompt")
+        if reason is not None
+        else "support.ticket.prompt"
+    )
+    prompt = await _send_prompt(event, translate(prompt_key, language))
     if prompt is None:
         _LOG.error(
             "the support prompt could not be sent; the ticket is open and undescribed",
@@ -538,11 +572,10 @@ async def _send_prompt(event: Event, text: str) -> int | None:
     """Put the ForceReply up and return its ``message_id``, or ``None`` if it did not go.
 
     Mirrors :func:`~bayram.bot.handlers.common.say` — a new message, never an edit — and differs
-    from it in the one way this flow needs: it returns the sent message, because the whole
-    mechanism depends on knowing which message the customer will be replying to. ``say`` cannot
-    be reused for that reason and is deliberately not changed to return one; every other caller
-    of it has no use for the value, and a helper that returns something all but one caller
-    ignores is a helper whose return value goes unchecked.
+    from it in the one way this flow needs: the prompt must NOT be recorded as a notice.
+    ``say`` records what it sends so a later update retires it (``bot.cleanup``), and this
+    message is the one the customer replies to — ``ListeningTicket`` matches on its id, so it
+    has to stay until the reply has arrived (``_confirm_filed`` then edits it).
     """
     target = event.message if isinstance(event, CallbackQuery) else event
     if not isinstance(target, Message):
@@ -654,7 +687,13 @@ async def _handle_description(
     store = deps.support
     if store is None:  # pragma: no cover - the filter cannot match with no store
         return
-    body = (message.text or "").strip()[:MAX_BODY_CHARS]
+    raw_body = (message.text or "").strip()
+    data = await state.get_data()
+    reason_val = data.get("support_reason")
+    if reason_val and reason_val in REASON_TAGS:
+        raw_body = f"[{REASON_TAGS[reason_val]}]\n{raw_body}"
+        await state.update_data(support_reason=None)
+    body = raw_body[:MAX_BODY_CHARS]
     now = deps.clock()
     described = await store.describe_ticket(ticket.id, body=body, now=now)
     if is_err(described):
@@ -667,7 +706,9 @@ async def _handle_description(
         )
         return
     filled = described.value
-    await message.answer(translate("support.ticket.filed", language, ref=filled.public_ref))
+    await _confirm_filed(
+        message, ticket, translate("support.ticket.filed", language, ref=filled.public_ref)
+    )
     # Resolved AFTER the customer has been confirmed, and that ordering is the same one the
     # paragraph above states about the send: what the customer is owed became true when the row
     # was written. A directory read that fails, or a deployment where nobody has selected a
@@ -680,6 +721,27 @@ async def _handle_description(
         target=await support_group_target(deps.bot_chats),
         now=now,
     )
+
+
+async def _confirm_filed(message: Message, ticket: TicketSnapshot, text: str) -> None:
+    """Turn the ForceReply prompt the customer just answered into the "filed" sentence.
+
+    An EDIT, not a delete and not a new message: the question has been answered, so it should
+    not stay on the chat asking — but ``ListeningTicket`` matches follow-ups by the id of the
+    message they reply to, so the message itself must survive. A refused edit (too old, or
+    the prompt is gone) falls back to the plain reply this used to be.
+    """
+    prompt_id = ticket.prompt_message_id
+    if prompt_id is not None and message.bot is not None:
+        try:
+            await message.bot.edit_message_text(
+                chat_id=message.chat.id, message_id=prompt_id, text=text
+            )
+        except TelegramAPIError as exc:
+            _LOG.info("could not edit the support prompt", extra={"failure": repr(exc)})
+        else:
+            return
+    await message.answer(text)
 
 
 async def _handle_follow_up(
@@ -814,166 +876,6 @@ async def _reopen_by_answering(
 # ---------------------------------------------------------------------------
 # The group card
 # ---------------------------------------------------------------------------
-async def support_group_target(directory: BotChatDirectory | None) -> SupportGroupTarget | None:
-    """Where ticket cards go right now, or ``None`` when nothing should be posted.
-
-    **One function and not a lookup at each door**, because there are two doors — this module's
-    ``_handle_description`` and the worker's ``support_jobs._post_first_card`` — and all three
-    of the reasons not to post have to be answered identically by both. ``None`` folds together
-    a deployment with no directory wired, a directory that could not be read, and a deployment
-    where nobody has selected a group yet, and the folding is the decision: not one of the three
-    is a reason to fail a customer's complaint, and a door that told them apart would be a door
-    with three branches that all do the same thing.
-
-    **A read failure is a WARNING and not an error, and it is not retried here.** The ticket is
-    already written and the customer is already answered by the time this is asked; the worst
-    case is a card that has to be posted later by the panel's ``support:card_sync`` button,
-    which is the same recovery an outright Telegram refusal gets.
-
-    **It is asked EVERY TIME and the answer is never held.** See
-    :meth:`~bayram.bot_chats.BotChatDirectory.selected_support_group`: the feature exists so an
-    operator can move the inbox and watch it move, and a cache is precisely a window in which
-    the tickets keep arriving in the room they just stopped using.
-    """
-    if directory is None:
-        return None
-    found = await directory.selected_support_group()
-    if is_err(found):
-        _LOG.warning(
-            "the selected support group could not be read; no card will be posted",
-            extra=found.error.to_log_dict(),
-        )
-        return None
-    return found.value
-
-
-async def post_card(
-    bot: Bot | None,
-    store: SupportTicketStore,
-    settings: Settings,
-    ticket: TicketSnapshot,
-    *,
-    target: SupportGroupTarget | None,
-    now: datetime,
-) -> None:
-    """Put the ticket in front of staff, once, and never at the cost of the ticket.
-
-    Returns quietly in three ordinary cases, each of which is a configuration or a replay
-    rather than a fault: no group selected (``target is None``, which switches off ONLY this
-    leg — the row is written, the customer is answered, the panel board is populated), a
-    snapshot that already carries a card, and a lost race for the latch.
-
-    **The target is a PARAMETER and not something this function looks up**, which is what lets
-    the same sequence serve both doors: the bot resolves it from ``deps.bot_chats`` and the
-    worker's card-sync job from its own container, and neither has to hold a session factory
-    the other does not have. It is also what keeps the lookup honest about being per-call —
-    a function that resolved the target itself would be one refactor away from remembering it.
-
-    **``settings`` stays, and it is no longer the group.** The only thing read from it here is
-    ``support_panel_base_url``, the deep link on the card's button. The group and its topic left
-    the environment entirely (``SUPPORT_TICKETS_SPEC §3.8``); they are a ``bot_chats`` row an
-    operator selected, and there is no fallback to a setting because there is no setting.
-
-    **The order is send → claim → settle**, and the seam's docstring is honest about why the
-    claim cannot come first: Telegram issues the ``message_id`` in the response to
-    ``sendMessage``, so there is nothing to write before the call. What the latch still buys is
-    that exactly one racing sender's id is recorded, which is what the relay needs — one card
-    to listen to. The loser deletes the card it just sent, so the group does not accumulate
-    duplicates; if that delete fails, the surplus card is inert (its buttons carry the same
-    ticket id) and a staffer replying to it is answered by
-    :data:`_RELAY_NO_TICKET` rather than silently ignored.
-
-    Every failure path leaves the latch UNSET on purpose. An unposted ticket is visible on the
-    board, retryable by the panel's ``support:card_sync`` job, and answerable by an operator;
-    a ticket marked posted whose card never arrived is invisible to everybody.
-    """
-    if bot is None or target is None or ticket.is_posted:
-        return
-    sent = await _send_card(bot, settings, target, ticket)
-    if sent is None:
-        return
-    claimed = await store.claim_group_post(
-        ticket.id, group_chat_id=target.chat_id, group_message_id=sent
-    )
-    if is_err(claimed):
-        _LOG.error("the support card claim failed", extra=claimed.error.to_log_dict())
-        return
-    if not claimed.value:
-        await _undo_duplicate_card(bot, target.chat_id, sent, ticket)
-        return
-    settled = await store.settle_group_post(ticket.id, now=now)
-    if is_err(settled):
-        # The card is in the group and the id is recorded; only the clock is missing. That is
-        # a row worth being able to SEE — a message id with no ``group_posted_at`` is a send
-        # that crashed mid-flight — so it is logged and not repaired by guessing.
-        _LOG.error("the support card clock was not stamped", extra=settled.error.to_log_dict())
-
-
-async def _send_card(
-    bot: Bot, settings: Settings, target: SupportGroupTarget, ticket: TicketSnapshot
-) -> int | None:
-    """One ``sendMessage`` into the support group. ``None`` when Telegram refused it.
-
-    ``message_thread_id`` is ``None`` — which aiogram omits from the request entirely — unless
-    a forum topic was chosen with the group, because Telegram rejects the parameter with ``0``
-    on a group that is not a forum, and a rejected card is the failure this whole function is
-    shaped to avoid. ``bot_chats.thread_id`` is nullable rather than defaulted to zero for
-    exactly that reason, and :class:`~bayram.bot_chats.SupportGroupTarget` carries the chat and
-    the topic as ONE value so the two cannot be read from different places and disagree — as
-    two environment variables eventually would have, which is a card posted into a thread that
-    does not exist in the group it was sent to.
-
-    **Group sends deserve their own pacing budget, and they do not have one yet.** Telegram
-    rate-limits a SINGLE chat at roughly twenty messages a minute — far tighter than the ~30/s
-    across different chats that ``BAYRAM_BROADCAST_SEND_RATE_PER_S`` is sized against — and the
-    shared ``SendPacer`` bucket (``bayram:send:budget``) meters the TOKEN, not the chat. A burst
-    of tickets into one group can therefore earn a ``retry_after`` on the bot token, which
-    stops customer ORDERS and not merely tickets. Pacing that on its own key belongs in the
-    worker's send path (``bayram.runtime``), which owns the pacer; it is recorded here because
-    this is the call site that will cause it.
-    """
-    order_ref = order_reference(ticket.order_id) if ticket.order_id is not None else None
-    try:
-        sent = await bot.send_message(
-            chat_id=target.chat_id,
-            text=render_card(ticket, order_ref=order_ref),
-            reply_markup=card_keyboard(ticket, panel_base_url=settings.support_panel_base_url),
-            message_thread_id=target.thread_id,
-        )
-    except TelegramAPIError as exc:
-        _LOG.error(
-            "the support card could not be posted; the ticket is unaffected",
-            extra={
-                "ticket_id": str(ticket.id),
-                "public_ref": ticket.public_ref,
-                "failure": repr(exc),
-            },
-        )
-        return None
-    return sent.message_id
-
-
-async def _undo_duplicate_card(
-    bot: Bot, chat_id: int, message_id: int, ticket: TicketSnapshot
-) -> None:
-    """Take back a card that lost the latch. Best effort, and a failure is not an error.
-
-    The losing send is the one that must be withdrawn rather than the winner: the winner's id
-    is what the relay resolves a staff reply through, so deleting it would leave the ticket
-    listening on a message that no longer exists. A delete Telegram refuses (older than 48
-    hours, or the bot lacks the right) leaves a second, inert card in the group, which is
-    cosmetic — both cards carry the same ticket id in their buttons, and a reply to the wrong
-    one is answered rather than lost.
-    """
-    try:
-        await bot.delete_message(chat_id=chat_id, message_id=message_id)
-    except TelegramAPIError as exc:
-        _LOG.info(
-            "a duplicate support card could not be withdrawn",
-            extra={"ticket_id": str(ticket.id), "failure": repr(exc)},
-        )
-
-
 async def _rerender_card(callback: CallbackQuery, ticket: TicketSnapshot, *, base_url: str) -> None:
     """Redraw the card in place so it always reads as the ticket's current state.
 
@@ -1321,89 +1223,6 @@ async def handle_group_reply(
     else:
         await message.reply(_RELAY_FAILED if outcome.is_block else _RELAY_REFUSED)
     await _claim_by_answering(store, deps, ticket, author=author, now=now)
-
-
-def relay_text_for(ticket: RelayAddressee, body: str) -> str:
-    """The relay, rendered and GUARANTEED to fit in one Telegram message.
-
-    **The bound is computed against the FINISHED message and not against the raw body, which
-    is the whole fix.** The old code cut the staffer's words at
-    :data:`MAX_BODY_CHARS` — Telegram's own 4096 ceiling, and the right bound for the
-    ``support_tickets.body`` COLUMN — and then wrapped them in a header, a ``<blockquote>`` and
-    a closing line. Every one of those characters counts towards the same 4096, so a long
-    answer produced a message Telegram refused with a 400: the customer got nothing,
-    ``relayed_at`` stayed NULL, and the group was told the customer "may have blocked the bot",
-    sending the staffer to investigate a block that did not exist.
-
-    HTML escaping is the second reason the raw length cannot be the bound. ``translate``
-    escapes every parameter, so one ``&`` the staffer types becomes five characters and one
-    ``<`` becomes four; a body measured before escaping can be a fifth of its rendered size.
-    :func:`_fit_to_one_message` therefore measures the RENDERED string and trims the raw body
-    until it fits, which is correct whatever the template and the locale do.
-
-    Exported because it is testable without a Bot and because the worker's operator-reply job
-    (``bayram.runtime.support_jobs.relay_support_reply``) renders the same key and needs the
-    same bound; see the report filed with this change.
-
-    **And the parameter is :class:`~bayram.support.RelayAddressee` rather than
-    :class:`~bayram.support.TicketSnapshot` so that the export is actually usable, which is the
-    half that was missing.** The worker does not hold a snapshot: it reads the ticket through
-    the panel's own ``get_ticket``, so what it has is a
-    ``bayram.db.admin.views.SupportTicketListItem``, and for a while that type mismatch was the
-    whole reason the worker went on bounding the RAW body and shipping the defect this function
-    was written to remove. Only two fields are read here and both types carry them, so the seam
-    is a two-member structural protocol that ``mypy --strict`` checks at each call site — not a
-    widening to ``Any`` (which would make a rename of either field an ``AttributeError`` in the
-    one job that answers an unhappy customer) and not a second copy of
-    :func:`_fit_to_one_message` living in ``bayram.runtime``.
-    """
-    return _fit_to_one_message(
-        lambda words: translate(_RELAY_KEY, ticket.language, ref=ticket.public_ref, body=words),
-        body,
-    )
-
-
-def _fit_to_one_message(render: Callable[[str], str], body: str) -> str:
-    """Render ``body`` through ``render`` and trim it until the RESULT fits one message.
-
-    Trims the raw body and re-renders rather than truncating the rendered string, because the
-    rendered string contains HTML: cutting it can land inside ``&amp;`` or between ``<b>`` and
-    its close, and Telegram answers a malformed entity with the same 400 this exists to avoid.
-
-    **A binary search on the raw length rather than "subtract the overflow and retry", and the
-    difference is how much of the answer survives.** Escaping is not a constant cost per
-    character: an ``&`` becomes five characters and a plain letter stays one, so an overflow
-    measured in RENDERED characters says nothing about how many RAW ones to drop. Subtracting
-    it directly is correct but wildly over-eager on escape-heavy text — a body of four thousand
-    ampersands overflows by sixteen thousand and the first subtraction deletes the entire
-    message, handing the customer a header with nothing under it. The search keeps the longest
-    prefix that actually fits, at the cost of a dozen renders of a string we were about to
-    send anyway.
-
-    Monotone, which is what makes the search valid: the template and the escaper only ever ADD
-    characters, so the rendered length is non-decreasing in the raw prefix length. Terminates
-    in ``log2(len(body))`` steps.
-
-    The empty-body render is the floor — a header with nothing under it, which is still a
-    message the customer can act on — and is returned rather than raising even if it too is
-    over the ceiling, because refusing to send is the failure mode this whole function exists
-    to remove.
-    """
-    text = render(body)
-    if len(text) <= MAX_MESSAGE_CHARS:
-        return text
-    shortest = render("")
-    #: Invariant: ``low`` raw characters are known to fit and ``high`` is the largest count not
-    #: yet ruled out. ``low`` starts at zero because ``shortest`` is the fallback answer.
-    low, high = 0, len(body)
-    while low < high:
-        mid = (low + high + 1) // 2
-        candidate = render(body[:mid].rstrip() + _RELAY_ELLIPSIS)
-        if len(candidate) <= MAX_MESSAGE_CHARS:
-            shortest, low = candidate, mid
-        else:
-            high = mid - 1
-    return shortest
 
 
 @dataclass(frozen=True, slots=True)
@@ -1758,22 +1577,42 @@ async def handle_unresolved_group_callback(callback: CallbackQuery, inbox_is_her
 async def handle_open(
     callback: CallbackQuery, callback_data: SupportCB, state: FSMContext, deps: BotDeps
 ) -> None:
-    """The ⚠️ button under a delivered song, carrying the order it is about.
-
-    The id is read defensively (:func:`~bayram.bot.callbacks.read_reference`): a payload from an
-    older build, or one that never had an order, opens an order-less ticket rather than
-    refusing. A complaint filed against no particular song is still a complaint; refusing it to
-    protect a foreign key would be the product deciding its own bookkeeping matters more than
-    the customer's problem.
-    """
+    """The ⚠️ button under a delivered song: show reason selection buttons."""
     await callback.answer()
+    language = await resolve_language(state)
+    order_id = read_reference(callback_data.ref)
+    await present(
+        callback,
+        Screen(
+            translate("support.reasons.prompt", language),
+            support_reasons_keyboard(language, order_id=order_id),
+        ),
+    )
+
+
+async def handle_reason_chosen(
+    callback: CallbackQuery,
+    callback_data: SupportReasonCB,
+    state: FSMContext,
+    deps: BotDeps,
+) -> None:
+    """A complaint reason was chosen by the customer."""
+    await callback.answer()
+    await state.update_data(support_reason=callback_data.reason.value)
     await open_ticket(
         callback,
         state,
         deps,
         source=SupportTicketSource.DELIVERY_BUTTON,
         order_id=read_reference(callback_data.ref),
+        reason=callback_data.reason,
     )
+    # The reasons screen has been answered: the prompt (or the refusal) is below it now.
+    # Media-guarded, so a reason pressed on anything but that text screen leaves it alone.
+    if isinstance(callback.message, Message):
+        await retire_message(callback.message)
+        if (await state.get_data()).get(SCREEN_MESSAGE_ID_KEY) == callback.message.message_id:
+            await state.update_data({SCREEN_MESSAGE_ID_KEY: None})
 
 
 def build_router() -> Router:
@@ -1810,6 +1649,7 @@ def build_router() -> Router:
     router = Router(name="support")
     router.callback_query.filter(~StateFilter(Wizard.submitting))
     router.callback_query.register(handle_open, SupportCB.filter(F.action == SupportAction.OPEN))
+    router.callback_query.register(handle_reason_chosen, SupportReasonCB.filter())
     router.message.register(
         handle_customer_message, F.chat.type == ChatType.PRIVATE, ListeningTicket()
     )

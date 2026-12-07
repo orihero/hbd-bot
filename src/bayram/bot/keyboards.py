@@ -28,11 +28,13 @@ Three rules hold everywhere:
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Final
 from uuid import UUID
 
+from aiogram.enums import ButtonStyle
 from aiogram.types import (
+    CopyTextButton,
     InlineKeyboardButton,
     InlineKeyboardMarkup,
     KeyboardButton,
@@ -40,7 +42,10 @@ from aiogram.types import (
 )
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
+from bayram.app.catalog.choices import VOCAL_GENDER_CHOICES
 from bayram.bot.callbacks import (
+    EditAction,
+    EditSongCB,
     GenreCB,
     LanguageCB,
     LanguageSlot,
@@ -49,6 +54,8 @@ from bayram.bot.callbacks import (
     OccasionCB,
     SupportAction,
     SupportCB,
+    SupportReason,
+    SupportReasonCB,
     VocalGenderCB,
     pack_reference,
 )
@@ -61,7 +68,7 @@ from bayram.bot.i18n import (
     vocal_gender_label,
 )
 from bayram.bot.pricing import CheckoutOffer
-from bayram.contracts import Genre, Language, Occasion, VoiceGender
+from bayram.contracts import OFFERED_OCCASIONS, Genre, Language, Occasion
 
 __all__ = [
     "language_keyboard",
@@ -70,7 +77,6 @@ __all__ = [
     "vocal_gender_keyboard",
     "note_keyboard",
     "name_prompt_keyboard",
-    "name_confirm_keyboard",
     "lyrics_keyboard",
     "own_lyrics_keyboard",
     "lyrics_writing_keyboard",
@@ -81,9 +87,13 @@ __all__ = [
     "start_over_keyboard",
     "paid_late_keyboard",
     "post_delivery_keyboard",
+    "edit_options_keyboard",
+    "copy_lyrics_keyboard",
+    "support_reasons_keyboard",
     "main_menu_keyboard",
     "contact_request_keyboard",
     "settings_keyboard",
+    "back_to_settings_keyboard",
     "LANGUAGE_COLUMNS",
     "GENRE_COLUMNS",
     "OCCASION_COLUMNS",
@@ -94,6 +104,7 @@ __all__ = [
     "MAX_REPLY_ROW_LABEL_CHARS",
     "MENU_BUTTON_KEYS",
     "MENU_LABELS",
+    "RETIRED_MENU_LABELS",
     "MENU_GENERATE_LABEL_KEY",
     "MENU_BALANCE_LABEL_KEY",
     "MENU_SETTINGS_LABEL_KEY",
@@ -104,6 +115,13 @@ __all__ = [
     "KEEP_NOTE_LABEL_KEY",
     "SHARE_CONTACT_LABEL_KEY",
     "PAY_NOW_LABEL_KEY",
+    "ALL_PAY_METHODS_LABEL_KEY",
+    "PAY_METHOD_LABELS",
+    "pay_method_label",
+    "GO_STYLE",
+    "PAY_STYLE",
+    "LEAVE_STYLE",
+    "NAV_BUTTON_STYLES",
 ]
 
 #: Layout widths. Telegram truncates a row that is too wide on a narrow phone, and Uzbek
@@ -209,8 +227,31 @@ MENU_BUTTON_KEYS: Final[tuple[str, ...]] = (
 #: language still has yesterday's labels pinned and will press one. A set built per-request
 #: from the current language would route those presses to the fallback handler and answer
 #: "that session expired" to a button the bot itself drew.
-MENU_LABELS: Final[frozenset[str]] = frozenset(
-    translate(key, language) for key in MENU_BUTTON_KEYS for language in SUPPORTED_LANGUAGES
+#: Labels of menu buttons the product no longer draws but a customer may still have PINNED.
+#:
+#: Literal strings rather than catalogue keys, because their keys were deleted with the
+#: feature: these are the four renderings of the retired Teachers' Day promo button
+#: (``menu.teachers_day``, removed 2026-11-26). A persistent reply keyboard stays under the
+#: composer until a message carries a new one, so a customer whose last menu was drawn while
+#: the promo was on can still press it. Without this set that press is ordinary text again —
+#: and the name, the note and the pasted lyric all accept ordinary text, so the button's label
+#: would be stored as a fact about the recipient and sung. Folded into :data:`MENU_LABELS`
+#: so the menu router claims the press (and redraws the current menu, replacing the stale
+#: keyboard) and ``common.is_menu_label`` refuses it at every free-text step.
+RETIRED_MENU_LABELS: Final[frozenset[str]] = frozenset(
+    {
+        "👩‍🏫 Teachers' Day (-30%)",
+        "👩‍🏫 День учителя (-30%)",
+        "👩‍🏫 Ustozlar kuni (-30%)",
+        "👩‍🏫 Устозлар куни (-30%)",
+    }
+)
+
+MENU_LABELS: Final[frozenset[str]] = (
+    frozenset(
+        translate(key, language) for key in MENU_BUTTON_KEYS for language in SUPPORTED_LANGUAGES
+    )
+    | RETIRED_MENU_LABELS
 )
 
 #: Label keys that do NOT follow the ``button.{action.value}`` convention, named here so
@@ -254,6 +295,31 @@ SKIP_LABEL_KEY: Final[str] = "button.skip"
 KEEP_NOTE_LABEL_KEY: Final[str] = "button.keep_note"
 SHARE_CONTACT_LABEL_KEY: Final[str] = "button.share_contact"
 PAY_NOW_LABEL_KEY: Final[str] = "button.pay_now"
+#: The row under the per-method buttons that opens the rail's general page. Same footing as
+#: ``PAY_NOW_LABEL_KEY``: a ``url=`` button, so no :class:`NavAction` to derive a key from.
+ALL_PAY_METHODS_LABEL_KEY: Final[str] = "button.checkoutuz_all_methods"
+
+#: The per-method buttons on checkout.uz's link screen, by ``_pay_via`` key. BRAND NAMES, so
+#: one spelling for every locale and no catalogue entry, and — the one exception to "every
+#: button leads with an emoji" — no emoji: a brand's name is how a customer recognises the
+#: way they pay, and seven invented pictographs for seven wallets would be noise.
+#: ``test_locale_contract``'s duplicate-emoji rule exempts exactly these labels (Payme, Plum
+#: and Paylov would otherwise collide on "P"). An unknown key is drawn as ``key.capitalize()``.
+PAY_METHOD_LABELS: Final[Mapping[str, str]] = {
+    "click": "Click",
+    "payme": "Payme",
+    "card": "Uzcard / Humo",
+    "plum": "Plum",
+    "paylov": "Paylov",
+    "xazna": "Xazna",
+    "oson": "OSON",
+}
+
+
+def pay_method_label(method: str) -> str:
+    """The button label for one ``_pay_via`` key: its brand name, or the key capitalised."""
+    return PAY_METHOD_LABELS.get(method, method.capitalize())
+
 
 #: The occasion the "I will write the words myself" button is drawn directly ABOVE.
 #:
@@ -267,14 +333,45 @@ PAY_NOW_LABEL_KEY: Final[str] = "button.pay_now"
 #: ("something else") and a button placed under an escape hatch reads as a kind of it.
 OWN_LYRICS_SITS_ABOVE: Final[Occasion] = Occasion.CUSTOM
 
-#: Vocal options offered in the wizard. ``ANY`` is deliberately last: it is the escape
-#: hatch, not the default.
-VOCAL_GENDER_CHOICES: Final[tuple[VoiceGender, ...]] = (
-    VoiceGender.FEMALE,
-    VoiceGender.MALE,
-    VoiceGender.DUET,
-    VoiceGender.ANY,
-)
+#: Vocal options offered in the wizard (``bayram.app.catalog.choices``, shared with the web
+#: catalog): imported above and re-exported under this name.
+
+
+#: Button colour (Bot API 9.4 ``style``), as three ROLES rather than per-screen taste, so a
+#: keyboard can never turn into a rainbow: green moves the customer forward or takes their
+#: money, red abandons, and everything else — the options of a question, Back, Skip, menu
+#: rows — stays the client's default. A client older than 9.4 ignores the field and draws
+#: the button as it always did, so there is no fallback to write.
+#:
+#: * ``GO_STYLE`` (success) — the one button per screen that advances the order: 🎬 Record
+#:   it, approve the lyric, and the "next song" / "start again" / "try again" exits;
+#: * ``PAY_STYLE`` (success) — every button that buys: the price rows and the rail links.
+#:   The same green as ``GO_STYLE`` on purpose; on the checkout screen paying IS the way on;
+#: * ``LEAVE_STYLE`` (danger) — Cancel, the only control that throws a run away.
+#:
+#: ``primary`` (blue) is left unused by the customer keyboards; the staff support card is
+#: the one place that draws it.
+GO_STYLE: Final[ButtonStyle] = ButtonStyle.SUCCESS
+PAY_STYLE: Final[ButtonStyle] = ButtonStyle.SUCCESS
+LEAVE_STYLE: Final[ButtonStyle] = ButtonStyle.DANGER
+
+#: The policy above, keyed by the action a nav button carries. An action that is absent is
+#: drawn unstyled, and that is the default for a reason: a new button is neutral until
+#: somebody decides it is the way forward.
+NAV_BUTTON_STYLES: Final[Mapping[NavAction, ButtonStyle]] = {
+    NavAction.CONFIRM: GO_STYLE,
+    NavAction.LYRICS_OK: GO_STYLE,
+    NavAction.MAKE_ANOTHER: GO_STYLE,
+    NavAction.START_OVER: GO_STYLE,
+    NavAction.TRY_AGAIN: GO_STYLE,
+    NavAction.PAY: PAY_STYLE,
+    NavAction.PAY_PAYME: PAY_STYLE,
+    NavAction.PAY_CHECKOUTUZ: PAY_STYLE,
+    NavAction.SUBSCRIBE: PAY_STYLE,
+    NavAction.SUBSCRIBE_PAYME: PAY_STYLE,
+    NavAction.SUBSCRIBE_CHECKOUTUZ: PAY_STYLE,
+    NavAction.CANCEL: LEAVE_STYLE,
+}
 
 
 def _nav_button(
@@ -295,10 +392,14 @@ def _nav_button(
     template has no matching placeholder silently drops the value (``i18n._SafeParams``),
     so a params dict handed to the wrong button is invisible rather than loud; that is the
     reason this stays keyword-only and is passed at exactly two call sites.
+
+    The colour comes from :data:`NAV_BUTTON_STYLES` and is not a parameter, so the same
+    action is the same colour on every screen that draws it.
     """
     return InlineKeyboardButton(
         text=translate(label_key or f"button.{action.value}", language, **(label_params or {})),
         callback_data=NavCB(action=action).pack(),
+        style=NAV_BUTTON_STYLES.get(action),
     )
 
 
@@ -428,7 +529,7 @@ def occasion_keyboard(language: Language) -> InlineKeyboardMarkup:
     #: and the partial row before it is flushed so it stays directly above ``CUSTOM``.
     sizes: list[int] = []
     pending = 0
-    for value in Occasion:
+    for value in OFFERED_OCCASIONS:
         if value is OWN_LYRICS_SITS_ABOVE:
             if pending:
                 sizes.append(pending)
@@ -489,14 +590,6 @@ def note_keyboard(language: Language, *, is_note_present: bool = False) -> Inlin
 def name_prompt_keyboard(language: Language) -> InlineKeyboardMarkup:
     """The name is TYPED. There is no Skip: a kit without a name is not a product."""
     return _with_nav(InlineKeyboardBuilder(), language, is_back_enabled=True)
-
-
-def name_confirm_keyboard(language: Language) -> InlineKeyboardMarkup:
-    """Confirm the canonical DISPLAY spelling before a single token is generated."""
-    builder = InlineKeyboardBuilder()
-    builder.row(_nav_button(NavAction.NAME_OK, language))
-    builder.row(_nav_button(NavAction.RETYPE, language))
-    return _with_nav(builder, language, is_back_enabled=True)
 
 
 def lyrics_keyboard(language: Language, *, is_own_lyrics: bool = False) -> InlineKeyboardMarkup:
@@ -592,26 +685,56 @@ def checkout_keyboard(language: Language, offer: CheckoutOffer) -> InlineKeyboar
     ``is_plan_offered`` is decided by the caller and not here: a plan that is already
     running, spent or not, must not be sold a second time, and this module has no clock and
     no ledger with which to know. See :class:`~bayram.bot.pricing.CheckoutOffer`.
+
+    **One price button per product per rail that may sell**, read off ``offer.rails`` — the
+    wired rails the owner's per-rail switch has on — and never off ``Settings``: see
+    :func:`_rail_actions` for which button stands for which rail. With every rail switched
+    off there is no price row at all, only the way back (``DECISIONS.md D28``).
     """
     builder = InlineKeyboardBuilder()
-    builder.row(
-        _nav_button(NavAction.PAY, language, label_params={"amount": offer.pricing.single_amount})
-    )
+    single = {"amount": offer.pricing.single_amount}
+    plan = {"amount": offer.pricing.plan_amount, "songs": offer.pricing.plan_songs}
+    for action in _rail_actions(offer, generic=NavAction.PAY, named=_PAY_BY_RAIL):
+        builder.row(_nav_button(action, language, label_params=single))
     if offer.is_plan_offered:
-        builder.row(
-            _nav_button(
-                NavAction.SUBSCRIBE,
-                language,
-                label_params={
-                    "amount": offer.pricing.plan_amount,
-                    "songs": offer.pricing.plan_songs,
-                },
-            )
-        )
+        for action in _rail_actions(offer, generic=NavAction.SUBSCRIBE, named=_SUBSCRIBE_BY_RAIL):
+            builder.row(_nav_button(action, language, label_params=plan))
     return _with_nav(builder, language, is_back_enabled=True)
 
 
-def checkout_link_keyboard(language: Language, url: str) -> InlineKeyboardMarkup:
+#: The NAMED button each non-generic rail is drawn under. Rahmat has none: it is only ever
+#: wired first (``bayram.checkout_rails.wired_rails``), so it is only ever reached through
+#: the generic pair, and a switched-off Rahmat simply loses its buttons.
+_PAY_BY_RAIL: Final[dict[str, NavAction]] = {
+    "payme": NavAction.PAY_PAYME,
+    "checkoutuz": NavAction.PAY_CHECKOUTUZ,
+}
+_SUBSCRIBE_BY_RAIL: Final[dict[str, NavAction]] = {
+    "payme": NavAction.SUBSCRIBE_PAYME,
+    "checkoutuz": NavAction.SUBSCRIBE_CHECKOUTUZ,
+}
+
+
+def _rail_actions(
+    offer: CheckoutOffer, *, generic: NavAction, named: dict[str, NavAction]
+) -> list[NavAction]:
+    """One product's price buttons, one per rail that may sell, in ``offer.rails`` order.
+
+    The GENERIC button stands for the first wired rail and is drawn only while that rail is
+    on (:attr:`~bayram.bot.pricing.CheckoutOffer.generic_rail`); every other enabled rail gets
+    its NAMED button. So with Rahmat switched off under ``both`` + checkout.uz, the screen
+    shows the Payme and checkout.uz buttons and no 💳 — a 💳 would route to Rahmat, which
+    would only refuse. An empty ``offer.rails`` draws nothing (``DECISIONS.md D28``).
+    """
+    generic_rail = offer.generic_rail
+    actions = [] if generic_rail is None else [generic]
+    actions.extend(named[rail] for rail in offer.rails if rail != generic_rail and rail in named)
+    return actions
+
+
+def checkout_link_keyboard(
+    language: Language, url: str, *, options: Sequence[tuple[str, str]] = ()
+) -> InlineKeyboardMarkup:
     """The redirect rail's screen: pay over there, or go home. **The first ``url=`` button.**
 
     Every other button in this product carries ``NavCB`` data and comes back to this process.
@@ -658,9 +781,33 @@ def checkout_link_keyboard(language: Language, url: str) -> InlineKeyboardMarkup
     :func:`_nav_button` is untouched and is not used for the first row: it packs a ``NavCB``
     into ``callback_data``, and a button carrying both a URL and callback data is not a thing
     Telegram has.
+
+    **``options`` — one button per payment method, when the rail offers them.** checkout.uz
+    returns a page per enabled method (``_pay_via``: Click, Payme, Uzcard/Humo…), and opening
+    the method's own page saves the customer the general page's picker. They are drawn two
+    per row under their brand names (:data:`PAY_METHOD_LABELS`), then the general page as
+    🌐 "All payment methods" in place of 🔗, then 🏠. With no options — every other rail, or a
+    checkout.uz reply that carried none — the keyboard is exactly the two rows above.
     """
     builder = InlineKeyboardBuilder()
-    builder.row(InlineKeyboardButton(text=translate(PAY_NOW_LABEL_KEY, language), url=url))
+    if not options:
+        builder.row(
+            InlineKeyboardButton(
+                text=translate(PAY_NOW_LABEL_KEY, language), url=url, style=PAY_STYLE
+            )
+        )
+    else:
+        methods = [
+            InlineKeyboardButton(text=pay_method_label(method), url=page, style=PAY_STYLE)
+            for method, page in options
+        ]
+        for start in range(0, len(methods), MAX_ROW_BUTTONS):
+            builder.row(*methods[start : start + MAX_ROW_BUTTONS])
+        builder.row(
+            InlineKeyboardButton(
+                text=translate(ALL_PAY_METHODS_LABEL_KEY, language), url=url, style=PAY_STYLE
+            )
+        )
     builder.row(_nav_button(NavAction.TO_MENU, language))
     return builder.as_markup()
 
@@ -766,9 +913,18 @@ def post_delivery_keyboard(
     """
     builder = InlineKeyboardBuilder()
     builder.row(_nav_button(NavAction.MAKE_ANOTHER, language))
+    builder.row(_edit_song_button(language, order_id=order_id))
     builder.row(_report_problem_button(language, order_id=order_id))
     builder.row(_nav_button(NavAction.TO_MENU, language))
     return builder.as_markup()
+
+
+def _edit_song_button(language: Language, *, order_id: UUID | None) -> InlineKeyboardButton:
+    """✏️ Edit song, carrying the order reference when known."""
+    return InlineKeyboardButton(
+        text=translate("button.edit_song", language),
+        callback_data=EditSongCB(action=EditAction.MENU, ref=pack_reference(order_id)).pack(),
+    )
 
 
 def _report_problem_button(language: Language, *, order_id: UUID | None) -> InlineKeyboardButton:
@@ -787,6 +943,108 @@ def _report_problem_button(language: Language, *, order_id: UUID | None) -> Inli
     )
 
 
+def edit_options_keyboard(
+    language: Language, *, order_id: UUID | None = None
+) -> InlineKeyboardMarkup:
+    """The menu for editing a finished song."""
+    ref = pack_reference(order_id)
+    builder = InlineKeyboardBuilder()
+    builder.row(
+        InlineKeyboardButton(
+            text=translate("button.edit_lyrics", language),
+            callback_data=EditSongCB(action=EditAction.LYRICS, ref=ref).pack(),
+        )
+    )
+    builder.row(
+        InlineKeyboardButton(
+            text=translate("button.edit_music", language),
+            callback_data=EditSongCB(action=EditAction.MUSIC, ref=ref).pack(),
+        )
+    )
+    builder.row(
+        InlineKeyboardButton(
+            text=translate("button.edit_name", language),
+            callback_data=EditSongCB(action=EditAction.NAME, ref=ref).pack(),
+        )
+    )
+    builder.row(
+        InlineKeyboardButton(
+            text=translate("button.edit_voice", language),
+            callback_data=EditSongCB(action=EditAction.VOICE, ref=ref).pack(),
+        )
+    )
+    builder.row(
+        InlineKeyboardButton(
+            text=translate("button.edit_regenerate", language),
+            callback_data=EditSongCB(action=EditAction.REGENERATE, ref=ref).pack(),
+        )
+    )
+    builder.row(_nav_button(NavAction.TO_MENU, language))
+    return builder.as_markup()
+
+
+def copy_lyrics_keyboard(language: Language, lyric_text: str = "") -> InlineKeyboardMarkup:
+    """Offers 1-tap copy of the lyrics for editing, or keep / back."""
+    builder = InlineKeyboardBuilder()
+    if lyric_text:
+        builder.row(
+            InlineKeyboardButton(
+                text=translate("button.copy_lyrics", language),
+                copy_text=CopyTextButton(text=lyric_text),
+            )
+        )
+    else:
+        builder.row(
+            InlineKeyboardButton(
+                text=translate("button.copy_lyrics", language),
+                callback_data=EditSongCB(action=EditAction.LYRICS).pack(),
+            )
+        )
+    builder.row(
+        InlineKeyboardButton(
+            text=translate("button.keep_lyrics", language),
+            callback_data=NavCB(action=NavAction.CONFIRM).pack(),
+            style=NAV_BUTTON_STYLES[NavAction.CONFIRM],
+        )
+    )
+    builder.row(_nav_button(NavAction.TO_MENU, language))
+    return builder.as_markup()
+
+
+def support_reasons_keyboard(
+    language: Language, *, order_id: UUID | None = None
+) -> InlineKeyboardMarkup:
+    """The four reasons why something went wrong with a delivered song."""
+    ref = pack_reference(order_id)
+    builder = InlineKeyboardBuilder()
+    builder.row(
+        InlineKeyboardButton(
+            text=translate("button.support_reason_name", language),
+            callback_data=SupportReasonCB(reason=SupportReason.NAME_WRONG, ref=ref).pack(),
+        )
+    )
+    builder.row(
+        InlineKeyboardButton(
+            text=translate("button.support_reason_disliked", language),
+            callback_data=SupportReasonCB(reason=SupportReason.DISLIKED, ref=ref).pack(),
+        )
+    )
+    builder.row(
+        InlineKeyboardButton(
+            text=translate("button.support_reason_not_received", language),
+            callback_data=SupportReasonCB(reason=SupportReason.NOT_RECEIVED, ref=ref).pack(),
+        )
+    )
+    builder.row(
+        InlineKeyboardButton(
+            text=translate("button.support_reason_other", language),
+            callback_data=SupportReasonCB(reason=SupportReason.OTHER, ref=ref).pack(),
+        )
+    )
+    builder.row(_nav_button(NavAction.TO_MENU, language))
+    return builder.as_markup()
+
+
 def main_menu_keyboard(language: Language) -> ReplyKeyboardMarkup:
     """The persistent menu. Two rows of two, and it is never taken away.
 
@@ -802,10 +1060,13 @@ def main_menu_keyboard(language: Language) -> ReplyKeyboardMarkup:
 
     Generate and Balance share the first row and Settings and Help the second, so the two
     things a customer came to do are under the thumb and the two they came to read are not.
+
+    The buttons that start a song are green (:data:`GO_STYLE`); Balance, Settings and Help
+    are things to read and stay the default colour.
     """
     rows = [
         [
-            KeyboardButton(text=translate(MENU_GENERATE_LABEL_KEY, language)),
+            KeyboardButton(text=translate(MENU_GENERATE_LABEL_KEY, language), style=GO_STYLE),
             KeyboardButton(text=translate(MENU_BALANCE_LABEL_KEY, language)),
         ],
         [
@@ -876,4 +1137,15 @@ def settings_keyboard(language: Language) -> InlineKeyboardMarkup:
         NavAction.TO_MENU,
     ):
         builder.row(_nav_button(action, language))
+    return builder.as_markup()
+
+
+def back_to_settings_keyboard(language: Language) -> InlineKeyboardMarkup:
+    """One ⬅️ row under a Settings sub-page (privacy, support) drawn over the Settings screen.
+
+    Those pages used to arrive as new messages under Settings and stay there; drawn in place
+    instead, they need the way back up that the screen they replaced had.
+    """
+    builder = InlineKeyboardBuilder()
+    builder.row(_nav_button(NavAction.TO_SETTINGS, language))
     return builder.as_markup()

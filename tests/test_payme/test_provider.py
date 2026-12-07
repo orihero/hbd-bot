@@ -29,7 +29,7 @@ from __future__ import annotations
 import base64
 import logging
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Final
@@ -47,7 +47,7 @@ from bayram.checkout import (
     PurchaseRequest,
 )
 from bayram.contracts import Err, Language, Ok, Result, err, ok
-from bayram.errors import CheckoutPausedError, StorageError
+from bayram.errors import CheckoutError, CheckoutPausedError, StorageError
 from bayram.payme.link import PROD_CHECKOUT_URL, SANDBOX_CHECKOUT_URL, encode_payload
 from bayram.payme.provider import PAYME_PROVIDER_NAME, PaymeCheckoutProvider
 
@@ -99,6 +99,7 @@ class FakeOpener:
         plan_songs: int | None = None,
         plan_days: int | None = None,
         resume_order_id: UUID | None = None,
+        provider: str = "payme",
     ) -> Result[PaymentIntent]:
         self.calls += 1
         self.seen.append(
@@ -141,6 +142,7 @@ class FakeOpener:
             # reaching here, which is the real store's behaviour and the property the resume
             # depends on when two presses in one run carry different drafts.
             resume_order_id=resume_order_id,
+            provider=provider,
         )
         self.stored[idempotency_key] = intent
         return ok(intent)
@@ -226,6 +228,25 @@ async def test_a_charge_opens_exactly_one_intent_and_answers_with_a_link() -> No
     assert purchase.provider == PAYME_PROVIDER_NAME
     assert purchase.amount_minor == _SINGLE_TIYIN
     assert purchase.currency == _CURRENCY
+
+
+async def test_a_per_purchase_return_url_is_refused_before_any_intent_is_opened() -> None:
+    """A web or Mini App purchase must not be silently sent back to the bot's return page.
+
+    WEB_AND_MINI_APP_BUILD_PLAN §4.2 item 1: only the Rahmat rail honours a per-purchase
+    return URL; this rail refuses one instead of dropping it.
+    """
+    # Arrange
+    opener = FakeOpener()
+    request = replace(_request(), return_url=lambda ref: f"https://bayrambot.uz/o/{ref}")
+
+    # Act
+    charged = await _provider(opener).charge(request)
+
+    # Assert
+    assert isinstance(charged, Err)
+    assert type(charged.error) is CheckoutError
+    assert opener.calls == 0
 
 
 async def test_the_reference_is_our_opaque_public_ref_and_never_the_idempotency_key() -> None:

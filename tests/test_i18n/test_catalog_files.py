@@ -128,12 +128,13 @@ def test_every_language_and_genre_enum_member_has_a_button_label(
     catalogs: Mapping[Language, Catalog],
 ) -> None:
     # Arrange
-    from bayram.contracts import Genre, Occasion, VoiceGender
+    from bayram.contracts import OFFERED_OCCASIONS, Genre, VoiceGender
 
     expected = (
         {f"language.{member.value}" for member in Language}
         | {f"genre.{member.value}" for member in Genre}
-        | {f"occasion.{member.value}" for member in Occasion}
+        # Offered occasions only: a retired one is never drawn (``contracts.RETIRED_OCCASIONS``).
+        | {f"occasion.{member.value}" for member in OFFERED_OCCASIONS}
         | {f"voice.{member.value}" for member in VoiceGender}
     )
 

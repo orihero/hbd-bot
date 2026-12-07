@@ -139,6 +139,7 @@ the rule is stated once, at `bayram.admin.settings.ADMIN_ENV_FILE_VAR`, and
 | file read **on this host** | `/etc/hbd/hbd.env`, via `EnvironmentFile=` | same | `/etc/hbd/hbd-admin.env`, via `EnvironmentFile=` | `/etc/hbd/payme.env`, via the selector — the only one | `[UNPROVEN]`; the host's cutover script sources an env file with `set -a` |
 | holds vendor keys | yes, required | yes, required | **never** — no field can hold one | **never** — no field can hold one, **plus** `InaccessiblePaths` at the kernel level on this host | inherits the bot's file |
 | needs ffmpeg | yes | yes | no | **no** | no |
+| holds the checkout.uz key (`BAYRAM_CHECKOUTUZ_API_KEY`, `DECISIONS.md D28`) | **yes** — creates payments | **yes** — polls and settles them; the poll cron is registered only when the key is set | **never** — refused at prod boot (`FORBIDDEN_ENV_VARS`) | **never** — refused at prod boot; its webhook route needs no key | inherits the bot's file, reads nothing from it `[TREE 2026-10-03]` |
 
 The admin process reads a different file from the bot *because that separation is the
 vendor-key boundary*, not as a convenience — `src/bayram/admin/settings.py:64` says it plainly
@@ -608,6 +609,9 @@ inside a module rather than a boot-time refusal.
 | `BAYRAM_QUEUE_JOB_TIMEOUT_S` | `Settings` | `900.0` (`:633`) | Also feeds the derived settlement grace — see the next row. |
 | `BAYRAM_QUEUE_MAX_TRIES` | `Settings` | `5` (`:638-648`) | Same. |
 | `BAYRAM_SETTLEMENT_GRACE_S` | `Settings` | `None` → **derived** (`:548-556`) | The only field whose unset value is a derivation rather than a constant: `queue_job_timeout_s × queue_max_tries` plus backoff deferrals, 4550s under shipped defaults. `.env.example:317` ships it commented out, and that is correct — a fixed grace shorter than the queue ladder makes the sweep refund orders that are still rendering. |
+| `BAYRAM_WORKSPACE_SWEEP_ENABLED` | `Settings` | `true` | The kill switch for the workspace sweep (`WEB_AND_MINI_APP_BUILD_PLAN §4.0 F7`, `bayram.runtime.workspace_sweep`), which runs inside the hourly retention job after the purge. `false` skips it (the job result carries `workspace: {"enabled": false}`); the database purge is unaffected. |
+| `BAYRAM_WORKSPACE_SWEEP_DRY_RUN` | `Settings` | `false` | `true` makes every decision and logs `workspace sweep would delete a directory` per order id, but deletes and archives nothing. Use it for the first run on a host. |
+| `BAYRAM_WORKSPACE_SWEEP_BATCH` | `Settings` | `200`, `1..5000` | The most directories one run deletes. A backlog drains across hourly runs; `is_batch_full: true` on `workspace sweep complete` means more remain. |
 
 ### Broadcasts (the newsletter pipeline)
 
@@ -762,6 +766,109 @@ certification and reconciliation runbooks — are [08-payme.md](08-payme.md) and
 [09-payme-go-live.md](09-payme-go-live.md), not this page. What belongs here is the single
 configuration fact an operator must not miss: **`environment` is `dev` on a production host**, and
 it disarms two of this class's boot controls.
+
+## The checkout.uz rail — a `Settings` block, one file, and a flag that gates sales but not settlement
+
+Added 2026-10-03 `[TREE 2026-10-03]`. Nothing here has been set on the host yet. The runbook,
+covering the edge route, the owner switch, manual confirmation and refunds, is
+[12-checkoutuz.md](12-checkoutuz.md). The reasons are in `DECISIONS.md D28`.
+
+**Unlike Payme, checkout.uz brings no new process and no new dotenv.** Every variable below is a
+`Settings` field read from the **bot's** file (`/etc/bayram/bayram.env` through `BAYRAM_ENV_FILE`),
+by both the bot and the worker. There is no `.env.checkoutuz` and no `CheckoutUzSettings`. The
+key is a credential in `VENDOR_SECRET_FIELDS`, so the admin API and the Payme gateway both
+**refuse to boot in production** when it is reachable to them. It is **not** in
+`REQUIRED_VENDOR_SECRET_FIELDS`, so a deployment that does not sell on checkout.uz boots without
+it.
+
+| Variable | Default | Consequence |
+| --- | --- | --- |
+| `BAYRAM_CHECKOUTUZ_ENABLED` | `false` | **Sales only.** It is a separate bool, not a value of `BAYRAM_CHECKOUT_PROVIDER`: checkout.uz is appended to whatever rails that variable selects (`stub` → checkout.uz alone; `both` → Rahmat, Payme, checkout.uz). `true` with a blank key is a **boot refusal** in `build_checkout` on the bot and the worker, naming the key. `true` also makes the dark-meter refusal apply: see below. |
+| `BAYRAM_CHECKOUTUZ_API_KEY` | `""` | The Bearer key. **It alone governs settlement:** the worker registers the poll cron whenever it is non-blank, whatever the flag or the owner switch says. Remove it only one hour plus 15 minutes after the last link was issued. |
+| `BAYRAM_CHECKOUTUZ_BASE_URL` | `https://checkout.uz/api/v1` | No sandbox host exists. Every payment is real money. |
+| `BAYRAM_CHECKOUTUZ_WEBHOOK_BASE_URL` | `https://pay.bayrambot.uz/checkoutuz/callback` | Sent per payment, with `/<public_ref>` appended. It arrives only if the **Cloudflare Tunnel ingress for the pay host delivers `/checkoutuz/*` to the gateway on `127.0.0.1:8091`**, either through Caddy's `handle /checkoutuz/*` or through a tunnel path rule. The webhook only speeds settlement up; the poll settles every payment without it. |
+| `BAYRAM_CHECKOUTUZ_RETURN_URL` | `https://t.me/BayramBot` | Where checkout.uz sends the customer after payment. |
+| `BAYRAM_CHECKOUTUZ_POLL_MINUTES` | `5`, `1..60` | Customer-facing: the longest a paid customer waits when the webhook is lost. Minutes are counted from :01 and never collide with another cron (`bayram.runtime.jobs.checkoutuz_poll_minutes`). |
+| `BAYRAM_CHECKOUTUZ_POLL_BATCH` | `50`, `1..500` | The maximum number of `status_payment` calls in one pass. |
+
+**Two interactions with variables documented elsewhere on this page:**
+
+* **`BAYRAM_CREDITS_ENFORCED` must be `true` before the flag goes on.** `bayram.main` now refuses
+  to boot when `takes_money` holds (`checkout_provider != stub` **or** `checkoutuz_enabled`) and
+  the meter is dark. That refusal predates checkout.uz for the Payme and Rahmat values. The
+  "Entitlements and price" row above, which says the bot "never refuses", describes the code as
+  it was on 2026-09-11 and is stale on that point.
+* **`BAYRAM_PAYME_IS_SANDBOX` does not affect this rail.** The sandbox refusal keeps its old
+  predicate (`checkout_provider != stub`). A stub + checkout.uz production deployment therefore
+  boots with Payme entirely unconfigured, which is the reason the two predicates are kept apart.
+
+**The owner's per-rail switch is not configuration in this sense.** It is three Redis keys
+(`bayram:config:checkout_rail:{rhmt,payme,checkoutuz}`, explicit `"1"`/`"0"`, read as on when
+missing), written from the admin panel by the OWNER with no restart. It can switch a rail off
+but never on: a rail the env does not wire stays off whatever the key says. At boot the bot
+publishes the rails it wired to `bayram:checkout:wired_rails`, which is how the panel knows
+whether a rail is "live in env" without reading this file.
+
+### Rahmat reconcile poll (worker)
+
+`WEB_AND_MINI_APP_BUILD_PLAN §4.0 F5`. Rahmat settles on its callback; the worker's poll
+(`bayram.rhmt.jobs`) is the backstop for a callback that never arrived. Every invoice the bot
+hands out is recorded in `rhmt_invoices` (revision 0040) — every one, because a re-pressed pay
+button mints another invoice on the same intent while the earlier link stays payable. The poll
+asks `GET /payment/invoice/{uuid}` (the endpoint keyed by the INVOICE uuid) about each open
+invoice at least three minutes old, while its intent is live or lapsed by under 30 minutes.
+
+It settles a paid invoice through the callback's own settlement — so a late callback afterwards
+grants nothing twice — but only once the payment has read `success` on two runs at least ten
+minutes apart, and ten minutes after Multicard's own `payment_time`. Multicard reverses a
+payment whose callback got a non-200 and freezes one whose callback timed out, so a fresh
+`success` may still be undone; a lost callback therefore credits the customer after roughly
+15–20 minutes, not 5. It never cancels an intent.
+
+Log lines that need a human, all ERROR:
+
+- `rhmt.poll_paid_unsettled`: a confirmed payment the settlement refused (intent already
+  expired, amount or reference mismatch). Refund or settle by hand.
+- `rhmt.poll_gave_up`: an invoice left the window with its outcome still unknown (every status
+  call failed, or a success arrived too late to confirm). Check it in the Rahmat cabinet.
+- `rhmt.revert_after_settlement`: Multicard reported a settled payment as reversed. The grant
+  was not taken back.
+
+`rhmt.poll_settled` (WARNING) marks each payment whose callback was lost;
+`rhmt.poll_success_reversed` (WARNING) marks a success the settle delay kept from being granted.
+
+| Variable | Default | Consequence |
+| --- | --- | --- |
+| `BAYRAM_RHMT_POLL_ENABLED` | `true` | The kill switch. `false` removes the cron at the next worker restart; the callback is unaffected. Independent of `BAYRAM_CHECKOUT_PROVIDER`, so payments started before Rahmat was switched off still settle. |
+| `BAYRAM_RHMT_POLL_MINUTES` | `5`, `1..60` | Customer-facing: with the ten-minute settle delay, a paid customer whose callback is lost waits about two intervals plus ten minutes. Counted from :03; checkout.uz's poll yields its minutes to this one (`bayram.runtime.jobs.rhmt_poll_minutes`). |
+| `BAYRAM_RHMT_POLL_BATCH` | `50`, `1..500` | The maximum number of status calls in one pass. |
+
+**The worker needs the Rahmat credentials.** It resolves `BAYRAM_RHMT_APPLICATION_ID` and
+`BAYRAM_RHMT_SECRET` exactly as the bot does (`.env.rhmt` in the working directory or the file
+`BAYRAM_RHMT_ENV_FILE` names, then the bot's dotenv for the application id). Without them the
+worker still boots — this is not a boot refusal — but every run that finds open Rahmat invoices
+logs WARNING `rhmt.poll_skipped` and asks nothing.
+
+### Rahmat callback scheme (gateway)
+
+`WEB_AND_MINI_APP_BUILD_PLAN §4.0 F4`. The gateway verifies Rahmat's callback with the secret
+and the scheme in **its own** `.env.rhmt` (or the file `BAYRAM_RHMT_ENV_FILE` names). Rahmat
+posts the legacy md5 `success` callback with no `status` field, so on a host taking real Rahmat
+payments that file must hold:
+
+```
+BAYRAM_RHMT_CALLBACK_SCHEME=success
+BAYRAM_RHMT_STORE_ID=<the store id Rahmat issued>   # recommended; 0 or absent skips the check
+```
+
+| Variable | Default | Consequence |
+| --- | --- | --- |
+| `BAYRAM_RHMT_CALLBACK_SCHEME` | `webhooks` | Under `webhooks` every real callback fails verification (400 "invalid signature"). In a **prod** gateway with a Rahmat secret, any value but `success` (case and whitespace ignored) is **not a boot refusal**: the gateway boots and Payme serves, but the Rahmat service is not attached — `/rhmt/callback` answers 503 — and one CRITICAL `rhmt.boot.callback_scheme_unverifiable` line names the variable. The worker's reconcile poll (section above) still settles paid intents. Fix the line and restart the gateway. Outside prod nothing is checked. |
+| `BAYRAM_RHMT_STORE_ID` | `0` | Under `success`, a callback validly signed but naming another store is answered exactly like a bad signature and logged as a store mismatch. `0` checks nothing. A wrong non-zero value rejects every callback, so copy it exactly. |
+
+**Check before a release** that touches the gateway, on the host:
+`grep -c '^BAYRAM_RHMT_CALLBACK_SCHEME=success' <the gateway's .env.rhmt>` must print `1`; after
+the restart, the gateway's journal must contain no `rhmt.boot.callback_scheme_unverifiable`.
 
 ---
 

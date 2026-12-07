@@ -16,6 +16,7 @@ import html
 from collections.abc import Mapping
 from typing import Any, Final
 
+from bayram.app.identity import DEFAULT_UI_LANGUAGE
 from bayram.bot.locales import CATALOGUES, REFERENCE_LANGUAGE
 from bayram.contracts import Genre, Language, Occasion, VoiceGender
 from bayram.logging import get_logger
@@ -35,8 +36,9 @@ __all__ = [
 _LOG = get_logger(__name__)
 
 #: Interface default when we have not asked the user yet, and the first fallback for a
-#: key that a locale is missing.
-FALLBACK_LANGUAGE: Final[Language] = Language.UZ_LATN
+#: key that a locale is missing. Defined once, in ``app.identity.DEFAULT_UI_LANGUAGE``, so the
+#: draft's default and the bot's fallback cannot drift apart.
+FALLBACK_LANGUAGE: Final[Language] = DEFAULT_UI_LANGUAGE
 
 SUPPORTED_LANGUAGES: Final[tuple[Language, ...]] = (
     Language.UZ_LATN,

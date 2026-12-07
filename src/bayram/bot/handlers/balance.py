@@ -33,7 +33,7 @@ answers that are free to disagree inside one screen.
 
 **Nothing here writes.** ``balance_for`` is the only non-writing member of
 :class:`~bayram.entitlements.EntitlementStore`, and it is the only method this module calls —
-the same property ``handlers.confirm._entitlement_refusal`` rests on, for the same reason:
+the same property ``app.ordering.gates.entitlement_refusal`` rests on, for the same reason:
 the single debit lives in the worker, which is the only process whose terminal paths can
 refund one.
 
@@ -52,11 +52,12 @@ one about what the account holds. See :func:`show_balance`.
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Final
 
 from aiogram.fsm.context import FSMContext
 from aiogram.types import Message
 
+from bayram.app.catalog.catalog import RENDER_COST, offered_rails
+from bayram.app.catalog.catalog import build_offer as catalog_build_offer
 from bayram.bot.deps import BotDeps
 from bayram.bot.draft import WizardDraft
 from bayram.bot.handlers.common import Event, error_text, present, show_step
@@ -79,11 +80,6 @@ from bayram.logging import get_logger
 __all__ = ["handle_balance", "show_balance", "show_confirm", "build_offer", "RENDER_COST"]
 
 _LOG = get_logger(__name__)
-
-#: What one render costs, restated on the read-only side of the seam for the same reason
-#: ``handlers.confirm._RENDER_COST`` is: the only method that knows the real number —
-#: ``EntitlementStore.charge`` — is a WRITE. Mirrors ``bayram.db.credits.DEFAULT_COST``.
-RENDER_COST: Final[int] = 1
 
 
 async def handle_balance(message: Message, state: FSMContext, deps: BotDeps) -> None:
@@ -127,9 +123,11 @@ async def show_balance(event: Event, state: FSMContext, deps: BotDeps) -> None:
     language = await resolve_language(state)
     user = event.from_user
     balance = None if user is None else await _read(deps, user.id)
-    offer = build_offer(balance, deps)
+    offer = build_offer(balance, deps, enabled_rails=await _enabled_rails(deps))
     markup = None
-    if offer is not None and offer.is_paywalled:
+    if offer is not None and offer.is_paywalled and offer.rails:
+        # No rail may sell (every one switched off) means no keyboard at all rather than a
+        # keyboard with no price on it; the text says why (see :func:`_balance_text`).
         markup = checkout_keyboard(language, offer)
     await present(event, Screen(_balance_text(balance, deps, language, offer), markup))
 
@@ -153,18 +151,29 @@ async def show_confirm(event: Event, state: FSMContext, deps: BotDeps, draft: Wi
     """
     user = event.from_user
     balance = None if user is None else await _read(deps, user.id)
+    # Read the owner's rail switches BEFORE ``show_step``, once, so the screen is drawn from
+    # values and not from ports (see :class:`~bayram.bot.pricing.CheckoutOffer`).
+    enabled_rails = await _enabled_rails(deps)
     await show_step(
         event,
         state,
         draft,
         WizardStep.CONFIRM,
         credits_note=_confirm_note(balance, deps, draft.ui_language),
-        offer=build_offer(balance, deps),
+        offer=build_offer(balance, deps, enabled_rails=enabled_rails),
     )
 
 
-def build_offer(balance: Result[CreditBalance] | None, deps: BotDeps) -> CheckoutOffer | None:
+def build_offer(
+    balance: Result[CreditBalance] | None,
+    deps: BotDeps,
+    *,
+    enabled_rails: tuple[str, ...] | None = None,
+) -> CheckoutOffer | None:
     """What this account may buy, or ``None`` for "draw the screen this bot drew yesterday".
+
+    The decision itself is ``app.catalog.build_offer`` (WEB_AND_MINI_APP_BUILD_PLAN §4.1),
+    shared with the web checkout; this adapter only reads its inputs off ``deps``.
 
     ``None`` means the checkout does not exist for this update, and there are three ways to
     reach it, only one of which is a configuration:
@@ -177,12 +186,12 @@ def build_offer(balance: Result[CreditBalance] | None, deps: BotDeps) -> Checkou
       distinction is worth reading before changing either half.** The SCREEN still fails
       open — no price is put in front of somebody whose balance nobody could check, because
       "you must pay" is a claim we have no evidence for and a customer holding ten credits
-      would be shown a bill. The ACT does not: ``handlers.confirm._entitlement_refusal``
+      would be shown a bill. The ACT does not: ``app.ordering.gates.entitlement_refusal``
       now REFUSES a selling deployment's Confirm press on an unreadable meter and says the
       service is temporarily unavailable. That asymmetry is the fix for a real defect —
       this function returning ``None`` on an ``Err`` used to leave 🎬 Record it on the
-      screen AND satisfy ``confirm._second_line``, and since ``credits_enforced`` ships
-      false the worker charged the shortfall and sang the song for nothing. So: unknown
+      screen AND satisfy ``app.ordering.gates.second_line``, and since ``credits_enforced``
+      ships false the worker charged the shortfall and sang the song for nothing. So: unknown
       balance, no price shown, and no render queued either.
 
     **This predicate deliberately does NOT consult ``EntitlementPolicy.is_balance_enforced``.**
@@ -196,28 +205,34 @@ def build_offer(balance: Result[CreditBalance] | None, deps: BotDeps) -> Checkou
     ``is_blocked`` suppresses the paywall as well. A blocked account is not a customer who
     needs to pay; it is one an operator has stopped, and selling them a song they will then
     be refused is the one outcome worse than the refusal.
+
+    ``enabled_rails`` is what the owner's per-rail switch currently allows, read by the
+    caller with ``BotDeps.enabled_rails`` — this function stays synchronous so that
+    ``handlers.confirm``'s gate can call it with no switch read at all. ``None`` means "every
+    wired rail"; the offer's ``rails`` are the wired rails in wired order filtered by it, or
+    ``("stub",)`` on a deployment that wires none. An EMPTY result is a real answer — every
+    rail switched off — and the paywall then draws no price button (``DECISIONS.md D28``).
     """
-    store = deps.purchases
-    pricing = deps.pricing
-    if store is None or pricing is None or balance is None or isinstance(balance, Err):
-        return None
-    state = balance.value
-    ends_at = state.plan_ends_at
-    return CheckoutOffer(
-        is_paywalled=not state.is_blocked and state.credits < RENDER_COST,
-        credits=state.credits,
-        plan_songs_left=state.plan_songs_left,
-        plan_ends_on=None if ends_at is None else ends_at.date().isoformat(),
-        # TWO reasons the button is not drawn, ANDed and kept apart on purpose.
-        # `is_plan_sold` is the deployment's catalogue — False since the plan was withdrawn
-        # on 2026-09-14 — and `ends_at is None` is this customer: `plan_ends_at` is set for a
-        # SPENT-but-unexpired plan too, which is exactly the case the fulfiller refuses to
-        # sell a second plan for, so the button that would take that money is not drawn
-        # either way. A customer whose plan is still running keeps minting from it; nothing
-        # here revokes what was already bought.
-        is_plan_offered=pricing.is_plan_sold and ends_at is None,
-        pricing=pricing,
+    pricing = deps.pricing if deps.purchases is not None else None
+    return catalog_build_offer(
+        balance, pricing, wired_rails=deps.checkout_rails, enabled_rails=enabled_rails
     )
+
+
+#: Kept under its old private name for the bot's own tests; see ``app.catalog.offered_rails``.
+_offered_rails = offered_rails
+
+
+async def _enabled_rails(deps: BotDeps) -> tuple[str, ...] | None:
+    """The switch read, skipped where no price could be drawn anyway.
+
+    A deployment that does not sell, or wires no real rail, has nothing for the switch to
+    filter, so it costs no Redis round trip on every Confirm screen. ``BotDeps.enabled_rails``
+    never raises.
+    """
+    if deps.purchases is None or deps.pricing is None or not deps.checkout_rails:
+        return None
+    return await deps.enabled_rails()
 
 
 async def _read(deps: BotDeps, telegram_user_id: int) -> Result[CreditBalance] | None:
@@ -249,6 +264,10 @@ def _balance_text(
         return error_text(balance.error, language)
     state = None if balance is None else balance.value
     lines = [_count_line(state, deps, language, offer)]
+    if offer is not None and offer.is_paywalled and not offer.rails:
+        # Every rail is switched off by the owner. The count line has just said "buy one", so
+        # the next line has to say why there is nothing to press (``DECISIONS.md D28``).
+        lines.append(translate("checkout.unavailable", language))
     if offer is not None and offer.plan_ends_on is not None:
         lines.append(
             translate(

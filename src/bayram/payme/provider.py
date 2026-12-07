@@ -61,7 +61,7 @@ from typing import Final
 
 from bayram.checkout import PaymentIntentOpener, Product, Purchase, PurchaseRequest
 from bayram.contracts import Language, Result, err, is_err, ok
-from bayram.errors import CheckoutPausedError
+from bayram.errors import CheckoutError, CheckoutPausedError
 from bayram.logging import get_logger
 from bayram.payme.link import build_checkout_link
 from bayram.payme.ports import PAYME_PROVIDER_NAME
@@ -173,7 +173,31 @@ class PaymeCheckoutProvider:
         stopping every sale is a far worse outage than a paused rail briefly taking a payment,
         and the pause switch's whole purpose is to be an operator's deliberate act. It follows
         that the switch is not a security control and is not documented as one.
+
+        **A per-purchase return URL is refused, not dropped.** This rail returns the payer to
+        its process-wide page only; a web or Mini App purchase (``request.return_url`` set,
+        WEB_AND_MINI_APP_BUILD_PLAN §4.2 item 1) sent here would bring that buyer back to the
+        bot and lose them, so no intent is opened for it.
         """
+        if request.return_url is not None:
+            _LOG.error(
+                "a purchase needing a per-purchase return url reached a rail that cannot honour it",
+                extra={
+                    "event": "payme.return_url_unsupported",
+                    "product": request.product.value,
+                    "idempotency_key": request.idempotency_key,
+                },
+            )
+            return err(
+                CheckoutError(
+                    "the payme rail cannot return a payer to a per-purchase url; "
+                    "no intent was opened",
+                    context={
+                        "product": request.product.value,
+                        "idempotency_key": request.idempotency_key,
+                    },
+                )
+            )
         if await self._is_rail_paused():
             _LOG.info(
                 "a purchase was refused because the checkout rail is paused",

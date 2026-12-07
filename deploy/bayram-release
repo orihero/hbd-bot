@@ -88,21 +88,37 @@ WORK_ROOT="$RELEASE_ROOT/work"
 STATE="$RELEASE_ROOT/state.json"
 WHEEL_STORE=/opt/bayram/wheels
 
-# Restart order is 04-release.md §6's: admin FIRST, then bot, worker, payme, as four separate
-# calls. The predecessor scripts do one `systemctl restart bayram-bot bayram-worker
+# Restart order is 04-release.md §6's: admin FIRST, then bot, worker, payme, then the web API,
+# as five separate calls. The predecessor scripts do one `systemctl restart bayram-bot bayram-worker
 # bayram-admin bayram-payme` (deploy-d17.sh:81, deploy-support.sh:113) — that is ONE systemd
 # transaction and the argument order guarantees nothing about sequencing. The runbook wins:
 # the admin API holds no queue, no vendor client and no in-flight customer work, so its boot
 # refusals (a disabled panel, a vendor credential in reach, an AdminSettings validator) fire
 # while the operator is still watching and BEFORE a customer-facing process is disturbed.
-UNITS=(bayram-admin bayram-bot bayram-worker bayram-payme)
+#
+# bayram-webapi (the web + Mini App API, WEB_AND_MINI_APP_BUILD_PLAN §4.8) goes LAST: it is the
+# newest process and the one whose failure costs least today, so a boot refusal in it is seen
+# after the four that already serve customers are back. It must be INSTALLED on the host
+# (deploy/systemd/bayram-webapi.service + /etc/bayram/webapi.env, docs/deployment/13-webapi.md)
+# before the first release that carries this line, or beat 5 fails on a unit systemd does not
+# know. A wheel OLDER than the web API (any rc7-era wheel) has no bayram.webapi to run: the
+# restart, start and verify beats walk `installed_units` rather than UNITS, which drops this unit
+# only when the installed code has NO bayram.webapi package (find_spec, not an import — a webapi
+# that is present but broken still fails the gate), and `rollback` STOPS it in that case so a
+# rollback to rc7 finishes instead of tripping on a unit that cannot import.
+UNITS=(bayram-admin bayram-bot bayram-worker bayram-payme bayram-webapi)
 
 # `sleep 4` is what deploy-d17.sh:82 and deploy-support.sh:114 wait before is-active. Kept.
 SETTLE=4
 
-# The two HTTP processes and their loopback readiness endpoints (01-architecture.md:115-116).
-# Both bind 127.0.0.1 only; nothing here is reachable from off the box.
-READY_PROBES=("bayram-admin|http://127.0.0.1:8080/readyz" "bayram-payme|http://127.0.0.1:8091/readyz")
+# The three HTTP processes and their loopback readiness endpoints (01-architecture.md:115-116;
+# the web API's port is bayram-webapi.service's). All bind 127.0.0.1 only; nothing here is
+# reachable from off the box.
+READY_PROBES=(
+  "bayram-admin|http://127.0.0.1:8080/readyz"
+  "bayram-payme|http://127.0.0.1:8091/readyz"
+  "bayram-webapi|http://127.0.0.1:8092/readyz"
+)
 
 # `/readyz` answers a CONSTANT word to an unauthenticated caller and pings nothing — that is
 # deliberate (admin/routers/health.py, §6.3): an unauthenticated detailed body is fleet
@@ -457,6 +473,25 @@ else:
         bad(f"console.sha256 is {console_sha!r}; expected 64 lowercase hex characters")
         console_sha = None
 
+# --- webapp: the web + Mini App SPA (WEB_AND_MINI_APP_BUILD_PLAN §4.7) ----------------------
+# Same contract as the console, for the same reason: bayram/webapi/static/ is gitignored and
+# force-included as a hatchling artifact, so a wheel built without the webapp build ships an
+# API whose every page answers 404 (production refuses to fall back to the placeholder shell).
+webapp = man.get("webapp")
+webapp_sha = None
+if not isinstance(webapp, dict):
+    bad("webapp is missing or is not an object — the bundle was built by a release workflow "
+        "that predates the web API, or the webapp build step was skipped")
+else:
+    present = webapp.get("present")
+    if present is not True:
+        bad(f"webapp.present is {present!r}. The wheel must carry "
+            f"bayram/webapi/static/index.html and share.html (`npm run build:webapp`).")
+    webapp_sha = webapp.get("sha256")
+    if not isinstance(webapp_sha, str) or not SHA_RE.match(webapp_sha):
+        bad(f"webapp.sha256 is {webapp_sha!r}; expected 64 lowercase hex characters")
+        webapp_sha = None
+
 # --- files[]: every file in the bundle EXCEPT MANIFEST.json itself --------------------------
 files = man.get("files")
 listed = {}
@@ -562,6 +597,34 @@ if wheel_path:
     except zipfile.BadZipFile as exc:
         bad(f"the wheel is not a readable zip: {exc}")
 
+# --- and the web SPA: both pages and at least one hashed asset ------------------------------
+# The static-asset assertion of WEB_AND_MINI_APP_BUILD_PLAN §4.8. index.html alone is not
+# enough: a shell whose /assets/ never made it into the wheel paints a blank page, and the
+# share page is a separate Vite entry that a single-page build would silently drop.
+WEBAPP_INDEX = "bayram/webapi/static/index.html"
+WEBAPP_PAGES = (WEBAPP_INDEX, "bayram/webapi/static/share.html")
+wheel_webapp_sha = None
+if wheel_path:
+    try:
+        with zipfile.ZipFile(wheel_path) as zf:
+            names = zf.namelist()
+            web_assets = [n for n in names if n.startswith("bayram/webapi/static/assets/")]
+            missing_pages = [p for p in WEBAPP_PAGES if p not in names]
+            if missing_pages:
+                bad(f"the wheel is missing {', '.join(missing_pages)} — it was built without "
+                    f"`npm run build:webapp`, so the web API would serve no pages")
+            elif not any(n.endswith(".js") for n in web_assets):
+                bad("the wheel carries the web SPA's pages but no bayram/webapi/static/assets/"
+                    "*.js — the shell would load a bundle that is not there")
+            else:
+                wheel_webapp_sha = hashlib.sha256(zf.read(WEBAPP_INDEX)).hexdigest()
+                if webapp_sha and wheel_webapp_sha != webapp_sha:
+                    bad(f"webapp.sha256 does not match the wheel:\n"
+                        f"        manifest says {webapp_sha}\n"
+                        f"        the wheel has {wheel_webapp_sha}")
+    except zipfile.BadZipFile:
+        pass  # already reported above
+
 if problems:
     print(f"\n{len(problems)} preflight problem(s):", file=sys.stderr)
     for p in problems:
@@ -575,6 +638,7 @@ print(f"wheel         {wheel}")
 print(f"migrations    head {head}, additive={str(additive).lower()}, "
       f"{len(revisions)} revision file(s) in the bundle")
 print(f"console       present, index.html {wheel_console_sha}")
+print(f"webapp        present, index.html {wheel_webapp_sha}")
 
 # --- report, do not fail on, the console digest already installed ---------------------------
 # "if the installed wheel can be inspected": the installed console is a real file in the venv,
@@ -616,6 +680,7 @@ put("head", head)
 put("additive", "true" if additive else "false")
 put("revision_count", len(revisions))
 put("console_sha256", wheel_console_sha or "")
+put("webapp_sha256", wheel_webapp_sha or "")
 PY
 
   M_RELEASE="$(cat "$fields/release")"
@@ -637,7 +702,7 @@ PY
 code against the NEW schema for about a minute and the old code would hit a column or table
 that has gone. Take an outage instead:
   sudo /opt/bayram/sbin/bayram-release deploy --maintenance-window
-which stops all four units BEFORE migrating and starts them after the wheel is installed."
+which stops all five units BEFORE migrating and starts them after the wheel is installed."
   fi
   if [ "$M_ADDITIVE" != "true" ] && [ "$MAINTENANCE_WINDOW" = "yes" ]; then
     warn "migrations.additive is false; proceeding only because --maintenance-window was given."
@@ -899,9 +964,33 @@ restart_unit() {
   fi
 }
 
+# The units the INSTALLED code can run, one per line, in UNITS order. Everything in UNITS except
+# bayram-webapi when the installed distribution carries no bayram.webapi package at all — i.e. a
+# wheel from before the web API, which is what a rollback to rc7 reinstalls. Deliberately
+# find_spec and not an import: a present-but-broken bayram.webapi must still fail the gate.
+installed_has_webapi() {
+  "$(pybin)" -c 'import importlib.util, sys
+try:
+    found = importlib.util.find_spec("bayram.webapi") is not None
+except ImportError:
+    found = False
+sys.exit(0 if found else 1)'
+}
+
+installed_units() {
+  local unit has_web=yes
+  installed_has_webapi || has_web=no
+  for unit in "${UNITS[@]}"; do
+    if [ "$unit" = bayram-webapi ] && [ "$has_web" = no ]; then
+      continue
+    fi
+    printf '%s\n' "$unit"
+  done
+}
+
 restart_fleet() {
   local unit
-  for unit in "${UNITS[@]}"; do
+  for unit in $(installed_units); do
     restart_unit "$unit"
   done
 }
@@ -923,7 +1012,7 @@ stop_fleet() {
   # the next attempt, at the cost of a second vendor render (04-release.md §6). Stop the fleet
   # when the queue is quiet if you have the choice.
   local unit
-  for unit in bayram-payme bayram-worker bayram-bot bayram-admin; do
+  for unit in bayram-webapi bayram-payme bayram-worker bayram-bot bayram-admin; do
     say "stopping $unit"
     systemctl stop "$unit"
   done
@@ -937,7 +1026,7 @@ do_verify() {
   "$(pybin)" - "$expect_wheel" <<'PY' || fail_verify "the installed code did not import cleanly"
 import importlib, sys, os
 
-# The four modules the four units actually start (04-release.md §6 records the command lines).
+# The modules the five units actually start (04-release.md §6 records the command lines).
 # Importing them here is what turns "the wheel installed without error" into "the wheel
 # installed something that loads".
 # `bayram.worker` is NOT in this list, and its absence is deliberate. `src/bayram/worker.py`
@@ -947,8 +1036,17 @@ import importlib, sys, os
 # deploy exit 4 AFTER the wheel was installed and the fleet restarted, which is the worst place
 # to fail. `systemctl is-active bayram-worker` is what proves the worker loads; it starts with
 # the environment systemd gives it, which is the only environment that matters.
+# `bayram.webapi.app` builds its app at import like the admin's and reads no environment until
+# its lifespan runs, so it is safe here.
 mods = ["bayram", "bayram.config", "bayram.main",
-        "bayram.admin.app", "bayram.payme.app"]
+        "bayram.admin.app", "bayram.payme.app", "bayram.webapi.app"]
+# A wheel from before the web API (a rollback to rc7) carries no bayram.webapi at all; it is
+# not a broken install, so it is left out here exactly as installed_units leaves the unit out.
+# A bayram.webapi that is PRESENT but does not import still fails below.
+import importlib.util
+if importlib.util.find_spec("bayram.webapi") is None:
+    mods.remove("bayram.webapi.app")
+    print("  (installed code has no bayram.webapi — a pre-web-API wheel; not imported)")
 failed = []
 for name in mods:
     try:
@@ -1000,7 +1098,7 @@ PY
   say "  revision assertion OK"
 
   local unit
-  for unit in "${UNITS[@]}"; do
+  for unit in $(installed_units); do
     # Bare again, for the same reason. Under the `verify` subcommand the ERR trap maps a
     # failure here to exit 4.
     systemctl is-active "$unit"
@@ -1014,7 +1112,7 @@ PY
 # process has not exited. It does NOT say the process can serve: a unit can be active while
 # uvicorn is still starting, while a router failed to mount, or while a dependency it reads
 # lazily is unreachable. The imports above ran in a SEPARATE interpreter against the installed
-# files — they prove the code on disk loads, not that the four processes now running loaded it.
+# files — they prove the code on disk loads, not that the five processes now running loaded it.
 # One loopback GET per HTTP process closes that gap and costs milliseconds.
 #
 # NOT FATAL BY DEFAULT, and that is a judgement worth stating. This runs AFTER the fleet has
@@ -1039,13 +1137,20 @@ do_readiness_probe() {
   fi
   [ -n "$token" ] || say "  (no BAYRAM_ADMIN_PROBE_TOKEN set — probing for reachability only)"
 
+  local running
+  running=" $(installed_units | tr '\n' ' ')"
   for entry in "${READY_PROBES[@]}"; do
     unit="${entry%%|*}"
     url="${entry#*|}"
+    # A unit the installed code cannot run (bayram-webapi under a pre-web-API wheel) is not probed.
+    case "$running" in *" $unit "*) ;; *) continue ;; esac
     # --max-time bounds a hung socket; -s -o keeps the body out of the log except where we
     # deliberately read it. The token goes in a header, never in the URL, so it cannot land in
     # an access log.
-    if [ -n "$token" ]; then
+    # The token is the ADMIN's and goes to the admin only: the web API has its own probe token
+    # (BAYRAM_WEBAPI_PROBE_TOKEN, in a file this script does not read) and is probed for
+    # reachability, and no other process should ever be handed an operator credential.
+    if [ -n "$token" ] && [ "$unit" = "bayram-admin" ]; then
       body="$(curl -s --max-time 10 -H "$PROBE_TOKEN_HEADER: $token" -w '\n%{http_code}' "$url" 2>/dev/null || true)"
     else
       body="$(curl -s --max-time 10 -w '\n%{http_code}' "$url" 2>/dev/null || true)"
@@ -1126,9 +1231,9 @@ WHAT deploy WOULD DO, in order:
   2  stage $M_REVCOUNT revision file(s) plus alembic.ini, env.py and script.py.mako
   3  alembic current, then 'alembic upgrade head', then ASSERT the result is $M_HEAD
   4  pip install --force-reinstall --no-deps $M_WHEEL   &&   pip check
-  5  restart, as four separate calls with an is-active after each:
-       ${UNITS[0]} -> ${UNITS[1]} -> ${UNITS[2]} -> ${UNITS[3]}
-  6  verify: import the four units' modules, assert the revision, assert each unit is active
+  5  restart, as five separate calls with an is-active after each:
+       ${UNITS[0]} -> ${UNITS[1]} -> ${UNITS[2]} -> ${UNITS[3]} -> ${UNITS[4]}
+  6  verify: import the five units' modules, assert the revision, assert each unit is active
 
 PLAN
   if [ "$M_ADDITIVE" = "true" ]; then
@@ -1204,7 +1309,7 @@ cmd_deploy() {
   STAGE_NAME="restart"
   if [ "$MAINTENANCE_WINDOW" = "yes" ]; then
     local unit
-    for unit in "${UNITS[@]}"; do
+    for unit in $(installed_units); do
       start_unit "$unit"
     done
   else
@@ -1259,7 +1364,7 @@ is not something this script is willing to guess."
   say "verifying release $(state_get release), expecting revision $head"
   do_verify "$head" "$wheel"
   say ""
-  say "VERIFY OK — release $(state_get release), revision $head, all four units active."
+  say "VERIFY OK — release $(state_get release), revision $head, all five units active."
 }
 
 cmd_backup() {
@@ -1291,7 +1396,7 @@ same for every release, because pyproject.toml pins a static version):
     ls -lt $WHEEL_STORE
     $VENV/bin/pip install --force-reinstall --no-deps $WHEEL_STORE/<release>/<wheel>
     $VENV/bin/pip check
-then restart ${UNITS[0]}, ${UNITS[1]}, ${UNITS[2]}, ${UNITS[3]} one at a time."
+then restart ${UNITS[0]}, ${UNITS[1]}, ${UNITS[2]}, ${UNITS[3]}, ${UNITS[4]} one at a time."
   fi
   test -f "$prev" || die_usage "state.json names previous_wheel '$prev', which is not on disk.
 Something removed it from $WHEEL_STORE. List what is left: ls -lt $WHEEL_STORE"
@@ -1374,6 +1479,15 @@ invocation has no stdin to type into. Run it from an interactive shell."
   "$VENV/bin/pip" install --force-reinstall --no-deps "$prev"
   "$VENV/bin/pip" check
 
+  # A wheel from before the web API cannot run bayram-webapi: it would crash-loop on an import
+  # that does not exist, fail the restart gate after the four real units were already rolled
+  # back, and leave state.json at "rolling-back" naming the wrong wheel. Stop it instead; the
+  # restart and verify beats below skip it for the same reason (installed_units).
+  if ! installed_has_webapi; then
+    say "the previous wheel has no bayram.webapi — stopping bayram-webapi (it cannot run that code)"
+    systemctl stop bayram-webapi 2>/dev/null || say "  (bayram-webapi was not running or is not installed)"
+  fi
+
   if [ "$RESTORE_DB" = "yes" ]; then
     step "restore $backup over database $PGDATABASE_NAME"
     sudo -u postgres psql -v ON_ERROR_STOP=1 -d "$PGDATABASE_NAME" \
@@ -1381,7 +1495,7 @@ invocation has no stdin to type into. Run it from an interactive shell."
     gunzip -c -- "$backup" | sudo -u postgres psql -v ON_ERROR_STOP=1 -d "$PGDATABASE_NAME"
     say "restored. Table ownership is very likely wrong now — see deploy/fix-table-ownership.sql."
     local unit
-    for unit in "${UNITS[@]}"; do
+    for unit in $(installed_units); do
       start_unit "$unit"
     done
   else
