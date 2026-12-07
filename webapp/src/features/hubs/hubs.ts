@@ -20,6 +20,7 @@ import {
 import { type FaqItem, breadcrumbLd, faqPageLd, organizationLd, serviceLd, webPageLd } from "@/seo/structuredData";
 
 import { BIRTHDAY } from "./content/birthday";
+import { DAD } from "./content/dad";
 import { MUM } from "./content/mum";
 import { NEW_YEAR } from "./content/newYear";
 import { UZBEK_SONG } from "./content/uzbekSong";
@@ -48,6 +49,8 @@ export const HUBS: Readonly<Record<HubId, HubConfig>> = {
   // A Russian page selling an Uzbek song (KEYWORD_RESEARCH_2026-12 §4 W3).
   uzbekSong: { occasion: "birthday", outputLanguage: "uz_latn", copy: UZBEK_SONG },
   mum: { occasion: null, copy: MUM },
+  // A recipient page with no one occasion, like the mother page (KEYWORD_RESEARCH_2026-12 §4 W6).
+  dad: { occasion: null, copy: DAD },
   wedding: { occasion: "wedding", copy: WEDDING },
   womensDay: { occasion: "holiday", copy: WOMENS_DAY },
 };

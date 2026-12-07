@@ -13,9 +13,12 @@
  * (`tugʻilgan kuning bilan, qizim`), with Sevgilimga, Jiyanimga and (uz-Cyrl) Неварамга added;
  * a block of original greeting lines for the free-text intent, ending in "make it a song";
  * the ru page carries the name-greeting cluster and a two-sentence Uzbek-language section that
- * links to /ru/pesnya-na-uzbekskom, which owns those phrases (§4 W3, §6.2). The mother items
- * stay short and link to the mother page, which owns `onajonim…` / `песня маме от дочери` (§6.2); the uz-Cyrl `Онамга`
- * item holds `онажоним, туғилган кунингиз билан` only until /uz-cyrl/onamga ships (§4 W11).
+ * links to /ru/pesnya-na-uzbekskom, which owns those phrases (§4 W3, §6.2).
+ *
+ * Recipients with a page of their own (§6.2): the item stays short and links there, and the
+ * page owns the phrase — the mother page `onajonim…` / `песня маме от дочери`, the father page
+ * `dadajonim` / `песня папе от дочери`. The uz-Cyrl `Онамга` item holds `онажоним, туғилган
+ * кунингиз билан` only until /uz-cyrl/onamga ships (§4 W11).
  * Uz-Cyrl stays correctly spelt outside the description and first paragraph (§3.3 fallback).
  * No item or line promises a romantic song: the lyric rules forbid romance, so the partner
  * items ask for warm, specific details instead.
@@ -51,7 +54,9 @@ export const BIRTHDAY: Partial<Record<Language, HubCopy>> = {
           },
           {
             title: "Dadamga",
-            body: "«Dadajonim, tugʻilgan kuningiz bilan!» Dadangizning qoidalari, sevimli gaplari, oila uchun qilgan mehnati. Dadalarga Oʻzbek estradasi yoki retro estrada yaxshi mos keladi.",
+            // `dadajonim` belongs to /dadamga now (KEYWORD_RESEARCH_2026-12 §6.2 "Father").
+            body: "«Dadajon, tugʻilgan kuningiz muborak!» Dadangizning qoidalari, sevimli gaplari, oila uchun qilgan mehnati. Dadalarga Oʻzbek estradasi yoki retro estrada yaxshi mos keladi.",
+            link: "dad",
           },
           {
             title: "Opamga va singlimga",
@@ -102,7 +107,7 @@ export const BIRTHDAY: Partial<Record<Language, HubCopy>> = {
           },
           {
             title: "Dadaga",
-            body: "«Dadajon, tugʻilgan kuningiz bilan! Siz bizning tayanchimizsiz.» «Sizga mustahkam sogʻlik va har kuni yaxshi kayfiyat tilayman.» «Bolaligimdagi har bir saboqingiz uchun rahmat — endi ularni oʻz farzandlarimga oʻrgataman.» «Siz borsiz — oilamiz mustahkam.»",
+            body: "«Dadajon, tugʻilgan kuningiz muborak! Siz bizning tayanchimizsiz.» «Sizga mustahkam sogʻlik va har kuni yaxshi kayfiyat tilayman.» «Bolaligimdagi har bir saboqingiz uchun rahmat — endi ularni oʻz farzandlarimga oʻrgataman.» «Siz borsiz — oilamiz mustahkam.»",
           },
           {
             title: "Opa-singil va aka-ukaga",
@@ -338,6 +343,7 @@ export const BIRTHDAY: Partial<Record<Language, HubCopy>> = {
           {
             title: "Папе",
             body: "Его правила, любимые фразы, всё, что он делает для семьи. Папам обычно по душе узбекская эстрада или ретро-эстрада.",
+            link: "dad",
           },
           {
             title: "Сестре",

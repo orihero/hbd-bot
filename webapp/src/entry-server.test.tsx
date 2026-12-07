@@ -355,6 +355,8 @@ describe("occasion hubs (SEO_AND_LLM_SEO_RESEARCH §6.1)", () => {
       "/onamga",
       "/ru/pesnya-mame",
       "/en/song-for-mom",
+      "/dadamga",
+      "/ru/pesnya-pape",
       "/toy",
       "/ru/pesnya-na-svadbu",
       "/en/wedding-song",
@@ -722,7 +724,7 @@ describe("occasion hubs (SEO_AND_LLM_SEO_RESEARCH §6.1)", () => {
  * already run on them. These are what is particular to each.
  */
 describe("wave-2 pages (KEYWORD_RESEARCH_2026-12 §4)", () => {
-  const WAVE_2 = ["/ru/pesnya-na-uzbekskom"];
+  const WAVE_2 = ["/ru/pesnya-na-uzbekskom", "/dadamga", "/ru/pesnya-pape"];
 
   it.each(WAVE_2)("%s: 300–700 words of copy, as §6.1 of SEO_AND_LLM_SEO_RESEARCH asks of a new page", (path) => {
     const route = findPublicRoute(path);
@@ -758,5 +760,38 @@ describe("wave-2 pages (KEYWORD_RESEARCH_2026-12 §4)", () => {
     }
     // No translation is promised: the product shows none.
     expect(text).toContain("Перевода рядом с текстом нет.");
+  });
+
+  it.each([
+    [
+      "/dadamga",
+      "Dadamga tugʻilgan kun tabrigi — ismi bilan qoʻshiq · Bayram",
+      "Dadamga qoʻshiq — tugʻilgan kuningiz bilan, dadajonim",
+      ["Ota haqida qoʻshiq — dadangizning ismi bilan", "Tugʻilgan kuning bilan, dadajonim: tabrik soʻzlari", "Qizidan", "Oʻgʻlidan"],
+    ],
+    [
+      "/ru/pesnya-pape",
+      "Песня папе на день рождения — от дочери и сына · Bayram",
+      "Песня папе на день рождения — с его именем",
+      ["От дочери", "От сына", "Песня папе на юбилей от детей и внуков"],
+    ],
+  ])("%s: the W6 father page, paired with its translation, linked from the birthday hub", (path, title, h1, headings) => {
+    const html = page(fileFor(path));
+    expect(html).toContain(`<title>${title}</title>`);
+    expect(html).toMatch(new RegExp(`<h1[^>]*>${h1}</h1>`));
+    const text = mainText(html);
+    for (const heading of headings) expect(text).toContain(heading);
+    expect(alternatesIn(path)).toEqual([
+      "uz https://bayrambot.uz/dadamga",
+      "ru https://bayrambot.uz/ru/pesnya-pape",
+      "x-default https://bayrambot.uz/dadamga",
+    ]);
+    const birthday = page(fileFor(path === "/dadamga" ? "/tugilgan-kun" : "/ru/pesnya-na-den-rozhdeniya"));
+    expect(birthday).toMatch(new RegExp(`<h3[^>]*><a href="${path}"`));
+  });
+
+  it("keeps the father phrases on the father page (KEYWORD_RESEARCH_2026-12 §6.2)", () => {
+    expect(mainText(page("prerender/tugilgan-kun/index.html"))).not.toMatch(/dadajonim/i);
+    expect(mainText(page("prerender/ru/pesnya-na-den-rozhdeniya/index.html"))).not.toMatch(/папе от дочери|папе от сына/i);
   });
 });
