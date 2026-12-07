@@ -1,0 +1,121 @@
+/**
+ * The partner pages (KEYWORD_RESEARCH_2026-12 §4 W7): `/sevgilimga` in Uzbek, and in Russian
+ * two pages, `/ru/pesnya-muzhu` and `/ru/pesnya-zhene`, as the row's slugs list them. They are
+ * not translations of one another — `sevgilim` is a sweetheart, `муж` / `жена` a spouse, and
+ * the searches differ — so each is its own page with no hreflang alternate. One page per
+ * person covers the birthday, New Year and 14 February (§4 W7: Valentine's is folded in, not a
+ * page of its own), so the hero asks for the occasion (hubs.ts `occasion: null`).
+ *
+ * **What the song can promise.** The lyric rules forbid romantic content (pipeline.prompts
+ * `_SHARED_RULES` rule 3), so no line here promises a love song: the pages sell a warm,
+ * specific song about the person and the life you share, and the FAQ says plainly that open
+ * declarations of love are not written into the lyrics.
+ *
+ * Ownership (§6.2 "Partner"): `/sevgilimga` owns `tugʻilgan kuning bilan sevgilim` and
+ * `sevgilimga tabrik / sovgʻa`; the `Sevgilimga` items on /tugilgan-kun and /yangi-yil stay short
+ * and link here. The ru pages own `песня мужу (на день рождения, от жены)`, `песня любимому
+ * мужу` and `песня жене на день рождения / от мужа` — never the bare `песня жене`, which is
+ * a homophone search (§6.1: Женевьева).
+ */
+import type { Language } from "@/i18n";
+
+import type { HubCopy } from "../types";
+
+export const SWEETHEART: Partial<Record<Language, HubCopy>> = {
+  uz_latn: {
+    navLabel: "Sevgilimga qoʻshiq",
+    teaser: "Sevgilingizga ismi kuylangan tabrik",
+    title: "Tugʻilgan kuning bilan, sevgilim — tabrik qoʻshigʻi · Bayram",
+    description:
+      "Sevgilimga tabrik va sovgʻa: uning ismi kuylangan qoʻshiq — tugʻilgan kun, Yangi yil yoki 14-fevral uchun. Matn bepul, yozib olish {price} soʻm.",
+    serviceName: "Sevgiliga atalgan shaxsiy qoʻshiq",
+    eyebrow: "Sevgilingizga sovgʻa",
+    h1: "Sevgilimga qoʻshiq — tugʻilgan kun, Yangi yil va 14-fevral uchun",
+    lead: "Gul soʻlib qoladi. Oʻz ismi kuylangan qoʻshiq esa telefonida qoladi.",
+    intro: [
+      "Sevgilingizga sovgʻa tanlaganda koʻpchilik bir xil narsani oʻylaydi: gul, atir, ayiqcha. Ularni har kim har kimga sovgʻa qiladi. Uning ismi kuylangan qoʻshiq esa faqat unga tegishli — birga oʻtkazgan kunlaringiz, uning kulgisi va siz aytmoqchi boʻlgan gaplar bilan.",
+      "Siz ism va bir-ikki ogʻiz gap yozasiz: qayerda tanishgansiz, uning qaysi odati sizni kuldiradi, unga nima tilaysiz. Qoʻshiq matni shu gaplardan yoziladi va ekranga chiqadi; uni yozib olishdan oldin bepul oʻqiysiz. Yoqmasa, boshqasini yozdirasiz.",
+    ],
+    sections: [
+      {
+        heading: "Tugʻilgan kun tabriklari sevgilimga",
+        paragraphs: [
+          "Tabrik soʻzlari kerak boʻlsa, quyidagilardan birini oling yoki oʻzingiznikini yozing. Yoqqanini izohga qoʻshing — qoʻshiq matni shu soʻzlar asosida yoziladi.",
+        ],
+        items: [
+          {
+            title: "Qizga",
+            body: "«Tugʻilgan kuning bilan, sevgilim! Kulging har kunimni yoritadi.» «Sen bilan tanishgan kunim — eng omadli kunim.» «Bu yil barcha orzularing roʻyobga chiqsin.»",
+          },
+          {
+            title: "Yigitga",
+            body: "«Tugʻilgan kuning muborak! Doim yonimda boʻlganing uchun rahmat.» «Hamisha shunday gʻamxoʻr va quvnoq boʻl.» «Bu yil oʻzing orzu qilgan ishni boshla — omad senga kulib boqsin.»",
+          },
+        ],
+      },
+      {
+        heading: "Qaysi kun uchun",
+        items: [
+          {
+            title: "Tugʻilgan kuniga",
+            body: "Uning ismi, sevimli mashgʻuloti va birga kulgan kunlaringiz — samimiy pop yoki akustik ballada uslubida.",
+            link: "birthday",
+          },
+          {
+            title: "Yangi yilga",
+            body: "Birga kutib olayotgan Yangi yil va kelgusi yilga rejalaringiz haqida. Izohga «Yangi yil» deb yozing.",
+            link: "newYear",
+          },
+          {
+            title: "14-fevralga",
+            body: "Uning sizga qanchalik aziz ekanini aytadigan iliq qoʻshiq: birga koʻrgan joylaringiz, faqat ikkalangiz tushunadigan hazillar.",
+          },
+          {
+            title: "Sababsiz",
+            body: "Sabab shart emas: «Sababsiz»ni tanlab, unga rahmat aytmoqchi boʻlgan gaplaringizni yozing.",
+          },
+        ],
+      },
+      {
+        heading: "Sevgilimga sovgʻa: nega qoʻshiq",
+        paragraphs: [
+          "Qoʻshiq Telegramga keladi: uni uchrashuvda telefondan qoʻyib berasiz, xabar qilib yuborasiz yoki MP3 qilib saqlab qoʻyasiz. Uzoqda boʻlsangiz ham, sovgʻa oʻsha kuniyoq yetib boradi.",
+          "Eng yaxshi qoʻshiqlar aniq tafsilotlardan chiqadi: «ertalab choyni doim menga birinchi quyadi», «metroda tanishganmiz», «mushugimizni hammadan ortiq yaxshi koʻradi». Ikki-uchta shunday gap umumiy tilaklardan koʻra koʻproq ish beradi.",
+        ],
+      },
+    ],
+    how: [
+      {
+        title: "Sabab va ism",
+        body: "Sababni tanlang va uni qanday chaqirsangiz, shunday yozing.",
+      },
+      {
+        title: "Uslub va ovoz",
+        body: "Oʻn xil uslubdan birini va ayol, erkak yoki duet ovozini tanlaysiz.",
+      },
+      {
+        title: "Soʻzlarni oʻqing, keyin yozib olamiz",
+        body: "Matnni bepul koʻrasiz. Toʻlovdan soʻng qoʻshiq yozib olinadi va Telegramga ham keladi.",
+      },
+    ],
+    genresLine:
+      "Sevgilingizga pop, akustik ballada yoki jaz launj yaxshi mos keladi; quvnoq qoʻshiq uchun — raqs elektronikasi.",
+    faq: [
+      {
+        question: "Sevgilimga qoʻshiq qancha turadi?",
+        answer:
+          "Bitta qoʻshiq {price} soʻm. Matnni bepul oʻqiysiz va kerak boʻlsa boshqasini yozdirasiz; pul faqat yozib olish uchun toʻlanadi.",
+      },
+      {
+        question: "Qoʻshiq sevgi haqida boʻladimi?",
+        answer:
+          "Qoʻshiq iliq va samimiy boʻladi: u haqida, birga oʻtgan kunlaringiz va tilaklaringiz haqida. Ochiq sevgi izhorlari va ishqiy soʻzlar matnga yozilmaydi — qoʻshiqni oila davrasida ham bemalol qoʻyib berish mumkin.",
+      },
+      {
+        question: "Erkalab chaqiradigan ismini yozsam boʻladimi?",
+        answer:
+          "Ha. Uni qanday chaqirsangiz, shunday yozing. Matnni yozib olishdan oldin oʻqib, ism toʻgʻri turganini tekshirasiz.",
+      },
+    ],
+  },
+};

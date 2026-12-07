@@ -25,7 +25,7 @@ import type { Language } from "@/i18n";
 export const SITE_ORIGIN = "https://bayrambot.uz";
 
 /** The occasion and recipient hubs (§6.1); features/hubs/hubs.ts holds what each one says. */
-export type HubId = "newYear" | "birthday" | "uzbekSong" | "mum" | "dad" | "wedding" | "womensDay";
+export type HubId = "newYear" | "birthday" | "uzbekSong" | "mum" | "dad" | "sweetheart" | "wedding" | "womensDay";
 
 /** One id per page, shared by its language versions. */
 export type PublicPageId = "home" | HubId;
@@ -80,6 +80,9 @@ export const PUBLIC_ROUTES: readonly PublicRoute[] = [
   // §4 W6: the father page, uz + ru as each other's alternates.
   { path: "/dadamga", page: "dad", language: "uz_latn", lastmod: "2026-12-07" },
   { path: "/ru/pesnya-pape", page: "dad", language: "ru", lastmod: "2026-12-07" },
+  // §4 W7: the partner pages. Not translations of one another (a sweetheart is not a spouse),
+  // so each stands alone.
+  { path: "/sevgilimga", page: "sweetheart", language: "uz_latn", lastmod: "2026-12-07" },
   { path: "/toy", page: "wedding", language: "uz_latn", lastmod: "2026-12-07" },
   { path: "/ru/pesnya-na-svadbu", page: "wedding", language: "ru", lastmod: "2026-12-07" },
   { path: "/en/wedding-song", page: "wedding", language: "en", lastmod: "2026-12-07" },

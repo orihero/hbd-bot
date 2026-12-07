@@ -49,6 +49,7 @@ export const NEW_YEAR: Partial<Record<Language, HubCopy>> = {
           {
             title: "Sevgilimga",
             body: "Birga kutib olayotgan Yangi yil, faqat ikkalangiz tushunadigan hazillar va kelgusi yilga orzularingiz haqida — pop yoki akustik ballada uslubida.",
+            link: "sweetheart",
           },
           {
             title: "Farzandimga",

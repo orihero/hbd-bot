@@ -77,6 +77,7 @@ export const PUBLIC_PAGES: Readonly<Record<PublicPageId, PublicPageDefinition>> 
   uzbekSong: { component: HubPage, head: hubHead },
   mum: { component: HubPage, head: hubHead },
   dad: { component: HubPage, head: hubHead },
+  sweetheart: { component: HubPage, head: hubHead },
   wedding: { component: HubPage, head: hubHead },
   womensDay: { component: HubPage, head: hubHead },
 };

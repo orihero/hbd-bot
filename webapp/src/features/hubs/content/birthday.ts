@@ -17,7 +17,7 @@
  *
  * Recipients with a page of their own (§6.2): the item stays short and links there, and the
  * page owns the phrase — the mother page `onajonim…` / `песня маме от дочери`, the father page
- * `dadajonim` / `песня папе от дочери`. The uz-Cyrl `Онамга` item holds `онажоним, туғилган
+ * `dadajonim` / `песня папе от дочери`, /sevgilimga `tugʻilgan kuning bilan, sevgilim`. The uz-Cyrl `Онамга` item holds `онажоним, туғилган
  * кунингиз билан` only until /uz-cyrl/onamga ships (§4 W11).
  * Uz-Cyrl stays correctly spelt outside the description and first paragraph (§3.3 fallback).
  * No item or line promises a romantic song: the lyric rules forbid romance, so the partner
@@ -72,7 +72,9 @@ export const BIRTHDAY: Partial<Record<Language, HubCopy>> = {
           },
           {
             title: "Sevgilimga",
-            body: "«Tugʻilgan kuning bilan, sevgilim!» Qayerda tanishgansiz, uning qaysi odati sizni kuldiradi, unga nima tilaysiz — samimiy pop yoki akustik ballada.",
+            // /sevgilimga owns the vocative now (KEYWORD_RESEARCH_2026-12 §6.2 "Partner").
+            body: "Qayerda tanishgansiz, uning qaysi odati sizni kuldiradi, unga nima tilaysiz — samimiy pop yoki akustik ballada.",
+            link: "sweetheart",
           },
           {
             title: "Dugonamga va doʻstimga",
@@ -115,7 +117,7 @@ export const BIRTHDAY: Partial<Record<Language, HubCopy>> = {
           },
           {
             title: "Sevgiliga yoki turmush oʻrtoqqa",
-            body: "«Tugʻilgan kuning bilan, sevgilim! Sen bilan har bir kun quvonchga toʻla.» «Jonim, tugʻilgan kuning muborak! Bu yil ham birga kulaylik, birga orzu qilaylik.» «Hayotimga kirib kelganing uchun rahmat.»",
+            body: "«Tugʻilgan kuning muborak! Sen bilan har bir kun quvonchga toʻla.» «Jonim, tugʻilgan kuning muborak! Bu yil ham birga kulaylik, birga orzu qilaylik.» «Hayotimga kirib kelganing uchun rahmat.»",
           },
           {
             title: "Doʻst va dugonaga",

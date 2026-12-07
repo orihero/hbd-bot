@@ -23,6 +23,7 @@ import { BIRTHDAY } from "./content/birthday";
 import { DAD } from "./content/dad";
 import { MUM } from "./content/mum";
 import { NEW_YEAR } from "./content/newYear";
+import { SWEETHEART } from "./content/partner";
 import { UZBEK_SONG } from "./content/uzbekSong";
 import { WEDDING } from "./content/wedding";
 import { WOMENS_DAY } from "./content/womensDay";
@@ -51,6 +52,8 @@ export const HUBS: Readonly<Record<HubId, HubConfig>> = {
   mum: { occasion: null, copy: MUM },
   // A recipient page with no one occasion, like the mother page (KEYWORD_RESEARCH_2026-12 §4 W6).
   dad: { occasion: null, copy: DAD },
+  // Birthday, New Year or 14 February: the reader picks (KEYWORD_RESEARCH_2026-12 §4 W7).
+  sweetheart: { occasion: null, copy: SWEETHEART },
   wedding: { occasion: "wedding", copy: WEDDING },
   womensDay: { occasion: "holiday", copy: WOMENS_DAY },
 };

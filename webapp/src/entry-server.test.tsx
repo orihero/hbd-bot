@@ -357,6 +357,7 @@ describe("occasion hubs (SEO_AND_LLM_SEO_RESEARCH §6.1)", () => {
       "/en/song-for-mom",
       "/dadamga",
       "/ru/pesnya-pape",
+      "/sevgilimga",
       "/toy",
       "/ru/pesnya-na-svadbu",
       "/en/wedding-song",
@@ -724,7 +725,7 @@ describe("occasion hubs (SEO_AND_LLM_SEO_RESEARCH §6.1)", () => {
  * already run on them. These are what is particular to each.
  */
 describe("wave-2 pages (KEYWORD_RESEARCH_2026-12 §4)", () => {
-  const WAVE_2 = ["/ru/pesnya-na-uzbekskom", "/dadamga", "/ru/pesnya-pape"];
+  const WAVE_2 = ["/ru/pesnya-na-uzbekskom", "/dadamga", "/ru/pesnya-pape", "/sevgilimga"];
 
   it.each(WAVE_2)("%s: 300–700 words of copy, as §6.1 of SEO_AND_LLM_SEO_RESEARCH asks of a new page", (path) => {
     const route = findPublicRoute(path);
@@ -794,4 +795,26 @@ describe("wave-2 pages (KEYWORD_RESEARCH_2026-12 §4)", () => {
     expect(mainText(page("prerender/tugilgan-kun/index.html"))).not.toMatch(/dadajonim/i);
     expect(mainText(page("prerender/ru/pesnya-na-den-rozhdeniya/index.html"))).not.toMatch(/папе от дочери|папе от сына/i);
   });
+
+  it("/sevgilimga: the W7 page, alone in its language, owning the sweetheart vocative", () => {
+    const html = page("prerender/sevgilimga/index.html");
+    expect(html).toContain("<title>Tugʻilgan kuning bilan, sevgilim — tabrik qoʻshigʻi · Bayram</title>");
+    expect(html).toMatch(/<h1[^>]*>Sevgilimga qoʻshiq — tugʻilgan kun, Yangi yil va 14-fevral uchun<\/h1>/);
+    const text = mainText(html);
+    for (const heading of ["Tugʻilgan kun tabriklari sevgilimga", "Sevgilimga sovgʻa: nega qoʻshiq", "14-fevralga"]) {
+      expect(text).toContain(heading);
+    }
+    // The lyric rules forbid romance: the page says so instead of promising a love song.
+    expect(text).toContain("Ochiq sevgi izhorlari va ishqiy soʻzlar matnga yozilmaydi");
+    expect(alternatesIn("/sevgilimga")).toEqual([
+      "uz https://bayrambot.uz/sevgilimga",
+      "x-default https://bayrambot.uz/sevgilimga",
+    ]);
+    // The other hubs' Sevgilimga items link here, and the birthday hub gives the vocative up (§6.2).
+    for (const file of ["prerender/tugilgan-kun/index.html", "prerender/yangi-yil/index.html"]) {
+      expect(page(file)).toMatch(/<h3[^>]*><a href="\/sevgilimga">Sevgilimga<\/a>/);
+    }
+    expect(mainText(page("prerender/tugilgan-kun/index.html"))).not.toMatch(/kuning bilan, sevgilim/);
+  });
 });
+
