@@ -48,8 +48,10 @@ the lyric limiter, which guards vendor spend: a share lookup spends nothing, cod
 enumerable at any rate the limiter would allow, and a Redis outage must not take every shared
 song offline. The fault is logged (``webapi.share.limiter_unavailable``).
 
-Every ``/g/`` response carries ``X-Robots-Tag: noindex, nofollow`` (the apex's ``robots.txt``
-says the same) and the process-wide ``no-store`` and ``no-referrer``.
+Every ``/g/`` response carries ``X-Robots-Tag: noindex, nofollow`` and the process-wide
+``no-store`` and ``no-referrer``. ``robots.txt`` deliberately does NOT disallow ``/g/``
+(:func:`bayram.webapi.site.robots_txt`): a disallowed page's noindex is never read, and the URL
+could still be listed from a link (SEO_AND_LLM_SEO_RESEARCH §5.2).
 """
 
 from __future__ import annotations

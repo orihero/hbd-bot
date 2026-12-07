@@ -28,18 +28,10 @@ http://bayrambot.uz {
 		respond 404
 	}
 
-	# The landing page may be indexed; a share link, a media link, an order page and the API may
-	# not. A share link is a person's song sent to a person (every /g/ answer also carries
-	# X-Robots-Tag: noindex).
-	handle /robots.txt {
-		header Content-Type "text/plain; charset=utf-8"
-		respond "User-agent: *
-Disallow: /g/
-Disallow: /m/
-Disallow: /o/
-Disallow: /api/
-" 200
-	}
+	# robots.txt is the APPLICATION's (bayram.webapi.site, SEO_AND_LLM_SEO_RESEARCH §5.5): it
+	# carries the Sitemap line and lets /g/ and the app routes be fetched so their
+	# X-Robots-Tag: noindex is seen. Until 2026-12 Caddy answered it here with a blanket
+	# Disallow: /g/; a host whose Caddyfile still has that block serves the old file — re-append.
 
 	handle {
 		reverse_proxy 127.0.0.1:8092 {

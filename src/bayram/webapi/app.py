@@ -16,6 +16,9 @@ WEB_AND_MINI_APP_BUILD_PLAN §2, §4.5, §4.6. ``uvicorn bayram.webapi.app:app``
 * ``/assets/*`` and the shell everywhere else — the built SPA from ``static/`` (gitignored,
   built by the release), with the per-response style nonce. With no bundle built, a
   **non-production** process serves ``placeholder/index.html``; production answers 404.
+* the public site — prerendered pages, ``/robots.txt``, ``/sitemap.xml``, ``/llms.txt``, the
+  root icons, noindex app routes, 301s to the canonical slash form and real 404s
+  (SEO_AND_LLM_SEO_RESEARCH §5.1–§5.5) — :mod:`bayram.webapi.site`, through the same catch-all.
 
 ``/api/*``, ``/m/*`` and ``/g/*`` that match no route are JSON 404s, never the HTML shell.
 
@@ -40,7 +43,13 @@ from typing import Final
 from fastapi import FastAPI
 from starlette.exceptions import HTTPException
 from starlette.requests import Request
-from starlette.responses import Response
+from starlette.responses import (
+    FileResponse,
+    HTMLResponse,
+    PlainTextResponse,
+    RedirectResponse,
+    Response,
+)
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from bayram.free_song_guard import refuse_a_free_render_gate
@@ -48,7 +57,7 @@ from bayram.http.correlation import CorrelationIdMiddleware
 from bayram.http.request_log import RequestLogMiddleware
 from bayram.http.security_headers import SecurityHeadersMiddleware, SecurityPolicy
 from bayram.http.shell import render_shell
-from bayram.http.spa import mount_spa, spa_index_endpoint
+from bayram.http.spa import mount_spa, response_nonce
 from bayram.http.unhandled import UnhandledErrorMiddleware
 from bayram.logging import configure_logging, get_logger
 from bayram.media_urls import MEDIA_PATH_PREFIX
@@ -79,6 +88,21 @@ from bayram.webapi.settings import (
     WebApiSettings,
     build_webapi_settings,
     webapi_env_file,
+)
+from bayram.webapi.site import (
+    LLMS_PATH,
+    NOINDEX,
+    ROBOTS_PATH,
+    ROOT_FILES,
+    SITEMAP_PATH,
+    PrerenderedPage,
+    RouteKind,
+    SiteManifest,
+    is_not_modified,
+    load_manifest,
+    resolve,
+    robots_txt,
+    validators_for,
 )
 
 __all__ = [
@@ -176,17 +200,109 @@ def _share_template(settings: WebApiSettings) -> Path | None:
     return None
 
 
+#: The HTTP status of a page that does not exist — with a page, not an empty body.
+_NOT_FOUND: Final[int] = 404
+#: The slash-form redirect: permanent, so an index keeps one URL (SEO_AND_LLM_SEO_RESEARCH §5.2).
+_MOVED_PERMANENTLY: Final[int] = 301
+
+
+def _public_origin(application: FastAPI, manifest: SiteManifest | None) -> str:
+    """The origin the sitemap's URLs use: the build's (they must agree), else this process's."""
+    if manifest is not None and manifest.origin:
+        return manifest.origin
+    settings = getattr(application.state, "settings", None)
+    if isinstance(settings, WebApiSettings):
+        return settings.webapi_public_origin
+    return DEFAULT_PUBLIC_ORIGIN
+
+
+def _static_file(relative: str | None) -> Path | None:
+    """A file of the built bundle, or ``None``. Reads :data:`STATIC_DIR` at call time."""
+    if relative is None:
+        return None
+    path = STATIC_DIR / relative
+    return path if path.is_file() else None
+
+
 def _spa_endpoint(application: FastAPI) -> Callable[[Request], Awaitable[Response]]:
-    serve_shell = spa_index_endpoint(
-        index=_index_for(application), api_prefix=API_PREFIX, render=_render_shell
-    )
+    """The catch-all: the public site (:mod:`bayram.webapi.site`), else the SPA shell."""
+    index = _index_for(application)
+
+    def html(
+        request: Request, template: Path, *, status: int = 200, headers: dict[str, str]
+    ) -> Response:
+        body = _render_shell(template.read_text(encoding="utf-8"), response_nonce(request))
+        return HTMLResponse(body, status_code=status, headers=headers)
+
+    def shell(request: Request, *, status: int = 200, noindex: bool = False) -> Response:
+        template = index()
+        if not template.is_file():
+            # Production with no bundle: the JSON 404, as before (``webapi.boot.bundle_missing``).
+            raise HTTPException(status_code=_NOT_FOUND)
+        return html(
+            request, template, status=status, headers={"X-Robots-Tag": NOINDEX} if noindex else {}
+        )
+
+    def public_page(request: Request, page: PrerenderedPage) -> Response:
+        prerendered = _static_file(page.file)
+        if prerendered is None:
+            return shell(request)
+        raw = prerendered.read_bytes()
+        mtime = prerendered.stat().st_mtime
+        etag, last_modified = validators_for(raw, mtime)
+        headers = {"ETag": etag, "Last-Modified": last_modified}
+        if page.hreflang:
+            headers["Content-Language"] = page.hreflang
+        if is_not_modified(request.headers, etag, mtime):
+            return Response(status_code=304, headers=headers)
+        return html(request, prerendered, headers=headers)
+
+    def not_found(request: Request, manifest: SiteManifest | None) -> Response:
+        page = _static_file(manifest.not_found if manifest is not None else None)
+        if page is None:
+            return shell(request, status=_NOT_FOUND, noindex=True)
+        return html(request, page, status=_NOT_FOUND, headers={"X-Robots-Tag": NOINDEX})
+
+    def site_file(relative: str | None, media_type: str) -> Response:
+        path = _static_file(relative)
+        if path is None:
+            raise HTTPException(status_code=_NOT_FOUND)
+        return FileResponse(path, media_type=media_type)
 
     async def serve(request: Request) -> Response:
         path = request.url.path
-        for prefix in NON_SPA_PREFIXES:
+        for prefix in (API_PREFIX, *NON_SPA_PREFIXES):
             if path == prefix or path.startswith(f"{prefix}/"):
-                raise HTTPException(status_code=404)
-        return await serve_shell(request)
+                raise HTTPException(status_code=_NOT_FOUND)
+        manifest = load_manifest(STATIC_DIR)
+        if path == ROBOTS_PATH:
+            return PlainTextResponse(robots_txt(_public_origin(application, manifest)))
+        if path == SITEMAP_PATH:
+            sitemap = manifest.sitemap if manifest is not None else None
+            return site_file(sitemap, "application/xml; charset=utf-8")
+        if path == LLMS_PATH:
+            # 404 until a build writes it, never the HTML shell (SEO_AND_LLM_SEO_RESEARCH §7.2).
+            llms = manifest.llms if manifest is not None else None
+            return site_file(llms, "text/plain; charset=utf-8")
+        if path in ROOT_FILES:
+            name, media_type = ROOT_FILES[path]
+            return site_file(name, media_type)
+        resolution = resolve(path, manifest)
+        if resolution.redirect_to is not None:
+            query = request.url.query
+            target = resolution.redirect_to + (f"?{query}" if query else "")
+            return RedirectResponse(target, status_code=_MOVED_PERMANENTLY)
+        match resolution.kind:
+            case RouteKind.PUBLIC:
+                if resolution.page is None:
+                    return shell(request)
+                return public_page(request, resolution.page)
+            case RouteKind.APP:
+                return shell(request, noindex=True)
+            case RouteKind.SHELL:
+                return shell(request)
+            case RouteKind.NOT_FOUND:
+                return not_found(request, manifest)
 
     return serve
 

@@ -183,7 +183,9 @@ production host — the same precedence the bot uses. `[UNPROVEN]` which of the 
 08-payme). `app.` proxies everything except `/healthz`, `/readyz` and `/g/*` (404), with
 `flush_interval -1` for SSE. The apex proxies `/g/*` and `/assets/*` (the hashed bundle the share
 page loads, and the generic OG card — no data), answers `robots.txt` (`Disallow: /`) itself, and
-404s everything else. **A host whose apex block predates M1 part 3 proxies `/g/*` only: re-append
+404s everything else. *(Superseded, 2026-12-07: the apex now proxies everything to the app, and
+`robots.txt` is the app's own — `bayram.webapi.site`; `deploy/caddy/bayrambot.uz.caddy` no longer
+answers it.)* **A host whose apex block predates M1 part 3 proxies `/g/*` only: re-append
 the file, or every share page loads without its script and styles and previews show no image.**
 
 **Cloudflare Tunnel — dashboard only, nothing in this repository changes it.** In Zero Trust →
@@ -202,7 +204,8 @@ the route. Check before adding. `[UNPROVEN]` — not looked at.
 Verify after both: `curl -sI https://app.bayrambot.uz/healthz` → **404** from Caddy (the probe is
 private); `curl -sI https://app.bayrambot.uz/` → the app's CSP header with
 `frame-ancestors https://web.telegram.org …`; `curl -s https://bayrambot.uz/robots.txt` →
-`Disallow: /`.
+`User-agent: *` with `Disallow: /api/`, `/m/`, `/o/` and a `Sitemap:` line (2026-12-07; it was
+`Disallow: /` before).
 
 ## 5. Installing the unit — before the first release that carries it
 
