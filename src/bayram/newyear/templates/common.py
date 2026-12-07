@@ -29,7 +29,16 @@ __all__ = [
     "gold_endcard",
     "last_frame",
     "mix_order_audio",
+    "CHIPMUNK",
+    "LOUDSPEAKER",
+    "PUSH_IN",
+    "Move",
+    "caption_png",
     "normalize_clip",
+    "plate_segment",
+    "process_audio",
+    "still_frames",
+    "synth_noise",
     "synth",
     "vertical_shade",
 ]
@@ -77,7 +86,13 @@ def _run(argv: Sequence[str], what: str) -> None:
 
 
 def normalize_clip(
-    src: Path, out: Path, *, start: float, duration: float, speed: float = 1.0
+    src: Path,
+    out: Path,
+    *,
+    start: float,
+    duration: float,
+    speed: float = 1.0,
+    overlay: Path | None = None,
 ) -> Path:
     """Cut ``duration`` seconds of ``src`` from ``start`` and re-encode with the shared args.
 
@@ -90,8 +105,14 @@ def normalize_clip(
         f"setsar=1,tpad=stop_mode=clone:stop_duration={duration},trim=duration={duration}"
     )
     out.parent.mkdir(parents=True, exist_ok=True)
-    _run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", str(src), "-vf", vf,
-          *ENCODE_ARGS, str(out)], f"normalize {src.name}")  # fmt: skip
+    if overlay is None:
+        _run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", str(src), "-vf", vf,
+              *ENCODE_ARGS, str(out)], f"normalize {src.name}")  # fmt: skip
+    else:
+        graph = f"[0:v]{vf}[v];[v][1:v]overlay=0:0:format=auto[o]"
+        _run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", str(src),
+              "-i", str(overlay), "-filter_complex", graph, "-map", "[o]",
+              *ENCODE_ARGS, str(out)], f"normalize {src.name}")  # fmt: skip
     return out
 
 
@@ -212,7 +233,7 @@ def _mix(inputs: Sequence[Cue], out: Path, *, duration: float, codec: Sequence[s
         )
     labels = "".join(f"[a{index}]" for index in range(len(inputs)))
     graph = ";".join(parts) + (
-        f";{labels}amix=inputs={len(inputs)}:normalize=0:duration=longest,apad,"
+        f";{labels}amix=inputs={len(inputs)}:normalize=0:duration=longest,apad=whole_dur={duration},"
         f"atrim=0:{duration},alimiter=limit=0.95[out]"
     )
     argv += ["-filter_complex", graph, "-map", "[out]", *codec, str(out)]
@@ -240,4 +261,148 @@ def synth(path: Path, expr: str, seconds: float) -> Path:
         _run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi",
               "-i", f"aevalsrc='{expr}':d={seconds}:s={AUDIO_RATE}", str(path)],
              f"synth {path.name}")  # fmt: skip
+    return path
+
+
+# --------------------------------------------------------------------------- stills and plates
+
+
+@dataclass(frozen=True, slots=True)
+class Move:
+    """A camera move over a still: zoom from/to, and the crop centre drifting (fractions)."""
+
+    zoom: tuple[float, float] = (1.0, 1.08)
+    pan: tuple[tuple[float, float], tuple[float, float]] = ((0.5, 0.5), (0.5, 0.5))
+    shake: float = 0.0  # pixels, decaying over the first second
+    bob: float = 0.0  # pixels, a slow vertical float (flying)
+
+
+PUSH_IN: Final[Move] = Move()
+
+
+def caption_png(text: str, out: Path, *, y: int = 1060, size: int = 46) -> Path:
+    """A transparent full-frame PNG with ``text`` in white on a soft dark band (hook lines)."""
+    layer = Image.new("RGBA", SIZE, (0, 0, 0, 0))
+    face = font(FONT_DISPLAY, size, 700)
+    draw = ImageDraw.Draw(layer)
+    box = draw.multiline_textbbox((360, y), text, font=face, anchor="mm", align="center")
+    band = Image.new("L", SIZE, 0)
+    ImageDraw.Draw(band).rounded_rectangle(
+        (box[0] - 28, box[1] - 18, box[2] + 28, box[3] + 18), radius=22, fill=150
+    )
+    layer.paste((0, 0, 0, 255), (0, 0), band.filter(ImageFilter.GaussianBlur(6)))
+    draw = ImageDraw.Draw(layer)
+    draw.multiline_text(
+        (360, y), text, font=face, anchor="mm", align="center", spacing=10,
+        fill=(255, 255, 255, 255),
+    )  # fmt: skip
+    out.parent.mkdir(parents=True, exist_ok=True)
+    layer.save(out)
+    return out
+
+
+def still_frames(
+    image: Image.Image,
+    seconds: float,
+    *,
+    move: Move = PUSH_IN,
+    snow: bool = True,
+    seed: int = 1,
+    caption: Image.Image | None = None,
+) -> Iterator[Image.Image]:
+    """A still brought to life: a slow camera move, optional shake/bob and falling snow."""
+    base = cover(image.convert("RGB"))
+    big = base.resize((WIDTH * 2, HEIGHT * 2), Image.Resampling.LANCZOS)
+    flakes = fx.Snow(SIZE, seed=seed, count=90) if snow else None
+    rng = random.Random(seed)
+    n = frames(seconds)
+    for i in range(n):
+        t = i / FPS
+        u = fx.smoothstep(i / max(1, n - 1))
+        zoom = move.zoom[0] + (move.zoom[1] - move.zoom[0]) * u
+        cx = move.pan[0][0] + (move.pan[1][0] - move.pan[0][0]) * u
+        cy = move.pan[0][1] + (move.pan[1][1] - move.pan[0][1]) * u
+        w, h = WIDTH * 2 / zoom, HEIGHT * 2 / zoom
+        jx = jy = 0.0
+        if move.shake:
+            k = move.shake * 2 * max(0.0, 1 - t)
+            jx, jy = rng.uniform(-k, k), rng.uniform(-k, k)
+        if move.bob:
+            jy += math.sin(t * 2.4) * move.bob * 2
+        left = min(max(0.0, cx * WIDTH * 2 - w / 2 + jx), WIDTH * 2 - w)
+        top = min(max(0.0, cy * HEIGHT * 2 - h / 2 + jy), HEIGHT * 2 - h)
+        frame = big.resize(SIZE, Image.Resampling.BILINEAR, box=(left, top, left + w, top + h))
+        if flakes is not None:
+            flakes.draw(frame, t, opacity=0.7)
+        if caption is not None:
+            frame.paste(caption.convert("RGB"), (0, 0), caption.getchannel("A"))
+        yield frame
+
+
+def plate_segment(
+    plates: Path,
+    stem: str,
+    out: Path,
+    *,
+    duration: float,
+    start: float = 0.0,
+    clip_s: float = 5.9,
+    move: Move = PUSH_IN,
+    snow: bool = True,
+    seed: int = 1,
+    caption: Path | None = None,
+) -> Path:
+    """``stem.mp4`` (a Flow clip) when it exists, else ``stem.jpg``/``.png`` brought to life.
+
+    A clip shorter than ``duration`` is slowed (never below 0.6x) and then held; so a still
+    can be upgraded to a clip later by dropping the file in and rebuilding.
+    """
+    clip = plates / f"{stem}.mp4"
+    if clip.exists():
+        speed = max(0.6, min(1.0, (clip_s - start) / duration))
+        return normalize_clip(
+            clip, out, start=start, duration=duration, speed=speed, overlay=caption
+        )
+    still = next((p for p in (plates / f"{stem}.jpg", plates / f"{stem}.png") if p.exists()), None)
+    if still is None:
+        raise RenderError(f"plate {stem}: neither .mp4 nor .jpg/.png in {plates}")
+    from bayram.newyear.video import encode_frames
+
+    cap = Image.open(caption).convert("RGBA") if caption is not None else None
+    encode_frames(
+        still_frames(Image.open(still), duration, move=move, snow=snow, seed=seed, caption=cap),
+        out,
+    )
+    return out
+
+
+# --------------------------------------------------------------------------- audio processing
+
+
+def process_audio(src: Path, out: Path, audio_filter: str) -> Path:
+    """``src`` through an ffmpeg ``-af`` chain (written once; the key is the output name)."""
+    if not out.exists():
+        out.parent.mkdir(parents=True, exist_ok=True)
+        _run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", str(src),
+              "-af", audio_filter, "-ar", str(AUDIO_RATE), str(out)],
+             f"process {src.name}")  # fmt: skip
+    return out
+
+
+#: A mahalla horn loudspeaker: band-limited, a little crunch and a slapback off the houses.
+LOUDSPEAKER: Final[str] = (
+    "highpass=f=380,lowpass=f=3300,acompressor=threshold=0.1:ratio=6:makeup=2,"
+    "aecho=0.85:0.55:70|160:0.32|0.18,volume=1.1"
+)
+#: A small cartoon helper: about +2.5 semitones at the same tempo.
+CHIPMUNK: Final[str] = "asetrate=24000*1.155,aresample=24000,atempo=0.866"
+
+
+def synth_noise(path: Path, graph: str, seconds: float) -> Path:
+    """A noise-based sound (applause, crash) from a lavfi ``anoisesrc`` graph."""
+    if not path.exists():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        _run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi",
+              "-i", f"anoisesrc=d={seconds}:c=pink:r={AUDIO_RATE}:a=0.5",
+              "-af", graph, str(path)], f"synth {path.name}")  # fmt: skip
     return path

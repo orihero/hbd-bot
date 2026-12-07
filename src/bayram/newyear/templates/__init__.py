@@ -8,6 +8,9 @@ from typing import Final, Protocol
 
 from PIL import Image
 
+from bayram.newyear.templates.bughujon import TEMPLATE as BUGHUJON
+from bayram.newyear.templates.chaqqon import TEMPLATE as CHAQQON
+from bayram.newyear.templates.mahalla import TEMPLATE as MAHALLA
 from bayram.newyear.templates.qorbobo import TEMPLATE as QORBOBO
 from bayram.newyear.templates.qorqiz import TEMPLATE as QORQIZ
 from bayram.newyear.templates.yarim_tun import TEMPLATE as YARIM_TUN
@@ -45,4 +48,7 @@ TEMPLATES: Final[dict[str, Template]] = {
     YARIM_TUN.id: YARIM_TUN,  # type: ignore[dict-item]
     QORBOBO.id: QORBOBO,  # type: ignore[dict-item]
     QORQIZ.id: QORQIZ,  # type: ignore[dict-item]
+    CHAQQON.id: CHAQQON,  # type: ignore[dict-item]
+    BUGHUJON.id: BUGHUJON,  # type: ignore[dict-item]
+    MAHALLA.id: MAHALLA,  # type: ignore[dict-item]
 }

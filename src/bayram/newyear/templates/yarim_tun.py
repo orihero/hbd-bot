@@ -63,7 +63,7 @@ COPY: Final[dict[str, dict[str, object]]] = {
 NAME_BOX: Final[tuple[int, int]] = (640, 330)
 NAME_CENTER: Final[tuple[int, int]] = (360, 430)
 NAME_WEIGHT: Final[int] = 850
-NAME_SIZES: Final[tuple[int, int]] = (64, 170)  # (min, max) px
+NAME_SIZES: Final[tuple[int, int]] = (48, 170)  # (min, max) px
 
 END_BOX: Final[tuple[int, int]] = (630, 270)
 END_CENTER: Final[tuple[int, int]] = (360, 520)

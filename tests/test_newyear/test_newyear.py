@@ -131,7 +131,7 @@ def test_speak_name_sends_ascii_apostrophe(tmp_path, monkeypatch):
 def test_templates_registered():
     from bayram.newyear.templates import TEMPLATES
 
-    assert {"yarim_tun", "qorbobo", "qorqiz"} <= set(TEMPLATES)
+    assert {"yarim_tun", "qorbobo", "qorqiz", "chaqqon", "bughujon", "mahalla"} <= set(TEMPLATES)
     for tpl in TEMPLATES.values():
         assert tpl.layout("Oʻktamjon Abdurahmonov") is not None
         assert tpl.layout("Екатерина") is not None
@@ -176,4 +176,22 @@ def test_photo_templates_declare_support():
 
     assert TEMPLATES["qorbobo"].takes_photo
     assert TEMPLATES["qorqiz"].takes_photo
+    assert TEMPLATES["chaqqon"].takes_photo
+    assert TEMPLATES["bughujon"].takes_photo
+    assert TEMPLATES["mahalla"].takes_photo
     assert not TEMPLATES["yarim_tun"].takes_photo
+
+
+def test_tts_rate_limit_delay_is_parsed():
+    from bayram.newyear import tts
+
+    body = '{"error": {"details": [{"retryDelay": "12.5s"}]}}'
+    assert tts._retry_delay(body) == 12.5
+    assert tts._retry_delay("no hint") == 5.0
+
+
+def test_long_single_word_fits_every_template():
+    from bayram.newyear.templates import TEMPLATES
+
+    for tpl in TEMPLATES.values():
+        assert tpl.layout("Muhammadyusufjon") is not None, tpl.id

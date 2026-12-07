@@ -19,7 +19,7 @@ from typing import Final
 
 from PIL import Image, ImageChops, ImageDraw, ImageEnhance, ImageFilter, ImageOps
 
-__all__ = ["PhotoRefused", "Portrait", "appear", "load_portrait", "oval_frame"]
+__all__ = ["PhotoRefused", "Portrait", "appear", "load_portrait", "oval_frame", "snapshot"]
 
 MAX_BYTES: Final[int] = 20 * 1024 * 1024
 MAX_PIXELS: Final[int] = 40_000_000
@@ -163,3 +163,21 @@ def appear(sprite: Image.Image, k: float) -> Image.Image:
     small.putalpha(small.getchannel("A").point(lambda v: round(v * k)))
     out.alpha_composite(small, ((sprite.width - size[0]) // 2, (sprite.height - size[1]) // 2))
     return out
+
+
+def snapshot(photo: Image.Image, height: int, *, angle: float) -> Image.Image:
+    """An instant-photo print: white border, thicker at the bottom, tilted, with a soft shadow."""
+    width = round(height * 0.8)
+    border, bottom = max(8, height // 18), max(20, height // 6)
+    inner = photo.resize((width, height), Image.Resampling.LANCZOS)
+    card = Image.new("RGBA", (width + 2 * border, height + border + bottom), (250, 248, 240, 255))
+    card.paste(inner, (border, border))
+    pad = 30
+    out = Image.new("RGBA", (card.width + 2 * pad, card.height + 2 * pad), (0, 0, 0, 0))
+    shadow = Image.new("L", out.size, 0)
+    ImageDraw.Draw(shadow).rectangle(
+        (pad + 6, pad + 10, pad + card.width + 6, pad + card.height + 10), fill=120
+    )
+    out.paste((0, 0, 0, 255), (0, 0), shadow.filter(ImageFilter.GaussianBlur(9)))
+    out.alpha_composite(card, (pad, pad))
+    return out.rotate(angle, resample=Image.Resampling.BICUBIC, expand=True)

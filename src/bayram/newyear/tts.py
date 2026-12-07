@@ -14,7 +14,9 @@ import base64
 import hashlib
 import io
 import os
+import re
 import subprocess
+import time
 import wave
 from dataclasses import dataclass
 from pathlib import Path
@@ -29,12 +31,16 @@ _URL: Final[str] = "https://generativelanguage.googleapis.com/v1beta/models/{mod
 _RATE: Final[int] = 24_000
 _TIMEOUT_S: Final[float] = 30.0
 _ATTEMPTS: Final[int] = 2
+#: The longest a render waits on TTS rate limits before giving up (the name is then skipped).
+MAX_WAIT_S: Final[float] = 40.0
 #: A spoken name longer than this is the model adding words — reject it and use the fallback.
 MAX_NAME_SECONDS: Final[float] = 2.6
 
 
 class TtsError(RuntimeError):
-    pass
+    """Synthesis failed. ``retry_after`` is set on a rate limit (HTTP 429), in seconds."""
+
+    retry_after: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -95,10 +101,24 @@ def duration_s(path: Path) -> float:
 
 
 def speak(text: str, voice: Voice, cache: Path, *, client: httpx.Client | None = None) -> Path:
-    """Synthesise ``text`` (cached). Raises :class:`TtsError`."""
+    """Synthesise ``text`` (cached). Waits out a rate limit (HTTP 429) up to
+    :data:`MAX_WAIT_S` in all. Raises :class:`TtsError`."""
     path = _cache_path(cache, voice, text)
     if path.exists():
         return path
+    waited = 0.0
+    while True:
+        try:
+            return _speak_once(text, voice, path, client=client)
+        except TtsError as error:
+            delay = error.retry_after
+            if delay is None or waited + delay > MAX_WAIT_S:
+                raise
+            time.sleep(delay)
+            waited += delay
+
+
+def _speak_once(text: str, voice: Voice, path: Path, *, client: httpx.Client | None) -> Path:
     prompt = f"{voice.style}: {text}" if voice.style else text
     body = {
         "contents": [{"parts": [{"text": prompt}]}],
@@ -119,7 +139,10 @@ def speak(text: str, voice: Voice, cache: Path, *, client: httpx.Client | None =
         if own:
             http.close()
     if response.status_code != 200:
-        raise TtsError(f"HTTP {response.status_code}: {response.text[:300]}")
+        error = TtsError(f"HTTP {response.status_code}: {response.text[:300]}")
+        if response.status_code == 429:
+            error.retry_after = _retry_delay(response.text)
+        raise error
     try:
         part = response.json()["candidates"][0]["content"]["parts"][0]["inlineData"]
         wav = _to_wav(base64.b64decode(part["data"]), str(part.get("mimeType", "")))
@@ -131,6 +154,12 @@ def speak(text: str, voice: Voice, cache: Path, *, client: httpx.Client | None =
     tmp.write_bytes(wav)
     tmp.replace(path)
     return path
+
+
+def _retry_delay(body: str) -> float:
+    """The server's ``retryDelay`` ("12s"), else a few seconds."""
+    match = re.search(r'"retryDelay":\s*"([0-9.]+)s"', body)
+    return float(match.group(1)) if match else 5.0
 
 
 _APOSTROPHES: Final[dict[int, str]] = {0x02BB: "'", 0x2019: "'", 0x02BC: "'"}
