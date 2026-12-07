@@ -30,7 +30,8 @@ http://bayrambot.uz {
 
 	# robots.txt is the APPLICATION's (bayram.webapi.site, SEO_AND_LLM_SEO_RESEARCH §5.5): it
 	# carries the Sitemap line and lets /g/ and the app routes be fetched so their
-	# X-Robots-Tag: noindex is seen. Until 2026-12 Caddy answered it here with a blanket
+	# X-Robots-Tag: noindex is seen — except /g/ for the training-only crawlers, which it
+	# disallows (noindex does not cover training use). Until 2026-12 Caddy answered it here with a blanket
 	# Disallow: /g/; a host whose Caddyfile still has that block serves the old file — re-append.
 
 	handle {

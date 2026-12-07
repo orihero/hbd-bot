@@ -49,9 +49,15 @@ enumerable at any rate the limiter would allow, and a Redis outage must not take
 song offline. The fault is logged (``webapi.share.limiter_unavailable``).
 
 Every ``/g/`` response carries ``X-Robots-Tag: noindex, nofollow`` and the process-wide
-``no-store`` and ``no-referrer``. ``robots.txt`` deliberately does NOT disallow ``/g/``
-(:func:`bayram.webapi.site.robots_txt`): a disallowed page's noindex is never read, and the URL
-could still be listed from a link (SEO_AND_LLM_SEO_RESEARCH §5.2).
+``no-store`` and ``no-referrer``. ``robots.txt`` (:func:`bayram.webapi.site.robots_txt`)
+deliberately does NOT disallow ``/g/`` for ``*``: a disallowed page's noindex is never read, and
+the URL could still be listed from a link (SEO_AND_LLM_SEO_RESEARCH §5.2). It DOES disallow it
+for the training-only crawlers (:data:`bayram.webapi.site.TRAINING_CRAWLERS`), because noindex
+does not stop a song, its sung name or its lyric card being kept as training data.
+
+A fetch whose ``User-Agent`` names a crawler (:func:`is_crawler`) — a search bot reading the
+noindex, a link-preview bot — is served but not counted as a view or a play, so the owner's
+counts are people.
 """
 
 from __future__ import annotations
@@ -106,6 +112,7 @@ __all__ = [
     "SHARE_LYRICS_ROUTE",
     "SHARE_PAGE_ROUTE",
     "build_share_router",
+    "is_crawler",
     "normalise_sender_display",
 ]
 
@@ -302,6 +309,21 @@ def _starts_a_listen(range_header: str | None) -> bool:
     return end == "" or int(end) + 1 >= _PROBE_BYTES
 
 
+# A User-Agent that names a robot: search and AI crawlers (``Googlebot``, ``GPTBot``,
+# ``Bytespider`` …) and link-preview fetchers (``TelegramBot``, ``facebookexternalhit``,
+# ``WhatsApp``). Deliberately broad: a missed person is one uncounted view, a counted bot is a
+# number the owner reads as a listener.
+_CRAWLER_AGENT: Final[re.Pattern[str]] = re.compile(
+    r"bot\b|crawl|spider|slurp|facebookexternalhit|meta-externalagent|whatsapp|preview",
+    re.IGNORECASE,
+)
+
+
+def is_crawler(user_agent: str | None) -> bool:
+    """Whether a ``/g/`` fetch is a robot's, which is served but not counted (views, plays)."""
+    return user_agent is not None and _CRAWLER_AGENT.search(user_agent) is not None
+
+
 def _gone_problem() -> WebApiProblemError:
     return WebApiProblemError(
         WebApiErrorCode.SHARE_GONE, "this link no longer works", headers=_robots()
@@ -462,6 +484,8 @@ def build_share_router(*, template: Callable[[WebApiSettings], Path | None]) -> 
             SharePageUrls(share_origin=settings.share_origin, public_origin=origin),
             nonce,
         )
+        if is_crawler(request.headers.get("user-agent")):
+            return HTMLResponse(body, headers=_robots())
         counted = await _share_links(container).record_view(code)
         if isinstance(counted, Err):
             _LOGGER.warning(
@@ -509,6 +533,7 @@ def build_share_router(*, template: Callable[[WebApiSettings], Path | None]) -> 
             and request.method == "GET"
             and _starts_a_listen(request.headers.get("range"))
             and response.status_code in (200, 206)
+            and not is_crawler(request.headers.get("user-agent"))
         ):
             counted = await _share_links(container).record_view(code, played=True)
             if isinstance(counted, Err):

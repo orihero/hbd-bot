@@ -49,6 +49,7 @@ __all__ = [
     "ROOT_FILES",
     "SHELL_ROUTE_PATHS",
     "SITEMAP_PATH",
+    "TRAINING_CRAWLERS",
     "PrerenderedPage",
     "Resolution",
     "RouteKind",
@@ -219,23 +220,49 @@ def resolve(path: str, manifest: SiteManifest | None) -> Resolution:
     return Resolution(RouteKind.NOT_FOUND)
 
 
+#: The robots tokens of crawlers that fetch for TRAINING only (no search index to keep a page
+#: out of). They get their own robots.txt group, which repeats the ``*`` rules and adds
+#: ``Disallow: /g/``: a share page's ``noindex`` keeps it out of a search index, but no crawler
+#: says it governs training use, and ``/g/`` is a customer's song, private by design (§6.4).
+TRAINING_CRAWLERS: Final[tuple[str, ...]] = (
+    "GPTBot",
+    "ClaudeBot",
+    "CCBot",
+    "Google-Extended",
+    "Applebot-Extended",
+    "meta-externalagent",
+    "Bytespider",
+)
+
+_SHARED_RULES: Final[str] = "Disallow: /api/\nDisallow: /m/\nDisallow: /o/\n"
+
+
 def robots_txt(origin: str) -> str:
-    """robots.txt (SEO_AND_LLM_SEO_RESEARCH §5.5, §7.1): one group that lets every crawler in —
-    search and AI alike, training crawlers included (owner decision, 2026-12) — and a
+    """robots.txt (SEO_AND_LLM_SEO_RESEARCH §5.5, §7.1): the site is open to every crawler —
+    search and AI alike, training crawlers included (owner decision, 2026-12) — plus a
     ``Sitemap:`` line.
 
     ``/api/``, ``/m/`` (signed media) and ``/o/`` (payment returns) are disallowed: nothing to
-    index and nothing to spend crawl budget on. The other app routes and ``/g/`` are NOT
-    disallowed, on purpose: they answer ``X-Robots-Tag: noindex``, and a disallowed URL's noindex
-    is never seen, so it can still be listed from links. No per-bot groups: a bot with its own
-    group stops reading ``*``.
+    index and nothing to spend crawl budget on. For ``*`` the other app routes and ``/g/`` are
+    NOT disallowed, on purpose: they answer ``X-Robots-Tag: noindex``, and a disallowed URL's
+    noindex is never seen, so it can still be listed from links (§5.2).
+
+    The :data:`TRAINING_CRAWLERS` group is the one exception: it also disallows ``/g/``, because
+    noindex does not stop training use of a customer's song, name and lyrics. A bot with its own
+    group stops reading ``*``, so that group repeats every ``*`` rule — keep the two in step.
     """
+    training = "".join(f"User-agent: {token}\n" for token in TRAINING_CRAWLERS)
     return (
         "# Every crawler is welcome here, search and AI alike.\n"
         "User-agent: *\n"
-        "Disallow: /api/\n"
-        "Disallow: /m/\n"
-        "Disallow: /o/\n"
+        f"{_SHARED_RULES}"
+        "Allow: /\n"
+        "\n"
+        "# Training crawlers too, except the private /g/ share pages (noindex does not cover\n"
+        "# training use).\n"
+        f"{training}"
+        f"{_SHARED_RULES}"
+        "Disallow: /g/\n"
         "Allow: /\n"
         "\n"
         f"Sitemap: {origin}{SITEMAP_PATH}\n"

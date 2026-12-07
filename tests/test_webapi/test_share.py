@@ -449,6 +449,45 @@ async def test_a_safari_style_probe_then_the_real_request_is_one_play(wizard: Wi
     assert await _stats(wizard, code) == (0, 1)
 
 
+@pytest.mark.parametrize(
+    "agent",
+    [
+        "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)",
+        "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; GPTBot/1.2)",
+        "TelegramBot (like TwitterBot)",
+        "facebookexternalhit/1.1",
+        "Mozilla/5.0 (Linux; Android 5.0) AppleWebKit/537.36 (compatible; Bytespider)",
+    ],
+)
+async def test_a_crawler_is_served_but_counts_no_view_and_no_play(
+    wizard: Wizard, agent: str
+) -> None:
+    # Arrange
+    _, code, _ = await _shared(wizard)
+
+    # Act
+    page = await wizard.client.get(f"/g/{code}", headers={"User-Agent": agent})
+    audio = await wizard.client.get(f"/g/{code}/audio", headers={"User-Agent": agent})
+
+    # Assert
+    assert page.status_code == 200
+    assert page.headers["x-robots-tag"] == "noindex, nofollow"
+    assert audio.status_code == 200
+    assert await _stats(wizard, code) == (0, 0)
+
+
+def test_a_browser_is_not_a_crawler() -> None:
+    for agent in (
+        None,
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 "
+        "(KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1",
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
+        "Chrome/131.0.0.0 Safari/537.36",
+        "python-httpx/0.28.1",
+    ):
+        assert not share_router.is_crawler(agent), agent
+
+
 async def test_a_media_store_fault_is_a_503_not_a_crash(
     wizard: Wizard, monkeypatch: pytest.MonkeyPatch
 ) -> None:

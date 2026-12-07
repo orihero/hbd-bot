@@ -11,6 +11,7 @@ import json
 import re
 from pathlib import Path
 from typing import Final
+from urllib.robotparser import RobotFileParser
 
 import httpx
 import pytest
@@ -29,6 +30,7 @@ from bayram.webapi.site import (
     APP_ROUTE_PATHS,
     CACHEABLE_SITE_PATHS,
     SHELL_ROUTE_PATHS,
+    TRAINING_CRAWLERS,
     RouteKind,
     is_not_modified,
     load_manifest,
@@ -280,17 +282,17 @@ async def test_robots_txt_lets_every_crawler_in_and_names_the_sitemap(
     assert response.headers["content-type"].startswith("text/plain")
     assert response.headers["cache-control"] == CACHEABLE_CACHE_CONTROL.decode()
     lines = response.text.splitlines()
-    # One group, `*`: no AI crawler is singled out, and a per-bot group would stop that bot
-    # reading `*` (§5.5, §7.1).
-    assert [line for line in lines if line.startswith("User-agent:")] == ["User-agent: *"]
-    assert sorted(line for line in lines if line.startswith("Disallow:")) == [
+    # `*` is the open group; the only other group is the training crawlers' (§5.5, §7.1).
+    groups = response.text.split("\n\n")
+    everyone = next(group for group in groups if "User-agent: *" in group)
+    assert sorted(line for line in everyone.splitlines() if line.startswith("Disallow:")) == [
         "Disallow: /api/",
         "Disallow: /m/",
         "Disallow: /o/",
     ]
     # App routes and /g/ are noindex instead, which a disallowed URL could never show.
     assert "Disallow: /\n" not in response.text
-    assert "Disallow: /g/" not in response.text
+    assert "Disallow: /g/" not in everyone
     assert "Sitemap: https://bayrambot.uz/sitemap.xml" in lines
 
 
@@ -376,10 +378,28 @@ def test_conditional_request_rules() -> None:
     assert not is_not_modified({"if-modified-since": "yesterday"}, etag, 0)
 
 
-def test_robots_txt_is_one_open_group() -> None:
-    text = robots_txt("https://bayrambot.uz")
-    assert text.count("User-agent:") == 1
-    assert "Allow: /\n" in text
+def test_robots_txt_keeps_training_crawlers_off_share_pages_only() -> None:
+    # Arrange
+    parser = RobotFileParser()
+    parser.parse(robots_txt("https://bayrambot.uz").splitlines())
+    site = "https://bayrambot.uz"
+
+    # Assert: everyone, search and AI, may read the site and see /g/'s noindex.
+    for agent in ("*", "Googlebot", "YandexBot", "OAI-SearchBot", "PerplexityBot"):
+        assert parser.can_fetch(agent, f"{site}/"), agent
+        assert parser.can_fetch(agent, f"{site}/g/AbCdEf123456"), agent
+        assert not parser.can_fetch(agent, f"{site}/api/catalog"), agent
+    # Training crawlers read the site too, but not a customer's shared song (§6.4) …
+    for agent in TRAINING_CRAWLERS:
+        assert parser.can_fetch(agent, f"{site}/"), agent
+        assert parser.can_fetch(agent, f"{site}/ru/pesnya-na-den-rozhdeniya"), agent
+        assert not parser.can_fetch(agent, f"{site}/g/AbCdEf123456"), agent
+        assert not parser.can_fetch(agent, f"{site}/g/AbCdEf123456/audio"), agent
+        # … and, having their own group, still get every `*` rule.
+        for path in ("/api/catalog", "/m/token", "/o/ref"):
+            assert not parser.can_fetch(agent, f"{site}{path}"), (agent, path)
+    assert parser.can_fetch("GPTBot/1.2", f"{site}/en/")
+    assert not parser.can_fetch("GPTBot/1.2", f"{site}/g/AbCdEf123456")
 
 
 def test_the_site_files_are_cacheable_and_nothing_else_is() -> None:
