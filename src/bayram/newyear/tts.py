@@ -52,11 +52,27 @@ class Voice:
     model: str = DEFAULT_MODEL
 
 
+#: key -> monotonic time until which it is out of daily quota (this process only).
+_EXHAUSTED: dict[str, float] = {}
+
+
+def _api_keys() -> list[str]:
+    """The TTS keys in order: ``BAYRAM_GEMINI_TTS_API_KEYS`` (comma-separated), then
+    ``BAYRAM_GEMINI_API_KEY``. The daily cap is per Google Cloud project, so only keys from
+    different projects add capacity."""
+    raw = os.environ.get("BAYRAM_GEMINI_TTS_API_KEYS", "").split(",")
+    raw.append(os.environ.get("BAYRAM_GEMINI_API_KEY", ""))
+    keys = list(dict.fromkeys(k.strip() for k in raw if k.strip()))
+    if not keys:
+        raise TtsError("neither BAYRAM_GEMINI_TTS_API_KEYS nor BAYRAM_GEMINI_API_KEY is set")
+    return keys
+
+
 def _api_key() -> str:
-    key = os.environ.get("BAYRAM_GEMINI_API_KEY", "").strip()
-    if not key:
-        raise TtsError("BAYRAM_GEMINI_API_KEY is not set")
-    return key
+    """The first key not known to be out of quota (else the first, to get a fresh answer)."""
+    keys = _api_keys()
+    now = time.monotonic()
+    return next((k for k in keys if _EXHAUSTED.get(k, 0.0) <= now), keys[0])
 
 
 def _cache_path(cache: Path, voice: Voice, text: str) -> Path:
@@ -108,17 +124,27 @@ def speak(text: str, voice: Voice, cache: Path, *, client: httpx.Client | None =
         return path
     waited = 0.0
     while True:
+        key = _api_key()
         try:
-            return _speak_once(text, voice, path, client=client)
+            return _speak_once(text, voice, path, client=client, key=key)
         except TtsError as error:
             delay = error.retry_after
-            if delay is None or waited + delay > MAX_WAIT_S:
+            if delay is None:
+                raise
+            if delay > MAX_WAIT_S:  # a daily cap: park this key, try the next one
+                _EXHAUSTED[key] = time.monotonic() + delay
+                if all(_EXHAUSTED.get(k, 0.0) > time.monotonic() for k in _api_keys()):
+                    raise
+                continue
+            if waited + delay > MAX_WAIT_S:
                 raise
             time.sleep(delay)
             waited += delay
 
 
-def _speak_once(text: str, voice: Voice, path: Path, *, client: httpx.Client | None) -> Path:
+def _speak_once(
+    text: str, voice: Voice, path: Path, *, client: httpx.Client | None, key: str
+) -> Path:
     prompt = f"{voice.style}: {text}" if voice.style else text
     body = {
         "contents": [{"parts": [{"text": prompt}]}],
@@ -131,7 +157,7 @@ def _speak_once(text: str, voice: Voice, path: Path, *, client: httpx.Client | N
     http = client or httpx.Client(timeout=_TIMEOUT_S)
     try:
         response = http.post(
-            _URL.format(model=voice.model), headers={"x-goog-api-key": _api_key()}, json=body
+            _URL.format(model=voice.model), headers={"x-goog-api-key": key}, json=body
         )
     except httpx.HTTPError as exc:
         raise TtsError(f"transport: {exc}") from exc

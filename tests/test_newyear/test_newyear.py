@@ -195,3 +195,27 @@ def test_long_single_word_fits_every_template():
 
     for tpl in TEMPLATES.values():
         assert tpl.layout("Muhammadyusufjon") is not None, tpl.id
+
+
+def test_tts_rotates_to_next_key_on_daily_cap(tmp_path, monkeypatch):
+    from bayram.newyear import tts
+
+    monkeypatch.setenv("BAYRAM_GEMINI_TTS_API_KEYS", "k1,k2")
+    monkeypatch.setenv("BAYRAM_GEMINI_API_KEY", "k1")
+    monkeypatch.setattr(tts, "_EXHAUSTED", {})
+    used = []
+
+    def fake_once(text, voice, path, *, client, key):
+        used.append(key)
+        if key == "k1":
+            error = tts.TtsError("HTTP 429")
+            error.retry_after = 72000.0
+            raise error
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"ok")
+        return path
+
+    monkeypatch.setattr(tts, "_speak_once", fake_once)
+    tts.speak("Salom", tts.Voice("v", "s"), tmp_path)
+    tts.speak("Xayr", tts.Voice("v", "s"), tmp_path)
+    assert used == ["k1", "k2", "k2"]  # k1 is parked after its daily cap
