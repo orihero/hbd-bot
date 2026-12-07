@@ -221,13 +221,15 @@ async def test_an_app_route_is_the_shell_with_noindex(
 
 
 @pytest.mark.parametrize("path", SHELL_ROUTE_PATHS)
-async def test_the_legal_pages_are_the_shell_and_may_be_indexed(
+async def test_the_legal_pages_are_the_shell_and_noindex_until_prerendered(
     prerendered: Path, client: httpx.AsyncClient, path: str
 ) -> None:
+    # The shell's head is every app route's (one title, no description, no canonical), so the
+    # two must not be indexed as thin duplicates (SEO_AND_LLM_SEO_RESEARCH §5.4).
     response = await client.get(path)
     assert response.status_code == 200
     assert "shell" in response.text
-    assert "x-robots-tag" not in response.headers
+    assert response.headers["x-robots-tag"] == "noindex"
 
 
 @pytest.mark.parametrize(

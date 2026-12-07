@@ -300,7 +300,8 @@ def _spa_endpoint(application: FastAPI) -> Callable[[Request], Awaitable[Respons
             case RouteKind.APP:
                 return shell(request, noindex=True)
             case RouteKind.SHELL:
-                return shell(request)
+                # The legal pages: noindex until they are prerendered (bayram.webapi.site).
+                return shell(request, noindex=True)
             case RouteKind.NOT_FOUND:
                 return not_found(request, manifest)
 

@@ -11,7 +11,9 @@ SEO_AND_LLM_SEO_RESEARCH §5.1 step 3, §5.2, §5.5, §7.1, §7.2. The SPA catch
 * **an app route** (``/yangi``, ``/tolov``, ``/kirish``, ``/qoshiqlarim``, ``/o/<ref>``,
   ``/qoshiq/<uuid>``) — the empty shell with ``X-Robots-Tag: noindex``. Not a robots.txt
   Disallow: a crawler must be allowed to fetch a page to see its noindex (§5.5);
-* **a client-rendered page that may be indexed** (``/shartlar``, ``/maxfiylik``) — the shell;
+* **a client-rendered page** (``/shartlar``, ``/maxfiylik``) — the shell, ``noindex`` until
+  each is a prerendered page with its own title, description and canonical (§5.4): the shell's
+  head is the generic one every app route shares, and the copy is still a draft;
 * **anything else** — **404** with the prerendered not-found page (or the shell) and noindex.
   Until 2026-12 every unknown URL was a 200 copy of the home page: a soft 404 (§2.5).
 
@@ -91,8 +93,9 @@ _APP_ROUTE_PATTERNS: Final[tuple[re.Pattern[str], ...]] = (
     re.compile(r"\A/o/[A-Za-z0-9_-]{1,62}\Z"),
     re.compile(r"\A/qoshiq/[0-9a-fA-F-]{36}\Z"),
 )
-#: Client-rendered and indexable: the Terms and the Privacy policy (draft copy, one URL each,
-#: in the reader's stored language). Not prerendered and not in the sitemap yet.
+#: Client-rendered: the Terms and the Privacy policy (draft copy, one URL each, in the reader's
+#: stored language). Served ``noindex`` and kept out of the sitemap until they are prerendered
+#: pages with a head of their own (§5.4); unlike an app route they are real content.
 SHELL_ROUTE_PATHS: Final[tuple[str, ...]] = ("/shartlar", "/maxfiylik")
 
 #: Without a manifest, the root is still the home page (the shell), exactly as before.
