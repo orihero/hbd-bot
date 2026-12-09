@@ -355,6 +355,9 @@ class BroadcastPlan:
     audience_evaluated_at: datetime
     expand_cursor: str | None
     scheduled_for: datetime | None
+    #: Whether an operator authorised the send (:func:`_is_send_authorised`). A worker that
+    #: finds this ``False`` must not start the campaign, whatever queued it.
+    is_send_authorised: bool
     actor: BroadcastActor
     actor_role: AdminRole | None
     reason_code: AuditReasonCode | None
@@ -514,6 +517,10 @@ async def mark_scheduled(
     operator prose that nothing expires. Only the code and the reference land, and the
     handler writes the audit row in the same transaction.
     """
+    if scheduled_by.admin_id is None and scheduled_by.username is None:
+        # The actor IS the authorisation (:func:`_is_send_authorised`); an anonymous one
+        # would leave the campaign indistinguishable from one nobody sent.
+        raise ValueError("a send must be authorised by a named operator")
     result = await session.execute(
         sa.update(BroadcastRow)
         .where(BroadcastRow.id == broadcast_id, BroadcastRow.state == BroadcastState.READY)
@@ -532,6 +539,23 @@ async def mark_scheduled(
 # ---------------------------------------------------------------------------
 # The run
 # ---------------------------------------------------------------------------
+def _is_send_authorised() -> ColumnElement[bool]:
+    """True only for a campaign an operator authorised through the panel's send action.
+
+    **``scheduled_for IS NULL`` is not "send now" on its own.** A campaign that was only
+    *composed* (created, revised, or created as a side effect of a test copy) also carries a
+    ``NULL`` instant, and before this predicate existed the expansion and the due sweep read
+    that ``NULL`` as "as soon as possible" and sent it to the whole audience with nobody
+    having pressed send (incident 2026-12-09, ``BROADCAST_SPEC §4.1``). The authorisation is
+    recorded by :func:`mark_scheduled` and nothing else, as the scheduling actor, so the
+    actor's presence is the authorisation.
+    """
+    return sa.or_(
+        BroadcastRow.scheduled_by_admin_id.is_not(None),
+        BroadcastRow.scheduled_by_username.is_not(None),
+    )
+
+
 async def mark_sending(session: AsyncSession, *, broadcast_id: UUID, at: datetime) -> bool:
     """``READY -> SENDING``, stamping ``started_at``. ``True`` when this call was the start.
 
@@ -541,7 +565,13 @@ async def mark_sending(session: AsyncSession, *, broadcast_id: UUID, at: datetim
     """
     result = await session.execute(
         sa.update(BroadcastRow)
-        .where(BroadcastRow.id == broadcast_id, BroadcastRow.state == BroadcastState.READY)
+        .where(
+            BroadcastRow.id == broadcast_id,
+            BroadcastRow.state == BroadcastState.READY,
+            # The last line of defence: whatever queued this chunk, an unauthorised campaign
+            # does not start. See :func:`_is_send_authorised`.
+            _is_send_authorised(),
+        )
         .values(state=BroadcastState.SENDING, started_at=at, updated_at=at)
     )
     return rowcount_of(result) == 1
@@ -707,6 +737,9 @@ async def load_plan(session: AsyncSession, *, broadcast_id: UUID) -> BroadcastPl
         audience_evaluated_at=row.audience_evaluated_at,
         expand_cursor=row.expand_cursor,
         scheduled_for=row.scheduled_for,
+        is_send_authorised=(
+            row.scheduled_by_admin_id is not None or row.scheduled_by_username is not None
+        ),
         actor=actor,
         actor_role=row.actor_role,
         reason_code=row.reason_code,
@@ -780,6 +813,7 @@ async def due_broadcasts(
     """
     is_due = sa.and_(
         BroadcastRow.state == BroadcastState.READY,
+        _is_send_authorised(),
         sa.or_(BroadcastRow.scheduled_for.is_(None), BroadcastRow.scheduled_for <= now),
     )
     is_stalled = sa.and_(

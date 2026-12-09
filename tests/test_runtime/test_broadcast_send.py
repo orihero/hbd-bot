@@ -21,6 +21,7 @@ assert that the test's own fake was called.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from datetime import timedelta
 from typing import Any, Final
@@ -29,7 +30,7 @@ from uuid import UUID, uuid4
 import pytest
 import sqlalchemy as sa
 from aiogram import Bot
-from aiogram.exceptions import TelegramForbiddenError, TelegramRetryAfter
+from aiogram.exceptions import TelegramForbiddenError, TelegramNetworkError, TelegramRetryAfter
 from aiogram.methods import SendAnimation, SendDocument, SendMessage, SendVideo
 from aiogram.types import Animation, BufferedInputFile, Chat, Document, Message, Video
 
@@ -935,3 +936,137 @@ async def test_the_test_send_caches_the_video_id_and_reports_a_video_it_could_no
     assert uncached["failures"] == ["video_not_returned_as_video"]
     assert cached["failures"] == []
     assert await _video_file_id(broadcast_container, silent) is None
+
+
+# ---------------------------------------------------------------------------
+# Incident 2026-12-09: a composed-but-unsent campaign went out on its own, and a few
+# hung Telegram calls stalled the chunk that was sending it.
+# ---------------------------------------------------------------------------
+
+
+async def test_a_campaign_nobody_authorised_is_never_started_by_a_send_chunk(
+    broadcast_container: AppContainer,
+    broadcast_bot: Bot,
+    broadcast_session: BroadcastSession,
+    queue: RecordingQueue,
+) -> None:
+    # Arrange — composed and materialised, but nobody pressed send: exactly what the panel's
+    # "send test copy" left behind on 2026-12-09, which then went to the whole audience.
+    seeded = await seed_accounts(broadcast_container, count=3)
+    campaign = await seed_campaign(broadcast_container, audience_size=3, authorised=False)
+    await materialise(broadcast_container, campaign)
+
+    # Act — a send chunk arrives anyway (a stray enqueue, a replay, a bug elsewhere).
+    summary = await _run(broadcast_container, broadcast_bot, queue, campaign)
+
+    # Assert — nothing sent, nothing claimed, the campaign still READY and nothing queued.
+    assert broadcast_session.chats() == ()
+    assert summary["state"] == str(BroadcastState.READY)
+    assert (await campaign_row(broadcast_container, campaign)).state is BroadcastState.READY
+    assert all(
+        row.state is BroadcastRecipientState.PENDING
+        for row in await recipients(broadcast_container, campaign)
+    )
+    assert len(seeded) == 3
+    assert [job.name for job in queue.jobs] == []
+
+
+async def test_the_sweep_does_not_start_a_campaign_nobody_authorised(
+    broadcast_container: AppContainer,
+    broadcast_bot: Bot,
+    queue: RecordingQueue,
+) -> None:
+    # Arrange — READY, no instant, no authorisation: the shape the sweep used to read as
+    # "send as soon as possible".
+    await seed_accounts(broadcast_container, count=2)
+    campaign = await seed_campaign(broadcast_container, audience_size=2, authorised=False)
+    await materialise(broadcast_container, campaign)
+
+    # Act
+    await sweep_due_broadcasts(broadcast_ctx(broadcast_container, broadcast_bot, queue))
+
+    # Assert
+    assert [job.name for job in queue.jobs if job.name == SEND_JOB_NAME] == []
+
+
+async def test_a_send_that_hangs_is_settled_unknown_and_the_chunk_carries_on(
+    broadcast_container: AppContainer,
+    broadcast_bot: Bot,
+    broadcast_session: BroadcastSession,
+    queue: RecordingQueue,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange — the middle account's call never answers. Before the fix that one call held
+    # the chunk for aiogram's 60 s, a few of them exhausted the 120 s job timeout, and ARQ
+    # cancelled the chunk with its rows still claimed.
+    campaign, accounts = await _ready_campaign(broadcast_container, accounts=3)
+    hung = accounts[1]
+    real_send = broadcast_job._send
+
+    async def _send(chunk: Any, telegram_user_id: int, **kwargs: Any) -> Message:
+        if telegram_user_id == hung:
+            await asyncio.sleep(3600)
+        return await real_send(chunk, telegram_user_id, **kwargs)
+
+    monkeypatch.setattr(broadcast_job, "_send", _send)
+    monkeypatch.setattr(broadcast_job, "SEND_CALL_TIMEOUT_S", 0.05)
+
+    # Act
+    summary = await _run(broadcast_container, broadcast_bot, queue, campaign)
+
+    # Assert — the hung row is UNKNOWN (it may have arrived; never retried) and the other
+    # two were sent in the same chunk.
+    rows = {row.telegram_user_id: row for row in await recipients(broadcast_container, campaign)}
+    assert rows[hung].state is BroadcastRecipientState.UNKNOWN
+    assert rows[hung].error_code == "send_timeout"
+    assert summary["sent"] == 2
+    assert {rows[a].state for a in accounts if a != hung} == {BroadcastRecipientState.SENT}
+
+
+async def test_a_dropped_connection_is_unknown_not_a_refusal(
+    broadcast_container: AppContainer,
+    broadcast_bot: Bot,
+    broadcast_session: BroadcastSession,
+    queue: RecordingQueue,
+) -> None:
+    # Arrange — a network failure mid-request: the message may have left, so it must not be
+    # classified as the customer refusing it (which could record a false block).
+    campaign, accounts = await _ready_campaign(broadcast_container, accounts=2)
+    broadcast_session.refusals[accounts[0]] = TelegramNetworkError(
+        method=SendMessage(chat_id=accounts[0], text="x"), message="connection reset"
+    )
+
+    # Act
+    await _run(broadcast_container, broadcast_bot, queue, campaign)
+
+    # Assert
+    rows = {row.telegram_user_id: row for row in await recipients(broadcast_container, campaign)}
+    assert rows[accounts[0]].state is BroadcastRecipientState.UNKNOWN
+    assert rows[accounts[0]].error_code == "network_error"
+    assert (await _account(broadcast_container, accounts[0])).blocked_bot_at is None
+    assert rows[accounts[1]].state is BroadcastRecipientState.SENT
+
+
+async def test_a_chunk_past_its_deadline_hands_the_unsent_rows_back(
+    broadcast_container: AppContainer,
+    broadcast_bot: Bot,
+    broadcast_session: BroadcastSession,
+    queue: RecordingQueue,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange — a chunk whose budget is already spent: it must end on its own terms, with
+    # unsent rows back in ``pending`` for the successor, rather than be cancelled by ARQ
+    # holding them claimed.
+    campaign, _accounts = await _ready_campaign(broadcast_container, accounts=3)
+    monkeypatch.setattr(broadcast_job, "CHUNK_DEADLINE_MARGIN_S", 10_000.0)
+
+    # Act
+    summary = await _run(broadcast_container, broadcast_bot, queue, campaign)
+
+    # Assert — nothing sent, every row back in the queue, and a successor queued.
+    assert broadcast_session.chats() == ()
+    assert summary["sent"] == 0
+    assert {row.state for row in await recipients(broadcast_container, campaign)} == {
+        BroadcastRecipientState.PENDING
+    }
+    assert SEND_JOB_NAME in [job.name for job in queue.jobs]

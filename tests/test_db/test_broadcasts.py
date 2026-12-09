@@ -167,7 +167,10 @@ async def _create(
 
 
 async def _seed_campaign(
-    sessions: async_sessionmaker[AsyncSession], *, state: BroadcastState = BroadcastState.SENDING
+    sessions: async_sessionmaker[AsyncSession],
+    *,
+    state: BroadcastState = BroadcastState.SENDING,
+    authorised: bool = True,
 ) -> UUID:
     """A campaign in one state, written directly: the ledger tests are about recipients."""
     broadcast_id = uuid4()
@@ -188,11 +191,24 @@ async def _seed_campaign(
                 skipped_count=0,
                 undeliverable_count=0,
                 unknown_count=0,
+                scheduled_by_username="ops.dilnoza" if authorised else None,
                 created_at=_NOON,
                 updated_at=_NOON,
             )
         )
     return broadcast_id
+
+
+async def _authorise(sessions: async_sessionmaker[AsyncSession], broadcast_id: UUID) -> None:
+    """Press send, as the panel's send action does: the worker starts nothing without it."""
+    async with sessions.begin() as session:
+        assert await mark_scheduled(
+            session,
+            broadcast_id=broadcast_id,
+            scheduled_for=None,
+            scheduled_by=BroadcastActor(admin_id=None, username="ops.dilnoza"),
+            at=_NOON,
+        )
 
 
 async def _seed_recipients(
@@ -394,6 +410,7 @@ async def test_a_campaign_that_has_started_sending_refuses_a_revision(
     # Arrange — an empty audience reaches READY in one pass, which is all this needs.
     broadcast_id = await _create(sessions)
     await _expand_once(sessions, broadcast_id=broadcast_id)
+    await _authorise(sessions, broadcast_id)
     async with sessions.begin() as session:
         assert await mark_sending(session, broadcast_id=broadcast_id, at=_NOON) is True
 
@@ -1257,6 +1274,7 @@ async def test_the_facade_walks_a_campaign_from_ready_to_completed(
 
     # Act
     expanded = await store.expand(broadcast_id, predicate=None, cursor=None, at=_NOON, limit=10)
+    await _authorise(sessions, broadcast_id)
     started = await store.start(broadcast_id, at=_NOON)
     claimed = await store.claim(broadcast_id, at=_NOON, limit=10)
     assert is_ok(claimed)
@@ -1294,3 +1312,26 @@ async def test_the_facade_returns_a_typed_error_instead_of_raising_at_the_worker
     # Assert
     assert is_err(result)
     assert isinstance(result.error, StorageError)
+
+
+async def test_mark_sending_refuses_a_campaign_nobody_authorised(
+    sessions: async_sessionmaker[AsyncSession],
+) -> None:
+    """The last line of defence (incident 2026-12-09): whatever queued a send chunk, a READY
+    campaign without an authorising actor does not move to SENDING."""
+    # Arrange — READY, never authorised.
+    broadcast_id = await _create(sessions)
+    await _expand_once(sessions, broadcast_id=broadcast_id)
+
+    # Act
+    async with sessions.begin() as session:
+        started = await mark_sending(session, broadcast_id=broadcast_id, at=_NOON)
+
+    # Assert
+    assert started is False
+    assert (await _campaign(sessions, broadcast_id)).state is BroadcastState.READY
+
+    # And once authorised, it starts.
+    await _authorise(sessions, broadcast_id)
+    async with sessions.begin() as session:
+        assert await mark_sending(session, broadcast_id=broadcast_id, at=_NOON) is True

@@ -380,3 +380,19 @@ def test_the_worker_decodes_a_stored_segment_without_importing_a_web_framework()
 
     # Assert
     assert probe.stdout.strip() == "[]", probe.stdout
+
+
+async def test_the_last_page_does_not_queue_a_send_nobody_authorised(
+    broadcast_container: AppContainer, queue: RecordingQueue
+) -> None:
+    # Arrange — no instant AND no authorisation: a campaign that was only composed (on
+    # 2026-12-09, by the panel's "send test copy"). It used to read as "send now".
+    await seed_accounts(broadcast_container, count=2)
+    campaign = await seed_campaign(broadcast_container, audience_size=2, authorised=False)
+
+    # Act
+    summary = await _run(broadcast_container, queue, campaign)
+
+    # Assert — READY and waiting for the send button; nothing queued.
+    assert summary["is_due"] is False
+    assert [job.name for job in queue.jobs] == []
