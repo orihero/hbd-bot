@@ -60,7 +60,7 @@ describe("App", () => {
     // Following the switcher is a choice, so the app routes get it too.
     expect(window.localStorage.getItem("bayram.web.language")).toBe("ru");
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Песня с именем близкого человека");
-    expect(document.title).toBe("Песня с именем на заказ — на день рождения, свадьбу · Bayram");
+    expect(document.title).toBe("Именная песня на заказ — в подарок, на узбекском · Bayram");
   });
 
   it("takes a public page's language from the URL, not storage, and leaves storage alone", async () => {

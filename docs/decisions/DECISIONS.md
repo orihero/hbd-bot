@@ -783,6 +783,33 @@ The switch is per rail because the three rails fail independently: one cabinet c
 
 **Known weaknesses.** (1) Someone whose bot chat starts while the broadcast is still EXPANDING can get the message without the credit if the re-apply runs too early. Runbook 14 §7 orders the re-apply after the broadcast reaches READY. (2) Rate limits on the lyric LLM and the music providers decide how many promo songs can render per day, and a burst of spends queues behind them (D31 weakness 1). (3) Nothing measures the campaign's conversion beyond the `ref_promo202612` attribution and the `promo_grant` spend query.
 
+
+### D33 — Uzbek Cyrillic titles may use the spelling people type (`кушик`, `тугилган`); the H1 and body stay correctly spelt, and there is one page per topic, not one per spelling
+
+*(Decided by the owner 2026-12-07. Asked for by KEYWORD_RESEARCH_2026-12 §3.3 and §3.10. Numbered D33 because D31 is taken on `feat/postcards` and D31–D32 on `feat/promo-free-credit`.)*
+
+**Context.** People in Uzbekistan type Uzbek Cyrillic on a Russian keyboard, which has no `қ ў ғ ҳ`. They search `исмига кушик` and `тугилган кун табриги`. The correct spellings (`исмига қўшиқ`, `туғилган кун табриги`) barely appear: `исмига қўшиқ` returned zero in all three sources the research checked, while `тугилган кун табриги` is Google #1 and YouTube #1 as its own seed and has the highest Wordstat count of any Uzbek phrase measured (KEYWORD_RESEARCH_2026-12 §1 #17, §2.1.1, §3.3). Until now the site followed the §3.3 fallback: the typed form appeared once, quoted, in the description and the first paragraph, and every title was correctly spelt.
+
+**Decision.** On uz-Cyrl pages the `<title>` may use the spelling people type. It is applied to two pages:
+- `/uz-cyrl/`: `Исмига кушик — буюртма қилинг · Bayram`;
+- `/uz-cyrl/tugilgan-kun`: `Тугилган кун табриги — исми билан қўшиқ · Bayram`.
+
+The H1, every heading, the FAQ (which the FAQPage JSON-LD quotes word for word) and the body stay correctly spelt. The body may still quote the typed form once, as before. **There are no separate pages or slugs per spelling**: two pages that differ only in `қ`/`к` would be duplicate content and would split the same query between them. `/uz-cyrl/onamga` keeps its correctly spelt title for now. This decision would allow the typed form there too, but nobody has asked for it.
+
+**Reasoning.** The title is the strongest on-page signal and the line the reader sees in the results. A title that matches what the reader typed earns the click. Spelling the H1 and the body correctly keeps the page readable and credible to an Uzbek reader, and keeps the FAQ rich result correctly spelt. Search engines already treat `к`/`қ` and `г`/`ғ` as close variants in snippets, so the correct spelling in the body still supports the page.
+
+**Fallback.** Restore the correctly spelt titles (`Исмига қўшиқ — буюртма қилинг · Bayram`, `Туғилган кун табриги — исми билан қўшиқ · Bayram`) and go back to the §3.3 fallback: the typed form in the description and the first paragraph only. It is a two-line copy change: `web.seo.home.title` in the uz_cyrl catalogue (then `make i18n-export`) and the uz_cyrl `title` in the birthday hub. The test that pins the titles changes with it.
+
+**Trigger to revisit.** Google Search Console, over at least 28 days, shows the correctly spelt form (`исмига қўшиқ`, `туғилган кун табриги`) getting more impressions than the typed form on either page. Also revisit if a native reader or a customer complains that the title is misspelt.
+
+**Cost.** Two copy strings and one test. No route, slug, sitemap or hreflang change.
+
+**Confidence.** MEDIUM. The typed form clearly dominates the suggest data and the Wordstat counts (§1, §2.1.1), but that data has no click figures, and Google may already fold the two spellings together, in which case the change is neutral.
+
+**Reversibility.** CHEAP. Titles are re-crawled within days, and no URL changes.
+
+**Known weaknesses.** (1) A careful Uzbek reader sees a misspelt title in the results and in the browser tab. (2) Nothing alarms on the trigger. Someone must look at GSC's query report for these two pages.
+
 ---
 
 ## 5. Fastest path to a paying bot

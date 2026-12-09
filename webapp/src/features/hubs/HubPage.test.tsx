@@ -17,7 +17,7 @@ describe("HubPage (SEO_AND_LLM_SEO_RESEARCH §6.1)", () => {
   it("opens the wizard on the hub's occasion, with the day's name as the first words of the note", () => {
     const onStart = vi.fn();
     renderWithApp(<HubPage route={route("/yangi-yil")} onStart={onStart} />);
-    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Yangi yil tabrik qoʻshigʻi — ismi bilan");
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Yangi yil qoʻshigʻi 2027 — yaqiningiz ismi bilan");
     // The occasion is the page's: no picker.
     expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
     fireEvent.change(screen.getByRole("textbox", { name: "Qoʻshiq kim uchun?" }), { target: { value: " Aziza " } });
@@ -78,6 +78,28 @@ describe("a hub in the app", () => {
       step: "name",
     });
     expect(await screen.findByDisplayValue("8 Марта.")).toBeInTheDocument();
+  });
+
+  it("starts the Uzbek-language page's song in Uzbek, whatever the page's language (KEYWORD_RESEARCH_2026-12 §4 W3)", async () => {
+    window.history.replaceState(null, "", "/ru/pesnya-na-uzbekskom");
+    const created = draft(
+      { step: "genre" },
+      { occasion: "birthday", recipientName: "Лола", outputLanguage: "uz_latn" },
+    );
+    const api = fakeApi({ createDraft: () => ok(created), getDraft: () => ok(created) });
+    render(<App platform={webPlatform()} api={api} eventSource={fakeEventSource} />);
+
+    fireEvent.change(screen.getByRole("textbox", { name: "Для кого песня?" }), { target: { value: "Лола" } });
+    fireEvent.click(screen.getByRole("button", { name: "Посмотреть слова →" }));
+
+    await waitFor(() => expect(api.createDraft).toHaveBeenCalledTimes(1));
+    expect(api.createDraft).toHaveBeenCalledWith({
+      occasion: "birthday",
+      recipientName: "Лола",
+      outputLanguage: "uz_latn",
+      uiLanguage: "ru",
+      step: "genre",
+    });
   });
 
   it("links the hubs from the website's footer, never from the Mini App's", () => {
