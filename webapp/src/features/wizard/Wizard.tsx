@@ -339,9 +339,13 @@ export function Wizard({ seed = null, onSeedUsed }: WizardProps) {
     step === 4 && catalog !== null ? (
       <>
         <span className={styles["asideLabel"]}>{t("web.common.one_song")}</span>
-        <strong className={styles["asidePrice"]}>
-          {t("web.common.price", { price: catalog.price.amount })}
-        </strong>
+        {catalog.price.forSale !== false ? (
+          <strong className={styles["asidePrice"]}>
+            {t("web.common.price", { price: catalog.price.amount })}
+          </strong>
+        ) : (
+          <span className={styles["asideLabel"]}>{t("web.common.off_sale")}</span>
+        )}
       </>
     ) : undefined;
 

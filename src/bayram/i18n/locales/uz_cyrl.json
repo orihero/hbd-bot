@@ -318,6 +318,7 @@
   "web.common.help": "Ёрдам",
   "web.common.price": "{price} сўм",
   "web.common.one_song": "Битта қўшиқ",
+  "web.common.off_sale": "Ҳозирча қўшиқ сотилмаяпти. Балансингизда қўшиқ бўлса, ундан фойдаланишингиз мумкин.",
 
   "web.share_sheet.title": "Очиқ ҳавола",
   "web.share_sheet.toggle": "Очиқ ҳавола яратиш",

@@ -80,6 +80,7 @@
   "web.common.error": "Нимадир хато кетди. Қайта уриниб кўринг.",
   "web.common.help": "Ёрдам",
   "web.common.loading": "Юкланмоқда…",
+  "web.common.off_sale": "Ҳозирча қўшиқ сотилмаяпти. Балансингизда қўшиқ бўлса, ундан фойдаланишингиз мумкин.",
   "web.common.offline": "Интернет йўқ",
   "web.common.one_song": "Битта қўшиқ",
   "web.common.price": "{price} сўм",

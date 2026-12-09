@@ -318,6 +318,7 @@
   "web.common.help": "Yordam",
   "web.common.price": "{price} soʻm",
   "web.common.one_song": "Bitta qoʻshiq",
+  "web.common.off_sale": "Hozircha qoʻshiq sotilmayapti. Balansingizda qoʻshiq boʻlsa, undan foydalanishingiz mumkin.",
 
   "web.share_sheet.title": "Ochiq havola",
   "web.share_sheet.toggle": "Ochiq havola yaratish",

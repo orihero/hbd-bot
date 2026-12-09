@@ -323,6 +323,7 @@
   "web.common.help": "Помощь",
   "web.common.price": "{price} сум",
   "web.common.one_song": "Одна песня",
+  "web.common.off_sale": "Сейчас песни не продаются. Если у вас есть песни на балансе, их можно использовать.",
 
   "web.share_sheet.title": "Публичная ссылка",
   "web.share_sheet.toggle": "Создать публичную ссылку",

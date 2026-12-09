@@ -80,6 +80,7 @@
   "web.common.error": "Что-то пошло не так. Попробуйте ещё раз.",
   "web.common.help": "Помощь",
   "web.common.loading": "Загрузка…",
+  "web.common.off_sale": "Сейчас песни не продаются. Если у вас есть песни на балансе, их можно использовать.",
   "web.common.offline": "Нет интернета",
   "web.common.one_song": "Одна песня",
   "web.common.price": "{price} сум",

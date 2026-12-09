@@ -80,6 +80,7 @@
   "web.common.error": "Something went wrong. Please try again.",
   "web.common.help": "Help",
   "web.common.loading": "Loading…",
+  "web.common.off_sale": "Songs are not on sale right now. If you have songs on your balance, you can still use them.",
   "web.common.offline": "No internet",
   "web.common.one_song": "One song",
   "web.common.price": "{price} UZS",
