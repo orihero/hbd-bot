@@ -134,7 +134,7 @@ class NameLayout:
 
 
 def _voice(lang: str) -> tts.Voice:
-    return tts.Voice(VOICE, STYLE[lang])
+    return tts.native(tts.Voice(VOICE, STYLE[lang]), lang)
 
 
 def _sfx(directory: Path) -> dict[str, Path]:
@@ -266,7 +266,7 @@ class Bughujon:
         photo: Image.Image | None = None,
     ) -> tuple[list[Path], Path]:
         tl = Timeline(**json.loads((master / "layout.json").read_text(encoding="utf-8")))
-        spoken = tts.speak_name(name, tts.Voice(VOICE, NAME_STYLE), cache)
+        spoken = tts.speak_name(name, tts.native(tts.Voice(VOICE, NAME_STYLE), lang), cache)
         spoken_s = tts.duration_s(spoken) if spoken else 0.0
         window = work / "name.mp4"
         encode_frames(

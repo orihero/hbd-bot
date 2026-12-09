@@ -38,9 +38,13 @@ MAX_NAME_SECONDS: Final[float] = 2.6
 
 
 class TtsError(RuntimeError):
-    """Synthesis failed. ``retry_after`` is set on a rate limit (HTTP 429), in seconds."""
+    """Synthesis failed. ``retry_after`` is set on a rate limit (HTTP 429), in seconds;
+    ``blocked`` when the safety filter refused the prompt; ``empty`` when the answer had no
+    audio and no reason."""
 
     retry_after: float | None = None
+    blocked: bool = False
+    empty: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -50,6 +54,23 @@ class Voice:
     name: str
     style: str
     model: str = DEFAULT_MODEL
+    #: BCP-47 code sent as ``speechConfig.languageCode`` (None: let the model guess).
+    language: str | None = None
+
+
+#: Gemini has no Uzbek voices; without this a voice reads Latin Uzbek with a Russian accent.
+UZBEK_NATIVE: Final[str] = (
+    "Speak in Uzbek as a native speaker from Tashkent, with natural Uzbek pronunciation and "
+    "intonation — not a Russian accent: pronounce q, gʻ, oʻ, x and h the Uzbek way. Voice: "
+)
+
+
+def native(voice: Voice, lang: str) -> Voice:
+    """``voice`` directed to sound native in ``lang`` (Uzbek only; other languages unchanged)."""
+    if lang != "uz":
+        return voice
+    style = voice.style.removeprefix("Say in Uzbek, ")
+    return Voice(voice.name, UZBEK_NATIVE + style, voice.model, "uz-UZ")
 
 
 #: key -> monotonic time until which it is out of daily quota (this process only).
@@ -77,7 +98,10 @@ def _api_key() -> str:
 
 
 def _cache_path(cache: Path, voice: Voice, text: str) -> Path:
-    digest = hashlib.sha256(f"{voice.model}|{voice.name}|{voice.style}|{text}".encode()).hexdigest()
+    lang = f"|{voice.language}" if voice.language else ""
+    digest = hashlib.sha256(
+        f"{voice.model}|{voice.name}|{voice.style}{lang}|{text}".encode()
+    ).hexdigest()
     return cache / digest[:2] / f"{digest[:32]}.wav"
 
 
@@ -117,18 +141,34 @@ def duration_s(path: Path) -> float:
         return clip.getnframes() / float(clip.getframerate())
 
 
+#: An answer with no audio and no reason is transient: asked again, it usually comes.
+EMPTY_RETRIES: Final[int] = 3
+
+
 def speak(text: str, voice: Voice, cache: Path, *, client: httpx.Client | None = None) -> Path:
-    """Synthesise ``text`` (cached). Waits out a rate limit (HTTP 429) up to
-    :data:`MAX_WAIT_S` in all. Raises :class:`TtsError`."""
+    """Synthesise ``text`` (cached under ``voice``). Waits out a rate limit (HTTP 429) up to
+    :data:`MAX_WAIT_S` in all and retries empty answers. A line the safety filter blocks
+    under the native-Uzbek direction is asked once more without it (the language code
+    stays). Raises :class:`TtsError`."""
     path = _cache_path(cache, voice, text)
     if path.exists():
         return path
     waited = 0.0
+    empties = 0
+    asked = voice
     while True:
         key = _api_key()
         try:
-            return _speak_once(text, voice, path, client=client, key=key)
+            return _speak_once(text, asked, path, client=client, key=key)
         except TtsError as error:
+            if error.blocked and asked.style.startswith(UZBEK_NATIVE):
+                asked = Voice(asked.name, asked.style.removeprefix(UZBEK_NATIVE), asked.model,
+                              asked.language)  # fmt: skip
+                continue
+            if error.empty and empties < EMPTY_RETRIES:
+                empties += 1
+                time.sleep(1.0)
+                continue
             delay = error.retry_after
             if delay is None:
                 raise
@@ -154,6 +194,8 @@ def _speak_once(
             "speechConfig": {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": voice.name}}},
         },
     }
+    if voice.language:
+        body["generationConfig"]["speechConfig"]["languageCode"] = voice.language  # type: ignore[index]
     own = client is None
     http = client or httpx.Client(timeout=_TIMEOUT_S)
     try:
@@ -170,8 +212,17 @@ def _speak_once(
         if response.status_code == 429:
             error.retry_after = _retry_delay(response.text)
         raise error
+    payload = response.json()
+    if payload.get("promptFeedback", {}).get("blockReason"):
+        error = TtsError(f"blocked: {payload['promptFeedback']['blockReason']}")
+        error.blocked = True
+        raise error
+    if not payload.get("candidates", [{}])[0].get("content", {}).get("parts"):
+        error = TtsError(f"no audio in the answer: {response.text[:200]}")
+        error.empty = True
+        raise error
     try:
-        part = response.json()["candidates"][0]["content"]["parts"][0]["inlineData"]
+        part = payload["candidates"][0]["content"]["parts"][0]["inlineData"]
         wav = _to_wav(base64.b64decode(part["data"]), str(part.get("mimeType", "")))
     except (KeyError, IndexError, ValueError) as exc:
         raise TtsError(f"malformed response: {response.text[:300]}") from exc

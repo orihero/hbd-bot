@@ -138,7 +138,7 @@ class NameLayout:
 
 
 def _voice(lang: str) -> tts.Voice:
-    return tts.Voice(VOICE, STYLE[lang])
+    return tts.native(tts.Voice(VOICE, STYLE[lang]), lang)
 
 
 def _pitched(path: Path) -> Path:
@@ -272,7 +272,7 @@ class Chaqqon:
     ) -> tuple[list[Path], Path]:
         tl = Timeline(**json.loads((master / "layout.json").read_text(encoding="utf-8")))
         sfx = _sfx(master.parent / "sfx")
-        spoken = tts.speak_name(name, tts.Voice(VOICE, NAME_STYLE), cache)
+        spoken = tts.speak_name(name, tts.native(tts.Voice(VOICE, NAME_STYLE), lang), cache)
         name_clip = _pitched(spoken) if spoken else None
 
         window = work / "name.mp4"

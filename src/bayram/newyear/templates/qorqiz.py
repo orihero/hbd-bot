@@ -137,7 +137,7 @@ class NameLayout:
 
 
 def _voice(lang: str) -> tts.Voice:
-    return tts.Voice(VOICE, STYLE[lang])
+    return tts.native(tts.Voice(VOICE, STYLE[lang]), lang)
 
 
 def _sfx(directory: Path) -> dict[str, Path]:
@@ -275,7 +275,7 @@ class Qorqiz:
         if photo is not None:
             layout = self.photo_layout(layout, name) or layout
         sfx = _sfx(master.parent / "sfx")
-        spoken = tts.speak_name(name, tts.Voice(VOICE, NAME_STYLE), cache)
+        spoken = tts.speak_name(name, tts.native(tts.Voice(VOICE, NAME_STYLE), lang), cache)
         spoken_s = tts.duration_s(spoken) if spoken else 0.8
         found_at = tl.name_at + spoken_s + 0.3
 

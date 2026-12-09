@@ -219,3 +219,15 @@ def test_tts_rotates_to_next_key_on_daily_cap(tmp_path, monkeypatch):
     tts.speak("Salom", tts.Voice("v", "s"), tmp_path)
     tts.speak("Xayr", tts.Voice("v", "s"), tmp_path)
     assert used == ["k1", "k2", "k2"]  # k1 is parked after its daily cap
+
+
+def test_uzbek_voice_is_directed_native_and_tagged():
+    from bayram.newyear import tts
+
+    base = tts.Voice("Orus", "Say in Uzbek, as an announcer")
+    uz = tts.native(base, "uz")
+    assert uz.language == "uz-UZ"
+    assert uz.style.startswith(tts.UZBEK_NATIVE) and uz.style.endswith("as an announcer")
+    assert tts.native(base, "ru") is base
+    cache = __import__("pathlib").Path("/tmp/x")
+    assert tts._cache_path(cache, base, "a") != tts._cache_path(cache, uz, "a")

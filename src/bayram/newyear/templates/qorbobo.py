@@ -137,11 +137,11 @@ class NameLayout:
 
 
 def _voice(lang: str) -> tts.Voice:
-    return tts.Voice(STORY_VOICE, STYLE[lang])
+    return tts.native(tts.Voice(STORY_VOICE, STYLE[lang]), lang)
 
 
-def _name_voice() -> tts.Voice:
-    return tts.Voice(STORY_VOICE, NAME_STYLE)
+def _name_voice(lang: str) -> tts.Voice:
+    return tts.native(tts.Voice(STORY_VOICE, NAME_STYLE), lang)
 
 
 def _sfx(directory: Path) -> dict[str, Path]:
@@ -283,7 +283,7 @@ class Qorbobo:
         photo: Image.Image | None = None,
     ) -> tuple[list[Path], Path]:
         tl = Timeline(**json.loads((master / "layout.json").read_text(encoding="utf-8")))
-        spoken = tts.speak_name(name, _name_voice(), cache)
+        spoken = tts.speak_name(name, _name_voice(lang), cache)
         name_clip = spoken or master / "fallback.wav"
         spoken_s = tts.duration_s(name_clip)
         found_at = tl.name_at + spoken_s + 0.3
