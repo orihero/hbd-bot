@@ -47,6 +47,14 @@ all-or-nothing operation with its own rollback.
 > because nobody ran it; it left `/etc/bayram` and `/opt/bayram` behind as debris** (00 row 49).
 > (3) `deploy/` is a proposal whose `/srv/bayram` shape does not exist on the host.
 
+Two newer pages sit beside the eleven: [`deployment/12-checkoutuz.md`](deployment/12-checkoutuz.md)
+(the checkout.uz rail) and [`deployment/13-webapi.md`](deployment/13-webapi.md) — the web + Mini
+App API (`bayram-webapi`, the fifth process): its env file, the secrets it may and may not hold,
+its boot refusals, Caddy and Cloudflare Tunnel ingress, probes and the signed `/m/` media route.
+Written from the tree; nothing on it is on the host yet. A third,
+[`deployment/14-promo-free-credit.md`](deployment/14-promo-free-credit.md), is the runbook for
+giving every reachable account one free credit (`credits grant-campaign`) ahead of a broadcast.
+
 ### `decisions/`
 
 - [`DECISIONS.md`](decisions/DECISIONS.md) — the vendor and architecture picks, numbered
@@ -134,6 +142,11 @@ all-or-nothing operation with its own rollback.
   records what the first build deliberately leaves out, and §9 Q2/Q3/Q7 are the open questions
   that need a human: who is in the support group, whether indefinite retention has a lawful
   basis, and who may answer a customer unreviewed.
+- [`WEB_AND_MINI_APP_PLAN.md`](product/WEB_AND_MINI_APP_PLAN.md) — web + Telegram Mini App options and the
+  owner decisions of 2026-11-26 (§0: Rahmat only, soʻm only, no Stars, Telegram login at pay).
+- [`WEB_AND_MINI_APP_MOCKUP_SPEC.md`](product/WEB_AND_MINI_APP_MOCKUP_SPEC.md) — screen-by-screen spec (MA-1…MA-9, W-1…W-4).
+- [`WEB_AND_MINI_APP_BUILD_PLAN.md`](product/WEB_AND_MINI_APP_BUILD_PLAN.md) — the build plan: processes, folder
+  structure, refactors (F1–F8, `src/bayram/app/`), milestones R0–M3.
 
 ### `research/`
 
@@ -146,6 +159,17 @@ all-or-nothing operation with its own rollback.
 - [`bakeoff-prompts.md`](research/bakeoff-prompts.md) + `bakeoff-prompts.json` — the
   name-orthography bake-off. The verification command inside is written to run from the
   repository root.
+- [`RESEARCH-user-chat-behaviour-2026-10.md`](research/RESEARCH-user-chat-behaviour-2026-10.md)
+  — the funnel of all 355 users (paid or not) from the chat transcripts, by channel, with a
+  ranked fix list.
+- [`SEO_AND_LLM_SEO_RESEARCH.md`](research/SEO_AND_LLM_SEO_RESEARCH.md) — SEO and LLM-SEO for
+  bayrambot.uz and the bot (2026-12): site audit, UZ keyword universe and seasonality,
+  competitors, prerender/hreflang/sitemap plan, AI-crawler policy, BotFather copy, legal and Yandex
+  checklists, 30/60/90 roadmap, raw evidence appendix.
+- [`KEYWORD_RESEARCH_2026-12.md`](research/KEYWORD_RESEARCH_2026-12.md) — keyword research for
+  bayrambot.uz (2026-12-07) from free autocomplete in uz-Latn, uz-Cyrl, ru and en: the 20 keywords to win
+  first, a keyword→page map with title/H1/FAQ changes for the 18 live URLs, ranked wave-2 pages, YouTube and
+  Telegram openings, keywords to avoid, raw tables. §2.1 is an empty Wordstat table for the owner to fill.
 
 ### `audits/`
 

@@ -36,7 +36,8 @@ from starlette.exceptions import HTTPException
 
 from bayram.contracts import Result, is_ok
 from bayram.errors import BayramError, ErrorCode
-from bayram.logging import current_correlation_id, get_logger, redact
+from bayram.http.errors import MAX_MESSAGE_CHARS, error_envelope, validation_fields
+from bayram.logging import get_logger
 
 __all__ = [
     "AdminErrorCode",
@@ -55,10 +56,6 @@ __all__ = [
 ]
 
 _LOGGER: Final = get_logger(__name__)
-
-#: Long enough for a real explanation, short enough that a message built by interpolating an
-#: operator-submitted value cannot become a body of its own.
-MAX_MESSAGE_CHARS: Final[int] = 300
 
 
 class AdminErrorCode(StrEnum):
@@ -206,15 +203,6 @@ def unwrap[T](result: Result[T]) -> T:
     raise ProblemError(result.error)
 
 
-def _clean(message: str) -> str:
-    """Redact, then cap. In that order — a truncated secret is still a secret prefix."""
-    redacted = redact(message)
-    text = redacted if isinstance(redacted, str) else str(redacted)
-    if len(text) <= MAX_MESSAGE_CHARS:
-        return text
-    return text[:MAX_MESSAGE_CHARS]
-
-
 def _code_of(failure: AdminProblem | BayramError) -> str:
     return str(failure.error_code) if isinstance(failure, BayramError) else str(failure.code)
 
@@ -230,22 +218,17 @@ def render_envelope(
 ) -> JSONResponse:
     """The one body shape every failure comes back as (§6.2).
 
-    ``correlationId`` is read from the context variable the correlation middleware bound, so
-    the id in the body, the id in the response header and the id in the log line are the
-    same string without any route passing it around.
+    The shape, the redaction, the cap and the ``correlationId`` are
+    :func:`bayram.http.errors.error_envelope`'s, shared with the web API
+    (WEB_AND_MINI_APP_BUILD_PLAN §4.6); this function only decides the admin taxonomy's code
+    and status.
     """
-    resolved = status_for(failure) if status is None else status
-    body: dict[str, Any] = {
-        "code": _code_of(failure),
-        "message": _clean(_describe(failure)),
-        "correlationId": current_correlation_id(),
-    }
-    details = _details_of(failure)
-    if details:
-        body["details"] = redact(dict(details))
-    headers = failure.headers if isinstance(failure, AdminProblem) else None
-    return JSONResponse(
-        status_code=resolved, content={"error": body}, headers=dict(headers) if headers else None
+    return error_envelope(
+        code=_code_of(failure),
+        message=_describe(failure),
+        status=status_for(failure) if status is None else status,
+        details=_details_of(failure),
+        headers=failure.headers if isinstance(failure, AdminProblem) else None,
     )
 
 
@@ -273,16 +256,10 @@ async def _handle_validation(request: Request, exc: Exception) -> JSONResponse:
         AdminProblem(
             code=ErrorCode.INVALID_INPUT,
             message="request body failed validation",
-            details={"fields": _validation_fields(exc)},
+            details={"fields": validation_fields(exc)},
         ),
         status=422,
     )
-
-
-def _validation_fields(exc: Exception) -> list[str]:
-    if not isinstance(exc, RequestValidationError):
-        return []
-    return [".".join(str(part) for part in issue["loc"]) for issue in exc.errors()]
 
 
 async def _handle_http_exception(request: Request, exc: Exception) -> JSONResponse:

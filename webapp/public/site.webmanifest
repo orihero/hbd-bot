@@ -1,0 +1,14 @@
+{
+  "name": "Bayram",
+  "short_name": "Bayram",
+  "description": "Ismli qoʻshiq — tugʻilgan kun, toʻy va har qanday sana uchun",
+  "lang": "uz",
+  "start_url": "/",
+  "display": "browser",
+  "background_color": "#f5f8fc",
+  "theme_color": "#00163A",
+  "icons": [
+    { "src": "/assets/brand/icon-192-v1.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/assets/brand/icon-512-v1.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

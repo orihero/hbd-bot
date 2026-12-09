@@ -47,7 +47,7 @@ may, however many sessions they start.
 :data:`MAX_LYRIC_WRITES` counts writes on the DRAFT, so it bounds one sitting's rerolls —
 and ``handlers.common.reset_to_welcome`` throws the draft away, which is the point of a
 fresh start and also the hole: ``/start`` gave the counter back, so the spend a single
-person could drive was unbounded. :func:`_has_daily_budget` is the ceiling above it, kept in
+person could drive was unbounded. The daily budget is the ceiling above it, kept in
 a database row that no ``/start`` and no process restart resets. Every other gate in the
 product — the payment gate, the credit balance, the in-flight cap — guards the WORKER, which
 a person who never presses Confirm never reaches, so this step had no per-person ceiling at
@@ -62,6 +62,20 @@ from aiogram import F, Router
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message
 
+from bayram.app.identity import Account
+from bayram.app.lyrics import (
+    FAIL_OPEN,
+    Admitted,
+    BudgetSpent,
+    BudgetUnavailable,
+    CapReached,
+    LyricService,
+    NoBrief,
+    NoRecipient,
+    OwnLyricsDraft,
+    Written,
+)
+from bayram.app.lyrics import MAX_LYRIC_WRITES as APP_MAX_LYRIC_WRITES
 from bayram.bot.callbacks import NavAction, NavCB
 from bayram.bot.deps import BotDeps
 from bayram.bot.draft import WizardDraft
@@ -88,10 +102,9 @@ from bayram.bot.keyboards import (
 from bayram.bot.lyrics_entry import parse_typed_lyrics
 from bayram.bot.screens import Screen
 from bayram.bot.states import Wizard, WizardStep, next_step, state_for
-from bayram.contracts import Err, LyricDraft, Result, UsageTask
+from bayram.contracts import Err, LyricDraft, Result
 from bayram.logging import get_logger
 from bayram.lyric_budget import LyricBudgetVerdict
-from bayram.usage import usage_scope
 
 __all__ = [
     "build_router",
@@ -103,20 +116,10 @@ __all__ = [
 
 _LOG = get_logger(__name__)
 
-#: How many times one wizard session may ask the writer for a lyric.
-#:
-#: This step is the first vendor spend in the whole product AND it sits before the payment
-#: gate, which is a combination that did not exist before the preview: anyone who can send
-#: ``/start`` can reach it. Five is chosen to be invisible to a real customer — one
-#: automatic write plus four rerolls is more than anybody rewrites a birthday song — while
-#: turning "hold the button down" from unbounded spend into a bounded one.
-#:
-#: It is a cap on ONE SITTING and it stays that way. ``reset_to_welcome`` resets it by
-#: design, because a fresh start is meant to be a fresh start; the per-person ceiling that
-#: a restart must NOT reset is :func:`_has_daily_budget`, which is a row rather than a field
-#: on the draft. Two controls, two purposes: this one stops a stuck customer rerolling
-#: forever, that one stops a script.
-MAX_LYRIC_WRITES: Final[int] = 5
+#: How many times one wizard session may ask the writer for a lyric. Moved to
+#: :data:`bayram.app.lyrics.MAX_LYRIC_WRITES` (WEB_AND_MINI_APP_BUILD_PLAN §4.1) and re-exported
+#: here, so the bot and the web share one ceiling.
+MAX_LYRIC_WRITES: Final[int] = APP_MAX_LYRIC_WRITES
 
 
 async def enter_lyrics_step(
@@ -124,10 +127,10 @@ async def enter_lyrics_step(
 ) -> None:
     """Write a lyric for ``draft`` and put its preview up. Never raises.
 
-    The brief handed to the writer is built from ``draft.updated(lyrics=None)`` on purpose:
-    on a regenerate the draft still holds the lyric being replaced, and a brief carrying it
-    would make the pipeline's approved-lyric short circuit hand the same words straight
-    back.
+    The sequence — own-lyrics short circuit, per-draft cap, brief, daily budget, vendor call —
+    is :meth:`bayram.app.lyrics.LyricService.write` (WEB_AND_MINI_APP_BUILD_PLAN §4.1, R1
+    item 4); this handler turns each outcome into the screen it has always shown. The bot runs
+    the service with :data:`~bayram.app.lyrics.FAIL_OPEN`, see :func:`_lyric_service`.
 
     The session is parked in ``Wizard.submitting`` for the duration of the vendor call, and
     that is load-bearing rather than tidy. Writing takes seconds, aiogram runs updates as
@@ -139,9 +142,10 @@ async def enter_lyrics_step(
     fallback's "use the buttons above". ``show_step`` sets the real state again on every
     exit path.
 
-    The flip happens BEFORE the writing frame goes up, not after. Presenting is itself an
-    await against Telegram, and everything typed inside that window used to land on a live
-    ``Wizard.output_language`` — the state the user had come from — which is a narrower
+    The flip happens BEFORE the writing frame goes up, not after (both inside the service's
+    ``on_admitted`` hook, which runs after both caps and before the vendor call). Presenting is
+    itself an await against Telegram, and everything typed inside that window used to land on
+    a live ``Wizard.output_language`` — the state the user had come from — which is a narrower
     version of exactly the race the park exists to close.
 
     That frame carries a Cancel button, so the write really can be abandoned, so the result
@@ -151,74 +155,73 @@ async def enter_lyrics_step(
     Cancel, ``/start`` and expiry all leave ``Wizard.submitting`` and any of the three means
     the same thing here.
     """
-    if draft.is_own_lyrics:
-        # The whole of the bring-your-own path's cost control: there is nothing to control.
-        # No vendor call, so no write to count against MAX_LYRIC_WRITES and nothing to
-        # charge against the daily budget — the three guards below all exist to bound spend
-        # that this branch does not incur. The screen it lands on asks for the words; see
-        # ``screens._own_lyrics_prompt_screen`` and, for why a lyric-less LYRICS survives
-        # ``resolve_step`` here, ``screens.resolve_step``.
-        _LOG.info("the customer is writing this lyric; the writer is not called")
-        await show_step(event, state, retagged(draft), WizardStep.LYRICS)
-        return
-
     language = draft.ui_language
-    if draft.lyric_writes >= MAX_LYRIC_WRITES:
-        _LOG.warning(
-            "lyric write cap reached; refusing to call the writer again",
-            extra={"writes": draft.lyric_writes, "limit": MAX_LYRIC_WRITES},
+
+    async def park_and_show_writing(admitted: Admitted) -> None:
+        await state.set_state(Wizard.submitting)
+        # ``to_brief`` cannot succeed on the writer's path without a recipient, and the
+        # service has already refused a brief without one.
+        recipient = admitted.brief.recipient
+        name = recipient.display if recipient is not None else ""
+        await present(
+            event,
+            Screen(
+                translate("wizard.lyrics.writing", language, name=name),
+                lyrics_writing_keyboard(language),
+            ),
         )
-        await say(event, translate("wizard.lyrics.too_many", language, limit=MAX_LYRIC_WRITES))
-        await show_step(event, state, draft, WizardStep.LYRICS)
-        return
 
-    brief_result = draft.updated(lyrics=None).to_brief()
-    if isinstance(brief_result, Err):
-        _LOG.info("cannot write lyrics yet", extra=brief_result.error.to_log_dict())
-        await say(event, error_text(brief_result.error, language))
-        await show_step(event, state, draft, WizardStep.OUTPUT_LANGUAGE)
-        return
+    user = event.from_user
+    account = None if user is None else Account(telegram_user_id=user.id, ui_language=language)
+    outcome = await _lyric_service(deps).write(account, draft, on_admitted=park_and_show_writing)
+    match outcome:
+        case OwnLyricsDraft():
+            # The whole of the bring-your-own path's cost control: there is nothing to
+            # control. No vendor call, so no write to count against MAX_LYRIC_WRITES and
+            # nothing to charge against the daily budget. The screen it lands on asks for the
+            # words; see ``screens._own_lyrics_prompt_screen`` and, for why a lyric-less
+            # LYRICS survives ``resolve_step`` here, ``screens.resolve_step``.
+            _LOG.info("the customer is writing this lyric; the writer is not called")
+            await show_step(event, state, retagged(draft), WizardStep.LYRICS)
+        case CapReached(limit=limit):
+            await say(event, translate("wizard.lyrics.too_many", language, limit=limit))
+            await show_step(event, state, draft, WizardStep.LYRICS)
+        case NoBrief(error=error):
+            await say(event, error_text(error, language))
+            await show_step(event, state, draft, WizardStep.OUTPUT_LANGUAGE)
+        case NoRecipient():  # pragma: no cover - unreachable, see LyricService.write
+            await show_step(event, state, draft, WizardStep.OUTPUT_LANGUAGE)
+        case BudgetSpent(verdict=verdict):
+            await _refuse_for_today(event, state, draft, verdict)
+        case BudgetUnavailable():  # pragma: no cover - the bot runs FAIL_OPEN
+            await _show_write_failure(event, state, draft)
+        case Written(draft=spent, lyrics=written):
+            if await state.get_state() != Wizard.submitting.state:
+                _LOG.info("the session left the write before it finished; dropping the result")
+                return
+            await _show_written(event, state, spent, written)
 
-    brief = brief_result.value
-    recipient = brief.recipient
-    if recipient is None:  # pragma: no cover - the writer's path always has a name
-        # Unreachable: this is the writer's branch, and ``to_brief`` requires a recipient
-        # unless the draft is on the own-lyrics path, which returned above.
-        _LOG.error("the writer was reached with no recipient; refusing to call it")
-        await show_step(event, state, draft, WizardStep.OUTPUT_LANGUAGE)
-        return
-    # AFTER the brief is built, so a draft that cannot produce one costs nobody a write, and
-    # BEFORE the writing frame and the vendor call, so a refusal spends nothing at all.
-    if not await _has_daily_budget(event, state, deps, draft):
-        return
 
-    # Counted on the ATTEMPT, not on success: a failed call is billed too, so a writer that
-    # keeps failing must not hand out unlimited retries.
-    spent = draft.updated(lyric_writes=draft.lyric_writes + 1)
-    await state.set_state(Wizard.submitting)
-    # The brief is what proves there is a recipient to name, so the name is taken from it
-    # rather than re-narrowed off the draft: ``to_brief`` cannot succeed without one.
-    name = recipient.display
-    await present(
-        event,
-        Screen(
-            translate("wizard.lyrics.writing", language, name=name),
-            lyrics_writing_keyboard(language),
-        ),
+def _lyric_service(deps: BotDeps) -> LyricService:
+    """The lyric service over this bot's ports, failing OPEN on an uncountable budget.
+
+    **Fails OPEN**, logged at ERROR, exactly as the inline gate did before
+    WEB_AND_MINI_APP_BUILD_PLAN §4.1. Every customer-facing gate in this codebase makes the
+    same call for the same reason — ``handlers.confirm``'s meter read, ``bot.gate``'s block
+    check, ``bayram.ratelimit``'s throttle — and here the exposure it admits is bounded:
+    :data:`MAX_LYRIC_WRITES` still caps the sitting and the inbound throttle still caps the
+    taps. An update with no ``from_user`` is let through unmetered because there is no account
+    to charge — the same first line ``bot.gate._decide`` opens with. The daily budget is
+    enforced from the day it merged, never behind ``Settings.credits_enforced`` (D-B).
+
+    Built per call, so a test that swaps a port on ``deps`` is honoured.
+    """
+    return deps.app_services.lyrics(
+        writer=deps.content,
+        clock=deps.clock,
+        on_budget_gap=FAIL_OPEN,
+        max_writes=MAX_LYRIC_WRITES,
     )
-    # The only vendor spend in the product that has no order to charge it to, and the scope
-    # says so out loud: a task, and ``order_id`` deliberately left None. The order row does
-    # not exist yet — the customer has not confirmed anything — so every candidate id here
-    # would be invented, and an invented id is worse than a null: it would attach real spend
-    # to an order that never appears, or to one that does and did not pay for this call.
-    # LYRICS_PREVIEW rather than LYRICS keeps that unattributable spend visible as its own
-    # line instead of hidden inside the worker's lyric total.
-    with usage_scope(task=UsageTask.LYRICS_PREVIEW):
-        written = await deps.content.write_lyrics(brief)
-    if await state.get_state() != Wizard.submitting.state:
-        _LOG.info("the session left the write before it finished; dropping the result")
-        return
-    await _show_written(event, state, spent, written)
 
 
 def retagged(draft: WizardDraft) -> WizardDraft:
@@ -267,54 +270,6 @@ async def _show_written(
         extra={"sections": len(lyrics.sections), "output_language": str(lyrics.language)},
     )
     await show_step(event, state, draft.updated(lyrics=lyrics), WizardStep.LYRICS)
-
-
-async def _has_daily_budget(
-    event: Event, state: FSMContext, deps: BotDeps, draft: WizardDraft
-) -> bool:
-    """Charge one write against this account's day. ``False`` means it has already refused.
-
-    Enforcing from the day it merges, never behind ``Settings.credits_enforced``: that flag
-    exists so the credit BALANCE can ship dark without turning paying-intent customers away,
-    and this refuses abuse rather than customers (D-B). Shipping an abuse rail switched off
-    is shipping no rail.
-
-    **Fails OPEN on an unreadable counter**, logged at ERROR. Every customer-facing gate in
-    this codebase makes the same call for the same reason — ``handlers.confirm``'s meter
-    read, ``bot.gate``'s block check, ``bayram.ratelimit``'s throttle — and here the exposure it
-    admits is bounded rather than open-ended: :data:`MAX_LYRIC_WRITES` still caps the sitting
-    and the inbound throttle still caps the taps, so a database outage costs a bounded number
-    of writer calls. Failing closed would stop every customer at the one step the wizard
-    cannot skip, for the duration of a blip that has already broken ordering anyway.
-
-    An update with no ``from_user`` is let through unmetered because there is no account to
-    charge — the same first line ``bot.gate._decide`` opens with.
-    """
-    store = deps.lyric_budget
-    user = event.from_user
-    if store is None or user is None:
-        return True
-    claimed = await store.claim_lyric_write(user.id, now=deps.clock())
-    if isinstance(claimed, Err):
-        _LOG.error(
-            "the daily lyric budget could not be counted; the write is allowed through",
-            extra=claimed.error.to_log_dict(),
-        )
-        return True
-    verdict = claimed.value
-    if verdict.is_allowed:
-        return True
-    _LOG.warning(
-        "daily lyric budget spent; the writer is not called",
-        extra={
-            "telegram_user_id": user.id,
-            "writes_today": verdict.used,
-            "limit": verdict.limit,
-            "resets_at": verdict.resets_at.isoformat(),
-        },
-    )
-    await _refuse_for_today(event, state, draft, verdict)
-    return False
 
 
 async def _refuse_for_today(

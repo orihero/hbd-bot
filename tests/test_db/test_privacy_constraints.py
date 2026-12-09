@@ -176,7 +176,18 @@ def test_every_table_holding_personal_data_carries_an_expiry_column() -> None:
         "name_records",
         "admin_audit_log",
         "chat_messages",
+        # The web surface (revisions 0042-0043, WEB_AND_MINI_APP_BUILD_PLAN §4.4). Each is
+        # ALSO deleted by ``/forget`` (``bayram.db.web_erasure``); the clock bounds the rows
+        # nobody asked about. ``share_links`` holds the sender's display text and expires with
+        # the song; ``web_drafts`` holds a recipient's name; ``web_sessions`` holds IPs and
+        # user agents.
+        "share_links",
+        "web_drafts",
+        "web_sessions",
     }
+    # ``share_link_stats`` (revision 0042) is deliberately in NEITHER set: a link id, two
+    # integers and one clock — nothing about a person — and it goes with its link by
+    # ``ON DELETE CASCADE`` (and explicitly, in the share-link sweep).
     # ``vendor_usage`` (revision 0016) is deliberately in NEITHER set. It holds no personal
     # data to be clocked or erased: every column is a closed enum, an integer, a machine id
     # (an adapter name, a vendor model id, a correlation id) or a bounded error code from the
@@ -411,6 +422,29 @@ def test_every_table_holding_personal_data_carries_an_expiry_column() -> None:
     # the bot is added to groups by hand, and there are a handful of them ever. A sweep here
     # would also delete the one thing an operator needs when tickets stop arriving — the row
     # saying which group was selected and what the last verification said about it.
+    #
+    # ``checkoutuz_payments`` (revision 0030) is deliberately in NEITHER set, on
+    # ``payme_transactions``' argument above and at the same strength: IT HOLDS NO TELEGRAM ID
+    # AT ALL. Every column is checkout.uz's own integer order id, its UUID, the URL of its own
+    # payment page (which carries their order number and nothing of ours), an integer amount in
+    # soʻm, a closed enum, a foreign key to ``payment_intents.id`` or a clock — no name, no note,
+    # no free text of any kind. A person is reachable from it only by joining through
+    # ``payment_intents``, which is the join ``/forget`` breaks by nulling that table's
+    # ``telegram_user_id``, so there is nothing on this row to null and no erasure arm to write.
+    # Its one business clock is named ``link_valid_until`` and NOT ``link_expires_at`` for the
+    # reason ``payment_intents.valid_until`` is: that suffix would enlist it in the retention
+    # inventory ``tests/test_db/test_audit_retention.py`` enforces and claim a legal schedule it
+    # does not have. Its growth is bounded by its parent: ``ON DELETE CASCADE`` from
+    # ``payment_intents`` means the 400-day sweep of terminal unpaid intents takes their links
+    # with them, while a PAID intent's links stay for the reason a receipt does — they are the
+    # record of which checkout.uz order a sale, or a refund of a second payment, belongs to.
+    #
+    # ``rhmt_invoices`` (revision 0040) is deliberately in NEITHER set, on ``checkoutuz_payments``'
+    # argument above and stronger: IT HOLDS NO TELEGRAM ID, NO AMOUNT AND NO URL. Every column
+    # is Multicard's opaque invoice uuid, a foreign key to ``payment_intents.id`` or a clock the
+    # reconcile poll writes. A person is reachable from it only through ``payment_intents``,
+    # the join ``/forget`` breaks. It is on no clock: ``ON DELETE CASCADE`` from its parent,
+    # and the 400-day sweep of terminal unpaid intents deletes it explicitly first.
     #
     #: Tables whose personal data is erased ON REQUEST rather than on a clock. The absence of
     #: a row IS the erasure record: ``/forget`` DELETEs it outright (PD-3, a full reset to

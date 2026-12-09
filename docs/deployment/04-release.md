@@ -878,6 +878,14 @@ holding everything passed as `extra=` (logging.py:200-220). **The `event` name l
 
 Substitute your own log command for `<read the bot log>` below; the strings are what matter.
 
+### The Payme gateway's Rahmat callback
+
+Before restarting the gateway, its `.env.rhmt` must carry `BAYRAM_RHMT_CALLBACK_SCHEME=success`
+(`02-configuration.md`, "Rahmat callback scheme (gateway)"). After the restart, a CRITICAL
+`rhmt.boot.callback_scheme_unverifiable` in the gateway's journal means the gateway is up and
+Payme is serving, but `/rhmt/callback` answers 503: fix the line and restart the gateway again.
+Paid Rahmat intents are still settled by the worker's reconcile poll in the meantime.
+
 ### The bot and the worker
 
 ```

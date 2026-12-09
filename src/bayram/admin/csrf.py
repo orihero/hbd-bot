@@ -29,6 +29,9 @@ import secrets
 from enum import StrEnum
 from typing import Final
 
+from bayram.http.origin import ANY_ORIGIN
+from bayram.http.origin import verify_origin as _verify_origin
+
 __all__ = [
     "ANY_ORIGIN",
     "CSRF_HEADER_NAME",
@@ -42,14 +45,14 @@ __all__ = [
     "verify_csrf_request",
 ]
 
-#: Configured as ``BAYRAM_ADMIN_PUBLIC_ORIGIN=*``: accept every ``Origin``, and accept a
-#: request that carries none. This turns the pre-session half of T8 OFF — the origin check
-#: is the ONLY CSRF layer a login has, so with it set, any page on the internet can POST
-#: ``/api/auth/login`` and every other mutation at a panel the browser holds a cookie for.
-#: :meth:`AdminSettings.accepted_origins` refuses it outside ``dev`` for that reason. It
-#: exists so that a developer running the SPA on whatever port Vite picked today does not
-#: have to restart the API to change one string.
-ANY_ORIGIN: Final[str] = "*"
+# ANY_ORIGIN is bayram.http.origin's, re-exported (WEB_AND_MINI_APP_BUILD_PLAN §4.6).
+# Configured as ``BAYRAM_ADMIN_PUBLIC_ORIGIN=*``: accept every ``Origin``, and accept a
+# request that carries none. This turns the pre-session half of T8 OFF — the origin check
+# is the ONLY CSRF layer a login has, so with it set, any page on the internet can POST
+# ``/api/auth/login`` and every other mutation at a panel the browser holds a cookie for.
+# :meth:`AdminSettings.accepted_origins` refuses it outside ``dev`` for that reason. It
+# exists so that a developer running the SPA on whatever port Vite picked today does not
+# have to restart the API to change one string.
 
 CSRF_HEADER_NAME: Final[str] = "X-CSRF-Token"
 #: ``__Host-`` is not cosmetic: the prefix makes the browser refuse the cookie unless it is
@@ -96,14 +99,12 @@ def verify_origin(origin: str | None, *, accepted_origins: frozenset[str]) -> Cs
     anything a browser sends but still refuses a request that sends nothing would keep
     blocking the ``curl`` and the alternate dev port this setting is reached for.
     ``accepted_origins`` only ever produces it in ``dev``.
+
+    The check itself is :func:`bayram.http.origin.verify_origin`, shared with the web API
+    (WEB_AND_MINI_APP_BUILD_PLAN §4.6); its decision values are spelled as this enum's, so
+    the mapping is by value.
     """
-    if ANY_ORIGIN in accepted_origins:
-        return CsrfDecision.ALLOWED
-    if not origin:
-        return CsrfDecision.ORIGIN_MISSING
-    if origin not in accepted_origins:
-        return CsrfDecision.ORIGIN_MISMATCH
-    return CsrfDecision.ALLOWED
+    return CsrfDecision(_verify_origin(origin, accepted_origins=accepted_origins).value)
 
 
 def _is_comparable(token: str) -> bool:

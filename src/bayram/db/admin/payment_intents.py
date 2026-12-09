@@ -99,7 +99,7 @@ from bayram.db.models.payme_transaction import PaymeTransactionRow
 from bayram.db.models.payment_intent import PaymentIntentRow
 from bayram.db.models.plan_purchase import PlanPurchaseRow
 from bayram.db.models.topup_purchase import TopupPurchaseRow
-from bayram.db.payme_sql import settlement_counts
+from bayram.db.payme_sql import PAYME_INTENT_PROVIDER, settlement_counts
 from bayram.payme.ports import OPERATOR_SETTLE_PREFIX
 
 __all__ = [
@@ -378,7 +378,7 @@ async def settlement_snapshot(
     intent settled by hand whose rail transaction then arrives is counted in BOTH left-hand
     terms against ONE receipt: ``_already_settled_by_this_transaction_or_refuse`` answers that
     late ``PerformTransaction`` with state 2, which marks the transaction ``performed`` while
-    ``settle_note`` and ``settled_at`` keep the operator's values and ``_write_sale`` writes
+    ``settle_note`` and ``settled_at`` keep the operator's values and ``write_intent_sale`` writes
     nothing new (insert-or-ignore on the same key). So a correct recovery reads as
     ``receipts_short`` for that window, which is why the console names it as the SECOND
     legitimate cause beside the erased buyer rather than leading with suspicion.
@@ -409,6 +409,10 @@ async def settlement_snapshot(
         sa.select(sa.func.count())
         .select_from(PaymentIntentRow)
         .where(
+            # Payme's intents only, matching the receipt side of ``settlement_counts``: a
+            # Rahmat or checkout.uz intent settled by hand writes a receipt that function no
+            # longer counts, so counting it here would unbalance the identity the other way.
+            PaymentIntentRow.provider == PAYME_INTENT_PROVIDER,
             PaymentIntentRow.state == PaymentIntentState.PAID,
             PaymentIntentRow.settled_at >= since,
             PaymentIntentRow.settled_at <= until,

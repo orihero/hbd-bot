@@ -742,6 +742,8 @@ class UserDetail:
     #: explains a refusal an operator cannot see any other way — a wedged render holds a
     #: credit that neither the balance nor the ledger's totals show as spent.
     in_flight_render_count: int
+    #: The first-touch acquisition channel from /start deep-linking, if any.
+    acquisition_channel: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -924,6 +926,10 @@ class BroadcastBodyView:
     button_url: str | None
     created_at: datetime
     updated_at: datetime
+    #: The optional video's key (``BROADCAST_SPEC §2.4``), never set with
+    #: :attr:`media_storage_key`; its cached Telegram id crosses as a boolean, like the image's.
+    video_storage_key: str | None = None
+    has_video_file_id: bool = False
 
 
 @dataclass(frozen=True, slots=True)

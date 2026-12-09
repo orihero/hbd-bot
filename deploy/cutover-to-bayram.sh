@@ -48,6 +48,12 @@ SVC_USER=hbd
 STAMP=$(date +%Y%m%d-%H%M%S)
 BACKUP=/var/backups/hbd/pre-cutover-$STAMP.sql.gz
 UNITS=(bot worker admin payme)
+# The FIFTH unit, the web + Mini App API (WEB_AND_MINI_APP_BUILD_PLAN §4.8). Not in UNITS: there
+# is no hbd-webapi to migrate from, so the hbd-* preflight and the hbd-* disable must not name
+# it. It is written only when the wheel carries bayram.webapi, and STARTED only when its env file
+# exists — the process refuses to boot without BAYRAM_WEBAPI_ENABLED=true and its own secrets,
+# and a cutover must not fail on a surface that has not been provisioned yet.
+WEB_UNIT=webapi
 
 die() { echo "FATAL: $*" >&2; exit 1; }
 
@@ -123,7 +129,7 @@ set -a; . "$NEW_ETC/bayram.env"; set +a
 "$NEW_ROOT/venv/bin/python" -m alembic -c "$NEW_ROOT/migrations/alembic.ini" upgrade head || die "migration failed"
 "$NEW_ROOT/venv/bin/python" -m alembic -c "$NEW_ROOT/migrations/alembic.ini" current
 
-echo "=== 6/9  write the four bayram units ==="
+echo "=== 6/9  write the bayram units (four, plus the web API when the wheel has it) ==="
 # Parity with the four `hbd-*` units as they run TODAY (10-rename-cutover.md §3.2), which is
 # the whole bar: a rename may not quietly relax a sandbox. Two things this block deliberately
 # does NOT carry, because they are not shared:
@@ -202,10 +208,35 @@ UNIT
   echo "RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX"
   echo; echo "[Install]"; echo "WantedBy=multi-user.target"; } > /etc/systemd/system/bayram-payme.service
 
+# The web + Mini App API. Parity with deploy/systemd/bayram-webapi.service except for the two
+# host facts every unit here differs on (User=hbd, /var/lib/hbd). Like the gateway: its secrets
+# come through a POINTER (BAYRAM_WEBAPI_ENV_FILE), `Restart=always`, no ReadWritePaths (it only
+# READS the archive for /m/), and every other unit's env file is made inaccessible to it.
+WEB_UNIT_WRITTEN=no
+if "$NEW_ROOT/venv/bin/python" -c "import bayram.webapi.app" 2>/dev/null; then
+  { echo "[Unit]"; echo "Description=Bayram — web + Mini App API"
+    echo "After=network-online.target postgresql.service redis-server.service"; echo "Wants=network-online.target"
+    common always; echo "StandardError=journal"
+    echo "Environment=BAYRAM_WEBAPI_ENV_FILE=$NEW_ETC/webapi.env"
+    echo "ExecStart=$NEW_ROOT/venv/bin/python -m uvicorn bayram.webapi.app:app --host 127.0.0.1 --port 8092"
+    echo "InaccessiblePaths=-$NEW_ETC/bayram.env -$NEW_ETC/bayram-admin.env -$NEW_ETC/payme.env"
+    echo "MemoryDenyWriteExecute=yes"; echo "RestrictNamespaces=yes"
+    echo "RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX"
+    echo; echo "[Install]"; echo "WantedBy=multi-user.target"; } > "/etc/systemd/system/bayram-$WEB_UNIT.service"
+  WEB_UNIT_WRITTEN=yes
+else
+  echo "the installed wheel has no bayram.webapi — bayram-$WEB_UNIT.service not written"
+fi
+
 chmod 0644 /etc/systemd/system/bayram-*.service
 systemctl daemon-reload
 for u in "${UNITS[@]}"; do systemd-analyze verify "/etc/systemd/system/bayram-$u.service" || die "bayram-$u.service does not verify"; done
-echo "four units written and verified"
+if [ "$WEB_UNIT_WRITTEN" = yes ]; then
+  systemd-analyze verify "/etc/systemd/system/bayram-$WEB_UNIT.service" || die "bayram-$WEB_UNIT.service does not verify"
+  echo "five units written and verified"
+else
+  echo "four units written and verified"
+fi
 
 echo "=== 7/9  disable the old units (files kept for rollback) ==="
 systemctl disable hbd-bot hbd-worker hbd-admin hbd-payme 2>/dev/null || true
@@ -214,11 +245,27 @@ echo "=== 8/9  start the bayram units ==="
 systemctl enable --now bayram-bot bayram-worker bayram-admin bayram-payme
 sleep 5
 systemctl is-active bayram-bot bayram-worker bayram-admin bayram-payme
+if [ "$WEB_UNIT_WRITTEN" = yes ] && [ -f "$NEW_ETC/webapi.env" ]; then
+  systemctl enable --now "bayram-$WEB_UNIT"
+  sleep 5
+  systemctl is-active "bayram-$WEB_UNIT" || echo "WARNING: bayram-$WEB_UNIT is not active — journalctl -u bayram-$WEB_UNIT -n 50"
+elif [ "$WEB_UNIT_WRITTEN" = yes ]; then
+  echo "bayram-$WEB_UNIT written but NOT started: $NEW_ETC/webapi.env does not exist (docs/deployment/13-webapi.md)"
+fi
 
 echo "=== 9/9  verify ==="
 curl -sS -o /dev/null -w "gateway  /healthz      = %{http_code}\n" http://127.0.0.1:8091/healthz || true
 curl -sS -o /dev/null -w "admin    /api/ops/rail = %{http_code}  (401 or 403 means MOUNTED)\n" http://127.0.0.1:8080/api/ops/rail || true
+if systemctl is-active --quiet "bayram-$WEB_UNIT" 2>/dev/null; then
+  curl -sS -o /dev/null -w "webapi   /healthz      = %{http_code}\n" http://127.0.0.1:8092/healthz || true
+fi
 echo
 echo "DONE. Backup: $BACKUP"
-echo "Rollback: systemctl disable --now bayram-{bot,worker,admin,payme} && systemctl enable --now hbd-{bot,worker,admin,payme}"
+# Name bayram-webapi in the rollback only when its unit file was written: `disable` of a unit
+# that does not exist exits 1, and the `&&` would then never re-enable the hbd-* units.
+if [ "$WEB_UNIT_WRITTEN" = yes ]; then
+  echo "Rollback: systemctl disable --now bayram-{bot,worker,admin,payme,$WEB_UNIT} && systemctl enable --now hbd-{bot,worker,admin,payme}"
+else
+  echo "Rollback: systemctl disable --now bayram-{bot,worker,admin,payme} && systemctl enable --now hbd-{bot,worker,admin,payme}"
+fi
 echo "NOTE: /etc/sudoers.d/hbd-deploy still names the hbd-* units and will not cover bayram-*."

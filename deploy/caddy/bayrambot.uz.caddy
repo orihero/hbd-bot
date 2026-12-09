@@ -1,0 +1,63 @@
+# The web + Mini App origin, bayrambot.uz (owner, 2026-12-03: "the website should serve
+# directly from" the bare domain; WEB_AND_MINI_APP_BUILD_PLAN §2 first put it on app.). Appended to
+# /etc/caddy/Caddyfile on the host, like pay.bayrambot.uz.caddy — a single file with no `import`.
+#
+# CADDY IS NOT REACHED FROM THE INTERNET DIRECTLY. Every public request arrives through the
+# remotely-managed Cloudflare Tunnel `aizu-vds` (published application routes for bayrambot.uz,
+# www.bayrambot.uz and app.bayrambot.uz -> http://127.0.0.1:80, in the dashboard — nothing in
+# this repository creates them; docs/deployment/13-webapi.md section 4).
+#
+# `http://` ON THE SITE ADDRESS IS LOAD-BEARING: the tunnel speaks plain HTTP to 127.0.0.1:80,
+# and a bare `bayrambot.uz { ... }` would turn on automatic HTTPS and answer every tunnelled
+# request with a 308 to itself (observed on pay.bayrambot.uz). Cloudflare terminates TLS.
+#
+# WHAT IS PUBLIC. Everything the web API serves EXCEPT its probes: the SPA shell and its hashed
+# assets, /api/*, the signed /m/* media links and the /g/ share pages (one origin now: the share
+# origin defaults to the public one). /healthz and /readyz stay on the loopback, where
+# bayram-release reaches them, exactly as on the pay host.
+#
+# HEADERS. The application sets CSP (frame-ancestors for Telegram's web clients), nosniff,
+# Referrer-Policy and Cache-Control on every response; Caddy adds none and strips none.
+#
+# CLIENT IP. Two hops sit in front of the app — Cloudflare, then this Caddy — so the web API runs
+# with BAYRAM_WEBAPI_TRUSTED_PROXY_HOPS=2.
+
+http://bayrambot.uz {
+	@probes path /healthz /readyz
+	handle @probes {
+		respond 404
+	}
+
+	# robots.txt is the APPLICATION's (bayram.webapi.site, SEO_AND_LLM_SEO_RESEARCH §5.5): it
+	# carries the Sitemap line and lets /g/ and the app routes be fetched so their
+	# X-Robots-Tag: noindex is seen — except /g/ for the training-only crawlers, which it
+	# disallows (noindex does not cover training use). Until 2026-12 Caddy answered it here with a blanket
+	# Disallow: /g/; a host whose Caddyfile still has that block serves the old file — re-append.
+
+	handle {
+		reverse_proxy 127.0.0.1:8092 {
+			# SSE progress streams must not be buffered.
+			flush_interval -1
+		}
+	}
+
+	# The URI is DELETED from every access-log line. A /m/{exp}/{sig}/{key} path is a bearer
+	# link (valid up to 24 h, carrying the order uuid) and a /g/<code> path is a share
+	# credential; the app's own request log records the route TEMPLATE for the same reason.
+	# The status, method, size and timing stay. `format filter` with bare field lines is the
+	# Caddy 2.8+ syntax (the host runs 2.11.4); Cookie/Authorization are redacted by default.
+	log {
+		output stderr
+		format filter {
+			wrap json
+			request>uri delete
+			request>headers>Referer delete
+		}
+	}
+}
+
+# The old names: www and the first plan's app. host both send people to the one origin. 308
+# keeps the method, so nothing that POSTs here (nothing should) is silently turned into a GET.
+http://www.bayrambot.uz, http://app.bayrambot.uz {
+	redir https://bayrambot.uz{uri} 308
+}

@@ -83,7 +83,14 @@ export const LANGUAGE_VALUES = ["uz_latn", "uz_cyrl", "ru", "en"] as const;
 export const languageSchema = z.enum(LANGUAGE_VALUES);
 export type Language = z.infer<typeof languageSchema>;
 
-/** `Occasion` — what the song is for. `custom` is the customer's own words, not a preset. */
+/**
+ * `Occasion` — what the song is for. `custom` is the customer's own words, not a preset.
+ *
+ * `teachers_day` is LEGACY: the bot no longer offers it (owner decision 2026-11-26), but orders
+ * placed while it ran still carry it, and the server keeps the member so those rows load
+ * (`bayram.contracts.RETIRED_OCCASIONS`). It stays in this list so such an order still parses
+ * instead of failing the whole user view as schema drift.
+ */
 export const OCCASION_VALUES = [
   "birthday",
   "love",
@@ -94,6 +101,7 @@ export const OCCASION_VALUES = [
   "anniversary",
   "kids",
   "no_occasion",
+  "teachers_day",
   "custom",
 ] as const;
 export const occasionSchema = z.enum(OCCASION_VALUES);
@@ -137,8 +145,8 @@ export type CreditEntryKind = z.infer<typeof creditEntryKindSchema>;
 /**
  * `CreditReason` — WHY it moved. Finer than `kind`, and the pair is what makes a ledger
  * readable: `admin_grant` is an operator's comp, `signup_allowance` and `period_allowance`
- * are the bot's own, and `stale_settlement` / `unenforced_render` are the two ways a render
- * escaped the gate.
+ * are the bot's own, `promo_grant` is one free credit from a bulk campaign (never revenue),
+ * and `stale_settlement` / `unenforced_render` are the two ways a render escaped the gate.
  */
 export const CREDIT_REASON_VALUES = [
   "signup_allowance",
@@ -152,6 +160,7 @@ export const CREDIT_REASON_VALUES = [
   "unenforced_render",
   "topup_purchase",
   "plan_song",
+  "promo_grant",
 ] as const;
 export const creditReasonSchema = z.enum(CREDIT_REASON_VALUES);
 export type CreditReason = z.infer<typeof creditReasonSchema>;
@@ -292,6 +301,8 @@ export const userDetailViewSchema = z.object({
    * number on the screen that explains why the customer is being refused.
    */
   inFlightRenderCount: z.number().int(),
+  /** First-touch marketing traffic channel, if any. */
+  acquisitionChannel: z.string().nullable().optional(),
 });
 export type UserDetailView = z.infer<typeof userDetailViewSchema>;
 

@@ -59,12 +59,14 @@ from bayram.db.broadcasts import (
     SqlBroadcasts,
     age_stale_sending,
     cache_media_file_id,
+    cache_video_file_id,
     cancel,
     claim_chunk,
     create_broadcast,
     current_state,
     decode_expand_cursor,
     expand_chunk,
+    load_bodies,
     mark_finished,
     mark_scheduled,
     mark_sending,
@@ -75,9 +77,10 @@ from bayram.db.broadcasts import (
     roll_up_counters,
     settle_recipient,
 )
+from bayram.db.credits import touch
 from bayram.db.enums import AuditReasonCode
 from bayram.db.models.broadcast import BroadcastRow
-from bayram.db.models.broadcast_body import BroadcastBodyRow
+from bayram.db.models.broadcast_body import BROADCAST_CAPTION_LENGTH, BroadcastBodyRow
 from bayram.db.models.broadcast_recipient import BroadcastRecipientRow
 from bayram.db.models.user import UserRow
 from bayram.errors import StorageError, ValidationError
@@ -125,6 +128,7 @@ async def _seed_users(
                     ui_language=language,
                     is_blocked=is_blocked,
                     last_seen_at=_NOON,
+                    bot_chat_started_at=_NOON,  # a bot user; the column fails closed
                     blocked_bot_at=blocked_bot_at,
                     created_at=_JOINED - timedelta(days=offset),
                     updated_at=_NOON,
@@ -722,6 +726,57 @@ async def test_the_expansion_narrows_to_the_compiled_predicate(
     assert {row.language for row in materialised} == {Language.RU}, "snapshotted at expansion"
 
 
+async def test_a_web_only_account_is_never_in_a_campaign(
+    sessions: async_sessionmaker[AsyncSession],
+) -> None:
+    """WEB_AND_MINI_APP_BUILD_PLAN §4.4: an account with no real bot chat cannot be messaged,
+    so it is not in the audience at all — not even as a skip."""
+    # Arrange
+    chatted = await _seed_users(sessions, count=1, first_id=90_401)
+    web_only = await _seed_users(sessions, count=1, first_id=90_402)
+    async with sessions.begin() as session:
+        await session.execute(
+            sa.update(UserRow)
+            .where(UserRow.telegram_user_id == web_only[0])
+            .values(bot_chat_started_at=None)
+        )
+    broadcast_id = await _create(sessions)
+
+    # Act
+    chunk = await _expand_once(sessions, broadcast_id=broadcast_id)
+
+    # Assert
+    assert chunk.scanned == 1
+    assert [row.telegram_user_id for row in await _recipients(sessions, broadcast_id)] == list(
+        chatted
+    )
+
+
+async def test_a_web_only_account_gains_a_bot_chat_on_its_first_bot_update(
+    sessions: async_sessionmaker[AsyncSession],
+) -> None:
+    # Arrange — born web-only.
+    (account,) = await _seed_users(sessions, count=1, first_id=90_501)
+    async with sessions.begin() as session:
+        await session.execute(
+            sa.update(UserRow)
+            .where(UserRow.telegram_user_id == account)
+            .values(bot_chat_started_at=None)
+        )
+
+    # Act — the bot's inbound path, twice.
+    for at in (_NOON, _NOON + timedelta(hours=1)):
+        async with sessions.begin() as session:
+            await touch(session, telegram_user_id=account, ui_language=None, now=at)
+
+    # Assert — the first update's instant, kept.
+    async with sessions() as session:
+        started = await session.scalar(
+            sa.select(UserRow.bot_chat_started_at).where(UserRow.telegram_user_id == account)
+        )
+    assert started == _NOON
+
+
 # ---------------------------------------------------------------------------
 # The claim — the never-double-send rule
 # ---------------------------------------------------------------------------
@@ -1037,6 +1092,122 @@ async def test_the_media_file_id_is_cached_once_and_the_second_worker_keeps_the_
     assert by_language[Language.UZ_LATN].media_file_id == "AgACAgIAAxkBAAI"
     assert by_language[Language.UZ_LATN].updated_at == _LATER, "the caller's clock, not ours"
     assert by_language[Language.RU].media_file_id is None
+
+
+_VIDEO_KEY: Final[str] = "broadcasts/2026/12/promo.mp4"
+
+
+async def test_a_video_body_round_trips_through_create_revise_and_the_worker_s_read(
+    sessions: async_sessionmaker[AsyncSession],
+) -> None:
+    # Arrange
+    broadcast_id = await _create(
+        sessions,
+        draft=_draft(
+            bodies=(
+                BroadcastBody(
+                    language=Language.UZ_LATN, text="Video bilan.", video_storage_key=_VIDEO_KEY
+                ),
+            )
+        ),
+    )
+    created = await _bodies(sessions, broadcast_id)
+
+    # Act — revise to a different key in a second language.
+    async with sessions.begin() as session:
+        accepted = await revise_broadcast(
+            session,
+            broadcast_id=broadcast_id,
+            title="With a video",
+            bodies=[
+                BroadcastBody(
+                    language=Language.RU,
+                    text="С видео.",
+                    video_storage_key="broadcasts/2026/12/promo-ru.mp4",
+                )
+            ],
+            at=_LATER,
+        )
+    async with sessions() as session:
+        composed = await load_bodies(session, broadcast_id=broadcast_id)
+
+    # Assert
+    assert [(row.video_storage_key, row.video_file_id) for row in created] == [(_VIDEO_KEY, None)]
+    assert accepted is True
+    [body] = composed
+    assert body.language is Language.RU
+    assert body.video_storage_key == "broadcasts/2026/12/promo-ru.mp4"
+    assert body.video_file_id is None
+    assert body.media_storage_key is None
+
+
+async def test_the_video_file_id_is_cached_once_and_never_on_a_body_without_a_video(
+    sessions: async_sessionmaker[AsyncSession],
+) -> None:
+    # Arrange — one video body and one image body.
+    broadcast_id = await _create(
+        sessions,
+        draft=_draft(
+            bodies=(
+                BroadcastBody(
+                    language=Language.UZ_LATN, text="Video bilan.", video_storage_key=_VIDEO_KEY
+                ),
+                BroadcastBody(
+                    language=Language.RU,
+                    text="С картинкой.",
+                    media_storage_key="broadcasts/2026-09/banner.jpg",
+                ),
+            )
+        ),
+    )
+
+    # Act
+    async def cache(language: Language, file_id: str) -> bool:
+        async with sessions.begin() as session:
+            return await cache_video_file_id(
+                session, broadcast_id=broadcast_id, language=language, file_id=file_id, at=_LATER
+            )
+
+    stored = await cache(Language.UZ_LATN, "vid-1")
+    second_worker = await cache(Language.UZ_LATN, "vid-2")
+    on_an_image = await cache(Language.RU, "vid-3")
+
+    # Assert
+    assert (stored, second_worker, on_an_image) == (True, False, False)
+    by_language = {body.language: body for body in await _bodies(sessions, broadcast_id)}
+    assert by_language[Language.UZ_LATN].video_file_id == "vid-1"
+    assert by_language[Language.UZ_LATN].updated_at == _LATER
+    assert by_language[Language.RU].video_file_id is None
+    assert by_language[Language.RU].media_file_id is None
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        pytest.param(
+            BroadcastBody(
+                language=Language.UZ_LATN,
+                text="Ikkalasi.",
+                media_storage_key="broadcasts/2026-09/banner.jpg",
+                video_storage_key=_VIDEO_KEY,
+            ),
+            id="an-image-and-a-video",
+        ),
+        pytest.param(
+            BroadcastBody(
+                language=Language.UZ_LATN,
+                text="x" * (BROADCAST_CAPTION_LENGTH + 1),
+                video_storage_key=_VIDEO_KEY,
+            ),
+            id="a-video-caption-over-1024",
+        ),
+    ],
+)
+async def test_the_database_refuses_a_body_telegram_could_not_send_as_a_video(
+    sessions: async_sessionmaker[AsyncSession], body: BroadcastBody
+) -> None:
+    with pytest.raises(sa.exc.IntegrityError):
+        await _create(sessions, draft=_draft(bodies=(body,)))
 
 
 # ---------------------------------------------------------------------------

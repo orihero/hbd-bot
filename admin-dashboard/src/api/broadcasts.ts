@@ -383,6 +383,14 @@ export const broadcastBodyViewSchema = z.object({
   isMediaCached: z.boolean(),
   buttonLabel: z.string().nullable(),
   buttonUrl: z.string().nullable(),
+  /**
+   * The video twins of the three image fields (BROADCAST_SPEC §2.4). A body carries one
+   * attachment at most. `isVideoCached` is the gate before a send: a video Telegram did not take
+   * as a video is never cached, and every recipient would then pay the upload.
+   */
+  hasVideo: z.boolean(),
+  videoStorageKey: z.string().nullable(),
+  isVideoCached: z.boolean(),
 });
 export type BroadcastBodyView = z.infer<typeof broadcastBodyViewSchema>;
 
@@ -498,6 +506,8 @@ export const broadcastBodyInputSchema = z.object({
   language: languageSchema,
   text: z.string().min(1).max(MAX_BROADCAST_BODY_CHARS),
   mediaStorageKey: z.string().max(MAX_BROADCAST_MEDIA_KEY_CHARS).nullish(),
+  /** An `.mp4` in the same store; never together with `mediaStorageKey`. */
+  videoStorageKey: z.string().max(MAX_BROADCAST_MEDIA_KEY_CHARS).nullish(),
   buttonLabel: z.string().max(MAX_BROADCAST_BUTTON_LABEL_CHARS).nullish(),
   buttonUrl: z.string().max(MAX_BROADCAST_BUTTON_URL_CHARS).nullish(),
 });

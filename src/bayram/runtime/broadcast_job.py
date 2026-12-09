@@ -56,7 +56,7 @@ import time
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
-from typing import Any, Final
+from typing import Any, Final, Literal
 from uuid import UUID, uuid4
 
 from aiogram import Bot
@@ -210,6 +210,27 @@ _UNSTORABLE_USERNAME: Final[str] = "unstorable"
 #: Filename attached to an uploaded broadcast image. Telegram ignores it for a photo; it
 #: exists because ``BufferedInputFile`` requires one and a blank would be logged as one.
 _MEDIA_FILENAME: Final[str] = "broadcast.jpg"
+#: Filename attached to an uploaded broadcast video. Unlike the photo's, this one matters:
+#: Telegram reads the extension when deciding whether an upload is an MPEG-4 video.
+_VIDEO_FILENAME: Final[str] = "broadcast.mp4"
+#: A test send's failure token for a video Telegram accepted but did not return AS a video —
+#: typically a clip with no audio track (an ``animation``) or a container it took for a
+#: ``document``. No ``video_file_id`` is persisted then, so every later chunk uploads the file
+#: once more; the operator must see that before pressing send (``BROADCAST_SPEC §2.4``).
+_VIDEO_NOT_CACHED: Final[str] = "video_not_returned_as_video"
+
+#: Which Telegram method an attachment goes through. ``animation`` and ``document`` are never
+#: stored on a body: they are what a ``sendVideo`` reply can come back as, and a chunk then
+#: quotes THAT id through the matching method rather than uploading the bytes per recipient.
+type _MediaKind = Literal["photo", "video", "animation", "document"]
+
+
+@dataclass(frozen=True, slots=True)
+class _Media:
+    """What to attach to one send: which method, and the cached ``file_id`` or the bytes."""
+
+    kind: _MediaKind
+    payload: str | BufferedInputFile
 
 
 class _AuditChainSettings(BaseSettings):
@@ -332,7 +353,7 @@ async def _enqueue(
     Every enqueue in this module is an OPTIMISATION on latency and never the only path: the
     campaign's state is in Postgres, and the five-minutely sweep re-enqueues anything that
     stopped moving. So an unreachable Redis is logged and counted, exactly as
-    :func:`bayram.runtime.payme_jobs.run_payme_sweep`'s delivery arm treats it, rather than
+    :func:`bayram.runtime.payme_jobs.run_payment_sweep`'s delivery arm treats it, rather than
     taking down the job that has just done real work.
     """
     redis = ctx.get(REDIS_CTX_KEY)
@@ -607,9 +628,10 @@ class _Chunk:
     """One chunk's working state: the caches that make it cheap, and what it did.
 
     Mutable, and the only mutable thing in this module. The two caches are what keep a chunk
-    to one object-store read and one image upload per language — after the first successful
-    photo, every later message quotes the ``file_id`` Telegram answered with, which is
-    ``assets.tg_file_id``'s cost control applied to a fan-out.
+    to one object-store read and one image or video upload per language — after the first
+    successful send, every later message quotes the ``file_id`` Telegram answered with, which
+    is ``assets.tg_file_id``'s cost control applied to a fan-out. Keyed by language alone
+    because a body carries at most one attachment (``ck_broadcast_bodies_one_attachment``).
     """
 
     container: AppContainer
@@ -618,10 +640,11 @@ class _Chunk:
     pacer: SendPacer
     broadcast_id: UUID
     bodies: Mapping[Language, ComposedBody]
-    #: language -> the image's bytes, read once from our object store.
+    #: language -> the attachment's bytes, read once from our object store.
     media_bytes: dict[Language, bytes] = field(default_factory=dict)
-    #: language -> the ``file_id`` Telegram minted, learned during this chunk.
-    media_file_ids: dict[Language, str] = field(default_factory=dict)
+    #: language -> the ``file_id`` Telegram minted during this chunk, with the method that
+    #: quotes it — which for a video Telegram re-typed is ``animation`` or ``document``.
+    media_file_ids: dict[Language, _Media] = field(default_factory=dict)
     sent: int = 0
     failed: int = 0
     skipped: int = 0
@@ -815,8 +838,8 @@ async def _deliver(chunk: _Chunk, recipient: ClaimedRecipient, *, at: datetime) 
     The refusal classification is ``BROADCAST_SPEC §4.5`` and the pacing is ``§4.3``.
 
     Everything that can fail without a Telegram call happening — a forgotten account, no
-    usable body, an unreadable image — settles the row terminally and spends no budget. Only
-    a row that reaches :meth:`SendPacer.acquire` can cost the campaign a message.
+    usable body, an unreadable image or video — settles the row terminally and spends no
+    budget. Only a row that reaches :meth:`SendPacer.acquire` can cost the campaign a message.
     """
     if recipient.telegram_user_id is None:
         # ``/forget`` ran between the expansion and the send. The row is claimed rather than
@@ -830,15 +853,15 @@ async def _deliver(chunk: _Chunk, recipient: ClaimedRecipient, *, at: datetime) 
         await _settle(chunk, recipient, BroadcastRecipientState.FAILED, _NO_BODY, at=at)
         chunk.failed += 1
         return None
-    photo = await _photo(chunk, body)
-    if body.media_storage_key is not None and photo is None:
+    media = await _media(chunk, body)
+    if _attachment(body) is not None and media is None:
         await _settle(chunk, recipient, BroadcastRecipientState.FAILED, _MEDIA_UNREADABLE, at=at)
         chunk.failed += 1
         return None
 
     await chunk.pacer.acquire()
     try:
-        message = await _send(chunk, recipient.telegram_user_id, body=body, photo=photo)
+        message = await _send(chunk, recipient.telegram_user_id, body=body, media=media)
     except TelegramRetryAfter as exc:
         # Not a failure of this recipient: the message never left. The row goes back to
         # ``pending`` with everything after it and the successor waits out the park.
@@ -857,7 +880,7 @@ async def _send(
     telegram_user_id: int,
     *,
     body: ComposedBody,
-    photo: str | BufferedInputFile | None,
+    media: _Media | None,
 ) -> Message:
     """The one Telegram call. HTML, because the body is operator-authored HTML.
 
@@ -866,14 +889,41 @@ async def _send(
     optional button is a URL button and never a callback one — a callback needs a handler,
     and adding one for a campaign that ended last month is how a dead button becomes a
     customer-visible error.
+
+    A video goes through ``sendVideo`` with ``supports_streaming`` so the client can start
+    playing before the whole file arrives. Every call here raises the same exception family,
+    and the caller's one ``try`` classifies them, so a refusal on a video is settled exactly
+    as the same refusal on a photo or a text (``BROADCAST_SPEC §4.5``).
     """
     markup = _button(body)
-    if photo is None:
+    if media is None:
         return await chunk.bot.send_message(
             chat_id=telegram_user_id, text=body.text, reply_markup=markup
         )
+    if media.kind == "video":
+        return await chunk.bot.send_video(
+            chat_id=telegram_user_id,
+            video=media.payload,
+            caption=body.text,
+            reply_markup=markup,
+            supports_streaming=True,
+        )
+    if media.kind == "animation":
+        return await chunk.bot.send_animation(
+            chat_id=telegram_user_id,
+            animation=media.payload,
+            caption=body.text,
+            reply_markup=markup,
+        )
+    if media.kind == "document":
+        return await chunk.bot.send_document(
+            chat_id=telegram_user_id,
+            document=media.payload,
+            caption=body.text,
+            reply_markup=markup,
+        )
     return await chunk.bot.send_photo(
-        chat_id=telegram_user_id, photo=photo, caption=body.text, reply_markup=markup
+        chat_id=telegram_user_id, photo=media.payload, caption=body.text, reply_markup=markup
     )
 
 
@@ -886,57 +936,136 @@ def _button(body: ComposedBody) -> InlineKeyboardMarkup | None:
     )
 
 
-async def _photo(chunk: _Chunk, body: ComposedBody) -> str | BufferedInputFile | None:
-    """What to put in ``photo=``: a cached ``file_id``, the bytes, or nothing at all.
+def _attachment(body: ComposedBody) -> tuple[_MediaKind, str, str | None] | None:
+    """The body's one attachment as ``(kind, storage key, persisted file id)``, or ``None``.
 
-    ``None`` with no ``media_storage_key`` means this body is text. ``None`` *with* one means
-    the object could not be read, which the caller turns into a failed row rather than into a
-    campaign that quietly went out without its picture.
+    An image and a video are never both set (``ck_broadcast_bodies_one_attachment``); the
+    image is checked first only because it is the older shape.
     """
-    if body.media_storage_key is None:
+    if body.media_storage_key is not None:
+        return "photo", body.media_storage_key, body.media_file_id
+    if body.video_storage_key is not None:
+        return "video", body.video_storage_key, body.video_file_id
+    return None
+
+
+async def _media(chunk: _Chunk, body: ComposedBody) -> _Media | None:
+    """What to attach: a cached ``file_id``, the bytes, or nothing at all.
+
+    ``None`` with no attachment means this body is text. ``None`` *with* one means the object
+    could not be read, which the caller turns into a failed row rather than into a campaign
+    that quietly went out without its picture or its video.
+    """
+    attachment = _attachment(body)
+    if attachment is None:
         return None
-    file_id = chunk.media_file_ids.get(body.language) or body.media_file_id
-    if file_id is not None:
-        return file_id
+    learned = chunk.media_file_ids.get(body.language)
+    if learned is not None:
+        return learned
+    kind, storage_key, persisted_file_id = attachment
+    if persisted_file_id is not None:
+        return _Media(kind=kind, payload=persisted_file_id)
     cached = chunk.media_bytes.get(body.language)
     if cached is None:
-        loaded = await chunk.container.storage.get(body.media_storage_key)
+        loaded = await chunk.container.storage.get(storage_key)
         if is_err(loaded):
             _LOG.error(
-                "a campaign's image could not be read from the object store",
-                extra={"broadcast_id": str(chunk.broadcast_id), **loaded.error.to_log_dict()},
+                "a campaign's media could not be read from the object store",
+                extra={
+                    "broadcast_id": str(chunk.broadcast_id),
+                    "media_kind": kind,
+                    **loaded.error.to_log_dict(),
+                },
             )
             return None
         cached = loaded.value
         chunk.media_bytes[body.language] = cached
-    return BufferedInputFile(cached, filename=_MEDIA_FILENAME)
+    filename = _VIDEO_FILENAME if kind == "video" else _MEDIA_FILENAME
+    return _Media(kind=kind, payload=BufferedInputFile(cached, filename=filename))
 
 
 async def _remember_media(
     chunk: _Chunk, body: ComposedBody, *, message: Message, at: datetime
-) -> None:
+) -> bool:
     """Cache the ``file_id`` Telegram minted, so the rest of the campaign quotes it.
 
-    Written once — the ``UPDATE`` is guarded on ``media_file_id IS NULL`` — and held locally
-    as well, because the chunk read its bodies before this send and would otherwise re-upload
-    the same bytes for every remaining recipient in it.
+    Written once — the ``UPDATE`` is guarded on the file id being NULL — and held locally as
+    well, because the chunk read its bodies before this send and would otherwise re-upload the
+    same bytes for every remaining recipient in it.
+
+    Returns ``False`` only for a video Telegram did not hand back AS a video: a clip with no
+    audio track comes back as an ``animation`` and a container it does not take for MPEG-4 as
+    a ``document``. That id is still held for THIS chunk, with the method that quotes it, so
+    the rest of the chunk is sent by id exactly as the first recipient received it — without
+    that, every recipient would be a multi-megabyte upload and a 200-row chunk would outrun
+    its job timeout, leaving the unsent rows to be retired as ``unknown``. It is not persisted:
+    ``video_file_id`` must name a video, so each later chunk uploads once more. That is an
+    ERROR rather than a quiet miss, and the test send turns it into a visible failure.
     """
-    if body.media_storage_key is None or body.language in chunk.media_file_ids:
-        return
-    if body.media_file_id is not None or not message.photo:
-        return
-    file_id = message.photo[-1].file_id
-    chunk.media_file_ids[body.language] = file_id
-    stored = await chunk.store.remember_media_file_id(
-        chunk.broadcast_id, language=body.language, file_id=file_id, at=at
-    )
+    attachment = _attachment(body)
+    if attachment is None or body.language in chunk.media_file_ids:
+        return True
+    kind, _, persisted_file_id = attachment
+    if persisted_file_id is not None:
+        return True
+    if kind == "video":
+        if message.video is None:
+            retyped = _retyped_video(message)
+            if retyped is not None:
+                chunk.media_file_ids[body.language] = retyped
+            _LOG.error(
+                "telegram did not return the broadcast video as a video; it is not persisted",
+                extra={
+                    "broadcast_id": str(chunk.broadcast_id),
+                    "language": body.language.value,
+                    "returned_as": _returned_as(message),
+                },
+            )
+            return False
+        file_id = message.video.file_id
+    else:
+        if not message.photo:
+            return True
+        file_id = message.photo[-1].file_id
+    chunk.media_file_ids[body.language] = _Media(kind=kind, payload=file_id)
+    if kind == "video":
+        stored = await chunk.store.remember_video_file_id(
+            chunk.broadcast_id, language=body.language, file_id=file_id, at=at
+        )
+    else:
+        stored = await chunk.store.remember_media_file_id(
+            chunk.broadcast_id, language=body.language, file_id=file_id, at=at
+        )
     if is_err(stored):
         # The local cache still holds it, so this chunk pays nothing; the next one re-uploads
         # once. Worth an ERROR and not worth failing a send over.
         _LOG.error(
-            "a campaign's image id could not be cached",
-            extra={"broadcast_id": str(chunk.broadcast_id), **stored.error.to_log_dict()},
+            "a campaign's media id could not be cached",
+            extra={
+                "broadcast_id": str(chunk.broadcast_id),
+                "media_kind": kind,
+                **stored.error.to_log_dict(),
+            },
         )
+    return True
+
+
+def _retyped_video(message: Message) -> _Media | None:
+    """The id a ``sendVideo`` reply carries when it is not a ``video``, with its method."""
+    if message.animation is not None:
+        return _Media(kind="animation", payload=message.animation.file_id)
+    if message.document is not None:
+        return _Media(kind="document", payload=message.document.file_id)
+    return None
+
+
+def _returned_as(message: Message) -> str:
+    """Which attachment Telegram answered a ``sendVideo`` with, for the log line. Names only."""
+    if message.animation is not None:
+        return "animation"
+    if message.document is not None:
+        return "document"
+    return "none"
 
 
 async def _settle_refusal(
@@ -1262,19 +1391,22 @@ async def send_broadcast_test(
     sent = 0
     failures: list[str] = []
     for body in bodies.value:
-        photo = await _photo(chunk, body)
-        if body.media_storage_key is not None and photo is None:
+        media = await _media(chunk, body)
+        if _attachment(body) is not None and media is None:
             failures.append(_MEDIA_UNREADABLE)
             continue
         await chunk.pacer.acquire()
         try:
-            message = await _send(chunk, telegram_user_id, body=body, photo=photo)
+            message = await _send(chunk, telegram_user_id, body=body, media=media)
         except TelegramAPIError as exc:
             # Including a flood wait: a test send is one message an operator is watching for,
             # so there is nothing to defer and nothing to hand to a successor.
             failures.append(type(exc).__name__)
             continue
-        await _remember_media(chunk, body, message=message, at=at)
+        if not await _remember_media(chunk, body, message=message, at=at):
+            # Delivered, but the real send would re-upload the video per recipient. Counted
+            # as sent AND reported, so the operator sees it before pressing send.
+            failures.append(_VIDEO_NOT_CACHED)
         sent += 1
     summary = _test_summary(broadcast_id, started=started, sent=sent, failures=tuple(failures))
     _LOG.info("a broadcast test send finished", extra=summary)

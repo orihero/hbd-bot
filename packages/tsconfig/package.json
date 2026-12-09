@@ -1,0 +1,7 @@
+{
+  "name": "@bayram/tsconfig",
+  "private": true,
+  "version": "0.1.0",
+  "description": "The strict TypeScript base both SPAs build on, taken from admin-dashboard/tsconfig.json.",
+  "files": ["base.json", "node.json"]
+}

@@ -24,10 +24,11 @@ from datetime import timedelta
 from typing import Any, Final
 from uuid import UUID, uuid4
 
+import pytest
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from bayram.checkout import PaymentIntent, PaymentIntentOpener, Product
+from bayram.checkout import PaymentIntent, PaymentIntentOpener, Product, SaleChannel
 from bayram.contracts import is_err, is_ok
 from bayram.db.enums import CreditEntryKind, PaymentIntentState, PaymeState
 from bayram.db.models import CreditAccountRow, CreditLedgerRow
@@ -37,6 +38,7 @@ from bayram.db.models.payment_intent import SETTLE_NOTE_LENGTH, PaymentIntentRow
 from bayram.db.models.topup_purchase import TopupPurchaseRow
 from bayram.db.payme import SqlPaymeLedger
 from bayram.db.payme_sql import (
+    PAYME_INTENT_PROVIDER,
     anonymise_intents,
     claim_intent,
     hold_intent,
@@ -45,8 +47,10 @@ from bayram.db.payme_sql import (
     settlement_counts,
     transaction_count_for_intent,
 )
-from bayram.payme.ports import PaymeLedger
+from bayram.payme.ports import PAYME_PROVIDER_NAME, PaymeLedger
+from bayram.runtime.render_resume import sale_channel_of
 from tests.test_db.conftest import MovableClock
+from tests.test_db.rail_helpers import add, make_grant, make_intent, make_topup_receipt, settle
 
 _USER: Final[int] = 8_912_345_678_901
 _MERCHANT: Final[str] = "587f72c72cac0d162c722ae2"
@@ -750,6 +754,51 @@ async def test_a_cancelled_transaction_counts_towards_nothing(
     assert row.state is PaymeState.CANCELLED
 
 
+@pytest.mark.parametrize("provider", ["rhmt", "checkoutuz"])
+async def test_another_rails_sale_does_not_skew_the_settlement_counts(
+    sessions: async_sessionmaker[AsyncSession], clock: MovableClock, provider: str
+) -> None:
+    """A Rahmat or checkout.uz sale has a receipt and a grant and NO Payme transaction.
+
+    Before the ``provider`` term, every such sale counted as a receipt with nothing performed
+    behind it, and the sweep raised ``receipts_over`` for every customer who paid the other way
+    (DECISIONS.md D28). The left side of the identity is Payme's own table, so the right side
+    must be Payme's own sales — and one genuine Payme settlement beside it still counts.
+    """
+    # Arrange — one genuine Payme settlement...
+    ledger = _ledger(sessions, clock)
+    intent = await _open(ledger)
+    identifier = uuid4().hex[:24]
+    assert is_ok(
+        await ledger.create(
+            payme_transaction_id=identifier,
+            payme_time=clock.now,
+            amount_minor=_PRICE,
+            public_ref=intent.public_ref,
+            now=clock.now,
+        )
+    )
+    assert is_ok(await ledger.perform(payme_transaction_id=identifier, now=clock.now))
+    # ...and one settled through another rail, receipt and grant under its own key.
+    other = settle(make_intent(now=clock.now, provider=provider), at=clock.now, note=provider)
+    await add(sessions, other)
+    await add(sessions, make_topup_receipt(other, at=clock.now), make_grant(other, at=clock.now))
+
+    # Act
+    async with sessions() as session:
+        counted = await settlement_counts(
+            session, frm=clock.now - timedelta(hours=1), to=clock.now + timedelta(hours=1)
+        )
+
+    # Assert
+    assert counted == (1, 1, 1)
+
+
+def test_the_persisted_payme_provider_name_is_the_rails_own() -> None:
+    """``payme_sql`` spells ``'payme'`` itself rather than importing the rail; this pins the two."""
+    assert PAYME_INTENT_PROVIDER == PAYME_PROVIDER_NAME
+
+
 # ---------------------------------------------------------------------------
 # the resume claim
 # ---------------------------------------------------------------------------
@@ -872,3 +921,49 @@ async def test_a_replayed_open_returns_the_first_presss_marker(
     # Assert — one intent, one reference, and the FIRST press's render.
     assert replayed.public_ref == first.public_ref
     assert replayed.resume_order_id == first_draft
+
+
+@pytest.mark.parametrize("channel", list(SaleChannel))
+async def test_the_sale_channel_round_trips_through_the_stored_intent(
+    sessions: async_sessionmaker[AsyncSession], clock: MovableClock, channel: SaleChannel
+) -> None:
+    """``payment_intents.channel`` is written by ``insert_intent`` and read back by the view.
+
+    The persistence half of ``render_resume.sale_channel_of`` (WEB_AND_MINI_APP_BUILD_PLAN
+    §4.4): the opened intent, a re-read by reference and the column all agree.
+    """
+    # Arrange
+    ledger = _ledger(sessions, clock)
+
+    # Act
+    opened = await ledger.open_intent(
+        telegram_user_id=_USER,
+        product=Product.SINGLE,
+        amount_minor=_PRICE,
+        currency="UZS",
+        idempotency_key=f"topup:{_USER}:channel:{channel.value}",
+        language="uz_latn",
+        merchant_id=_MERCHANT,
+        is_sandbox=True,
+        channel=channel,
+    )
+    assert is_ok(opened), opened
+    reread = await ledger.intent(public_ref=opened.value.public_ref)
+
+    # Assert
+    assert opened.value.channel is channel
+    assert is_ok(reread) and reread.value is not None
+    assert reread.value.channel is channel
+    assert sale_channel_of(reread.value) is channel
+    assert (await _row(sessions, opened.value.public_ref)).channel == channel
+
+
+async def test_an_intent_opened_without_a_channel_is_stored_as_the_bots(
+    sessions: async_sessionmaker[AsyncSession], clock: MovableClock
+) -> None:
+    # Arrange / Act — the bot's call shape, which names no channel.
+    opened = await _open(_ledger(sessions, clock))
+
+    # Assert
+    assert (await _row(sessions, opened.public_ref)).channel == SaleChannel.BOT
+    assert opened.channel is SaleChannel.BOT

@@ -1,0 +1,151 @@
+/* The occasion hubs (SEO_AND_LLM_SEO_RESEARCH §6.1). Everything else is the landing's own
+   classes (Landing.module.css); these are only what a hub has and the landing does not. */
+
+/* -- breadcrumb, on the hero band ------------------------------------------------------------ */
+.crumbs ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 0.875rem;
+  font-weight: 700;
+  color: var(--band-text-faint);
+}
+
+.crumbs li + li::before {
+  content: "›";
+  margin-right: 6px;
+}
+
+.crumbs a {
+  color: var(--band-text-muted);
+}
+
+/* The bot, the equal second way in (§6.1 "Design the CTA"). */
+.botCta {
+  align-self: flex-start;
+  margin-top: -6px;
+}
+
+/* -- long-form copy -------------------------------------------------------------------------- */
+.prose {
+  max-width: 760px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  font-size: 1.125rem;
+  line-height: 1.6;
+}
+
+.prose p {
+  margin: 0;
+}
+
+.items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: var(--space-4);
+}
+
+.item {
+  padding: var(--space-6);
+  border-radius: 22px;
+  background: var(--color-surface);
+  box-shadow: var(--shadow-card);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.itemTitle {
+  margin: 0;
+  font-size: 1.1875rem;
+  font-weight: 800;
+}
+
+.itemTitle a {
+  color: var(--color-accent-text);
+}
+
+.itemBody {
+  margin: 0;
+  color: var(--color-text-muted);
+}
+
+/* A section's onward link to the page that owns its keyword (KEYWORD_RESEARCH_2026-12 §6.2). */
+.more {
+  margin: var(--space-4) 0 0;
+  font-weight: 800;
+}
+
+.more a {
+  color: var(--color-accent-text);
+}
+
+/* -- FAQ: every answer visible, as FAQPage markup requires (§5.6) ---------------------------- */
+.faq {
+  max-width: 860px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.faqItem {
+  padding-bottom: var(--space-5);
+  border-bottom: 1px solid var(--color-line);
+}
+
+.faqQuestion {
+  margin: 0 0 var(--space-2);
+  font-size: 1.1875rem;
+  font-weight: 800;
+}
+
+.faqAnswer {
+  margin: 0;
+  color: var(--color-text-muted);
+  line-height: 1.55;
+}
+
+/* -- hub cards: the landing's links down, a hub's links across ------------------------------ */
+.cards {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: var(--space-4);
+}
+
+.card {
+  height: 100%;
+  padding: var(--space-5) var(--space-6);
+  border-radius: 22px;
+  background: var(--color-surface);
+  box-shadow: var(--shadow-card);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--color-text);
+  text-decoration: none;
+}
+
+.card:hover .cardTitle {
+  text-decoration: underline;
+}
+
+.cardTitle {
+  font-size: 1.125rem;
+  font-weight: 800;
+  color: var(--color-accent-text);
+}
+
+.cardTeaser {
+  color: var(--color-text-muted);
+  font-size: 0.9375rem;
+}

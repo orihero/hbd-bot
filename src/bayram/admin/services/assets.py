@@ -59,7 +59,6 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, replace
 from datetime import datetime
-from enum import StrEnum
 from pathlib import Path
 from typing import Any, Final
 from uuid import UUID
@@ -81,6 +80,7 @@ from bayram.db.mapping import lyrics_from_payload
 from bayram.db.models.admin_audit import ACTOR_USERNAME_LENGTH, AuditOutcome
 from bayram.db.models.asset import AssetRow
 from bayram.errors import PipelineError
+from bayram.http.range import ByteRange, RangeOutcome, parse_range
 from bayram.logging import get_logger
 from bayram.pipeline.assets import LYRIC_SHEET_MIME, render_lyric_sheet
 from bayram.storage import archive_key
@@ -151,10 +151,6 @@ MEDIA_REVEAL_REASON: Final[AuditReasonCode] = AuditReasonCode.SUPPORT_INVESTIGAT
 #: them starts answering for another.
 _WINDOW_KEY_PREFIX: Final[str] = "bayram:admin:reveal:window"
 _KEY_DIGEST_CHARS: Final[int] = 32
-
-#: Bounded so a ``Range`` header of ten thousand digits is a parse failure rather than a
-#: bignum allocation. Nineteen digits covers every object any filesystem will hold.
-_RANGE_PATTERN: Final[re.Pattern[str]] = re.compile(r"^bytes=(\d{0,19})-(\d{0,19})$")
 
 
 # ---------------------------------------------------------------------------
@@ -254,85 +250,6 @@ def lyric_text(media: AssetMedia) -> str | None:
         )
         return None
     return render_lyric_sheet(draft)
-
-
-# ---------------------------------------------------------------------------
-# Byte ranges
-# ---------------------------------------------------------------------------
-class RangeOutcome(StrEnum):
-    """What a ``Range`` header amounted to, once the object's real length was known."""
-
-    #: No header, or one this server does not implement (multi-range, a unit other than
-    #: bytes). RFC 9110 §14.2 permits ignoring a range specification, and ignoring it means
-    #: answering 200 with the whole object — never 416, which would break a client that sent
-    #: a range it was entitled to send.
-    ABSENT = "absent"
-    SATISFIABLE = "satisfiable"
-    #: 416. The **only** shape that produces it is a first-byte position at or past the end
-    #: of the object — which is also why an empty object cannot satisfy any range.
-    UNSATISFIABLE = "unsatisfiable"
-
-
-@dataclass(frozen=True, slots=True)
-class ByteRange:
-    """A resolved, inclusive ``[start, last]`` slice — HTTP's convention, not Python's."""
-
-    outcome: RangeOutcome
-    start: int = 0
-    last: int = 0
-
-    @property
-    def length(self) -> int:
-        """How many bytes the response body will carry."""
-        return self.last - self.start + 1
-
-    def content_range(self, *, total: int) -> str:
-        """The ``Content-Range`` header for a 206."""
-        return f"bytes {self.start}-{self.last}/{total}"
-
-
-_ABSENT: Final[ByteRange] = ByteRange(outcome=RangeOutcome.ABSENT)
-_UNSATISFIABLE: Final[ByteRange] = ByteRange(outcome=RangeOutcome.UNSATISFIABLE)
-
-
-def parse_range(header: str | None, *, total: int) -> ByteRange:
-    """Resolve one ``Range`` header against the object's real length.
-
-    ``total`` comes from ``Storage.size`` and never from ``assets.size_bytes``: that column
-    defaults to ``0``, no writer in this repository has ever set it, and a ``Content-Range``
-    built from it would read ``bytes 0-99/0`` while making every open-ended ``bytes=N-``
-    unsatisfiable.
-
-    The three forms RFC 9110 defines for a single range are all here, and ``end`` past the
-    tail is **clamped** rather than refused — a client asking for more than there is has
-    asked a satisfiable question.
-    """
-    if header is None:
-        return _ABSENT
-    match = _RANGE_PATTERN.match(header.strip())
-    if match is None:
-        return _ABSENT
-    first_text, last_text = match.group(1), match.group(2)
-    if not first_text and not last_text:
-        # "bytes=-" names neither end. Malformed, so ignored rather than refused.
-        return _ABSENT
-    if not first_text:
-        return _suffix_range(int(last_text), total=total)
-    start = int(first_text)
-    if start >= total:
-        # Includes ``total == 0``: an empty object satisfies no range at all.
-        return _UNSATISFIABLE
-    last = total - 1 if not last_text else min(int(last_text), total - 1)
-    if last < start:
-        return _UNSATISFIABLE
-    return ByteRange(outcome=RangeOutcome.SATISFIABLE, start=start, last=last)
-
-
-def _suffix_range(suffix: int, *, total: int) -> ByteRange:
-    """``bytes=-N`` — the last ``N`` bytes, clamped to the whole object."""
-    if suffix == 0 or total == 0:
-        return _UNSATISFIABLE
-    return ByteRange(outcome=RangeOutcome.SATISFIABLE, start=max(0, total - suffix), last=total - 1)
 
 
 # ---------------------------------------------------------------------------

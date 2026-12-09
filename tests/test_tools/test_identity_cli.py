@@ -22,9 +22,11 @@ import pytest
 from aiogram import Bot
 from aiogram.types import BotDescription, BotName, BotShortDescription, User
 
+from bayram.bot.profile import BAYRAM
 from bayram.tools.identity import (
     EXIT_REFUSED,
     Change,
+    Publish,
     RefusedError,
     Show,
     apply,
@@ -182,3 +184,55 @@ async def test_a_failure_mid_way_reports_what_had_already_landed(
 
 def test_main_returns_a_refusal_code_without_touching_the_network() -> None:
     assert main(["set"]) == EXIT_REFUSED
+
+
+# -- profile ---------------------------------------------------------------------------------
+
+
+def test_plan_profile_defaults_to_the_live_preset_and_its_account() -> None:
+    request = plan(["profile"])
+    assert isinstance(request, Publish)
+    assert request.profile is BAYRAM
+    assert request.expect_username == "bayram_uzbot"
+    assert request.dry_run is False
+
+
+def test_plan_profile_strips_the_at_from_an_expected_username() -> None:
+    request = plan(["profile", "--preset", "moved", "--expect-username", "@other_bot"])
+    assert isinstance(request, Publish)
+    assert request.expect_username == "other_bot"
+
+
+async def test_profile_refuses_a_token_for_another_bot_before_any_write(
+    bot: Bot, session: RecordingSession
+) -> None:
+    with pytest.raises(RefusedError, match="not @hbduzbot"):
+        await apply(bot, plan(["profile", "--preset", "moved"]))
+    assert [type(call).__name__ for call in session.calls] == ["GetMe"]
+
+
+async def test_profile_dry_run_reads_every_locale_and_writes_nothing(
+    bot: Bot, session: RecordingSession
+) -> None:
+    report = await apply(bot, plan(["profile", "--dry-run"]))
+    assert not [call for call in session.calls if type(call).__name__.startswith("Set")]
+    assert report.count("would set name, short description, description") == 4
+
+
+async def test_profile_writes_only_the_locales_that_differ(
+    bot: Bot, session: RecordingSession
+) -> None:
+    """Telegram already holds the Uzbek copy, so only ``ru`` and ``en`` are written."""
+    uz = dict(BAYRAM.locales)[""]
+    session.responses["GetMyName"] = BotName(name=uz.name)
+    session.responses["GetMyShortDescription"] = BotShortDescription(
+        short_description=uz.short_description
+    )
+    session.responses["GetMyDescription"] = BotDescription(description=uz.description)
+
+    report = await apply(bot, plan(["profile"]))
+
+    setters = [call for call in session.calls if type(call).__name__.startswith("Set")]
+    assert [call.language_code for call in setters] == ["ru"] * 3 + ["en"] * 3  # type: ignore[attr-defined]
+    assert "  default: unchanged" in report
+    assert "  uz: unchanged" in report

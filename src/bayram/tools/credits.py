@@ -1,4 +1,4 @@
-"""``python -m bayram.tools.credits grant|block`` — the only operator write surface there is.
+"""``python -m bayram.tools.credits grant|block|grant-campaign`` — operator credit writes.
 
 Somebody's song failed in a way the refund path could not see, or somebody is farming the
 free allowance from a script. Until a Phase 5 admin route exists, the alternative to this
@@ -33,6 +33,17 @@ which of their two actions is attributable.
 validated, because ``argparse``'s ``type=int`` accepts ``-1`` and ``0x10`` and turns a typo
 into a traceback rather than a sentence. Granting credits to the wrong account is a real
 cost and the id is the only thing in the command that identifies anybody.
+
+**``grant-campaign`` gives every reachable account N credits, once per named campaign.** It
+is a dry run unless ``--apply`` is given, and ``--apply`` additionally needs
+``--expect-environment`` and ``--expect-database``, which are compared against the loaded
+settings before anything is written — the only environment marker this system has is
+``Settings.environment``, so the operator names the target and the tool checks it. Who is
+eligible is the broadcast's own "reachable" predicate, the key is
+``grant:campaign:{campaign}:{telegram_user_id}``, and the ledger reason is ``promo_grant``.
+The loop lives in :mod:`bayram.tools.campaign_grant` and the SQL in
+:mod:`bayram.db.campaign_grants`; this file only parses and refuses. Exit 3 means some
+accounts failed and the identical command should be run again.
 """
 
 from __future__ import annotations
@@ -45,12 +56,21 @@ from dataclasses import dataclass
 from typing import Final
 from uuid import uuid4
 
+from sqlalchemy.engine import make_url
+
 from bayram.config import build_settings
 from bayram.contracts import Err
 from bayram.db import ACTOR_LENGTH, SqlCreditLedger, create_engine, create_session_factory
+from bayram.db.campaign_grants import CAMPAIGN_NAME_PATTERN
 from bayram.entitlements import EntitlementStore, resolve_entitlement_policy
 from bayram.errors import BayramError
 from bayram.logging import configure_logging, get_logger
+from bayram.tools.campaign_grant import (
+    DEFAULT_BATCH_SIZE,
+    CampaignGrant,
+    CampaignSummary,
+    run_campaign,
+)
 
 __all__ = [
     "main",
@@ -58,11 +78,13 @@ __all__ = [
     "apply",
     "Grant",
     "Block",
+    "CampaignGrant",
     "Request",
     "RefusedError",
     "EXIT_OK",
     "EXIT_REFUSED",
     "EXIT_CONFIG",
+    "EXIT_PARTIAL",
 ]
 
 _LOG = get_logger(__name__)
@@ -70,6 +92,8 @@ _LOG = get_logger(__name__)
 EXIT_OK: Final[int] = 0
 EXIT_REFUSED: Final[int] = 1
 EXIT_CONFIG: Final[int] = 2
+#: ``grant-campaign --apply`` finished but some accounts failed: run the same command again.
+EXIT_PARTIAL: Final[int] = 3
 
 #: ``admin:`` plus the operator's name, capped by ``credit_ledger.actor``. Imported rather
 #: than restated so a widened column cannot leave this refusal rejecting names it would now
@@ -90,6 +114,14 @@ _REFERENCE_CHARS: Final[frozenset[str]] = frozenset(
     "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_."
 )
 _MAX_REFERENCE_CHARS: Final[int] = 64
+
+#: A campaign may give at most this many credits per account. A bound, not a policy: the
+#: grant cannot be undone, and a typo of ``--credits 10`` across the whole audience would be
+#: a liability nobody can take back.
+_MAX_CAMPAIGN_CREDITS: Final[int] = 5
+_MIN_BATCH_SIZE: Final[int] = 50
+_MAX_BATCH_SIZE: Final[int] = 2000
+_ENVIRONMENTS: Final[tuple[str, ...]] = ("dev", "staging", "prod")
 
 
 class RefusedError(Exception):
@@ -121,7 +153,7 @@ class Block:
     is_blocked: bool
 
 
-type Request = Grant | Block
+type Request = Grant | Block | CampaignGrant
 
 
 def _parse(argv: Sequence[str]) -> argparse.Namespace:
@@ -146,6 +178,39 @@ def _parse(argv: Sequence[str]) -> argparse.Namespace:
     block = sub.add_parser("block", help="bar an account from ordering, or lift the bar")
     _add_common(block)
     block.add_argument("--unblock", action="store_true", help="lift the bar instead of setting it")
+
+    campaign = sub.add_parser(
+        "grant-campaign",
+        help="give every reachable account N credits, once per campaign; dry run unless --apply",
+    )
+    campaign.add_argument(
+        "--campaign", required=True, help="campaign name: 3-40 of a-z, 0-9 and '-'"
+    )
+    campaign.add_argument(
+        "--credits", required=True, help=f"credits per account, 1 to {_MAX_CAMPAIGN_CREDITS}"
+    )
+    campaign.add_argument(
+        "--actor", required=True, help="who is doing this. Recorded in credit_ledger.actor."
+    )
+    campaign.add_argument("--apply", action="store_true", help="grant; without it, only count")
+    campaign.add_argument(
+        "--expect-environment",
+        default=None,
+        help="required with --apply: the BAYRAM_ENVIRONMENT you mean to write to",
+    )
+    campaign.add_argument(
+        "--expect-database",
+        default=None,
+        help="required with --apply: the database NAME you mean to write to (e.g. hbd)",
+    )
+    campaign.add_argument(
+        "--batch-size",
+        default=str(DEFAULT_BATCH_SIZE),
+        help=f"accounts per transaction, {_MIN_BATCH_SIZE} to {_MAX_BATCH_SIZE}",
+    )
+    campaign.add_argument(
+        "--limit", default=None, help="stop after this many NEW grants (a canary run)"
+    )
     return parser.parse_args(argv)
 
 
@@ -226,6 +291,8 @@ def plan(argv: Sequence[str]) -> Request:
 
 def _collect(args: argparse.Namespace) -> Request:
     """Turn parsed arguments into a validated request. Every refusal happens here."""
+    if args.verb == "grant-campaign":
+        return _collect_campaign(args)
     telegram_user_id = _telegram_user_id(str(args.telegram_user_id))
     actor = _actor(str(args.actor))
     if args.verb == "grant":
@@ -238,6 +305,83 @@ def _collect(args: argparse.Namespace) -> Request:
     return Block(telegram_user_id=telegram_user_id, actor=actor, is_blocked=not bool(args.unblock))
 
 
+def _whole_number(flag: str, raw: str, *, low: int, high: int | None) -> int:
+    text = raw.strip()
+    if not text.isdigit() or int(text) < low or (high is not None and int(text) > high):
+        bound = f"{low} to {high}" if high is not None else f"at least {low}"
+        raise RefusedError(f"Refusing {flag} {raw!r}: give a whole number, {bound}.")
+    return int(text)
+
+
+def _campaign_name(raw: str) -> str:
+    text = raw.strip()
+    if CAMPAIGN_NAME_PATTERN.fullmatch(text) is None:
+        raise RefusedError(
+            f"Refusing --campaign {raw!r}: 3 to 40 lowercase letters, digits or dashes. "
+            "It becomes part of every account's idempotency key, so a colon or a capital "
+            "is refused rather than rewritten."
+        )
+    return text
+
+
+def _collect_campaign(args: argparse.Namespace) -> CampaignGrant:
+    """A validated ``grant-campaign``. ``--apply`` must name its target."""
+    is_apply = bool(args.apply)
+    environment = None if args.expect_environment is None else str(args.expect_environment)
+    database = None if args.expect_database is None else str(args.expect_database).strip()
+    if environment is not None and environment not in _ENVIRONMENTS:
+        raise RefusedError(
+            f"Refusing --expect-environment {environment!r}: one of {', '.join(_ENVIRONMENTS)}."
+        )
+    if is_apply and (not environment or not database):
+        raise RefusedError(
+            "Refusing --apply without --expect-environment and --expect-database: the "
+            "command must name the database it is about to write to."
+        )
+    return CampaignGrant(
+        campaign=_campaign_name(str(args.campaign)),
+        credits=_whole_number("--credits", str(args.credits), low=1, high=_MAX_CAMPAIGN_CREDITS),
+        actor=_actor(str(args.actor)),
+        is_apply=is_apply,
+        expect_environment=environment,
+        expect_database=database or None,
+        batch_size=_whole_number(
+            "--batch-size", str(args.batch_size), low=_MIN_BATCH_SIZE, high=_MAX_BATCH_SIZE
+        ),
+        limit=(
+            None
+            if args.limit is None
+            else _whole_number("--limit", str(args.limit), low=1, high=None)
+        ),
+    )
+
+
+def check_target(request: CampaignGrant, *, environment: str, database_name: str | None) -> None:
+    """Refuse an apply whose ``--expect-*`` flags do not match what this process loaded.
+
+    There is no environment marker inside the database; ``Settings.environment`` and the
+    DSN's database name are the only facts there are, so they are what is compared. The
+    refusal prints both actual values and never the DSN.
+    """
+    if not request.is_apply:
+        return
+    if environment != request.expect_environment or database_name != request.expect_database:
+        raise RefusedError(
+            f"Refusing --apply: this env file loads environment {environment!r} and database "
+            f"{database_name!r}, but the command expected {request.expect_environment!r} and "
+            f"{request.expect_database!r}. Nothing was written."
+        )
+
+
+def database_label(database_url: str) -> str:
+    """``host:port/name`` — enough to recognise the target, never the user or password."""
+    url = make_url(database_url)
+    if url.host is None:
+        return url.database or "(no database)"
+    port = "" if url.port is None else f":{url.port}"
+    return f"{url.host}{port}/{url.database or ''}"
+
+
 async def apply(store: EntitlementStore, request: Request) -> str:
     """Perform the request against the store and hand back what to print.
 
@@ -247,6 +391,8 @@ async def apply(store: EntitlementStore, request: Request) -> str:
     """
     if isinstance(request, Grant):
         return await _grant(store, request)
+    if isinstance(request, CampaignGrant):  # pragma: no cover - main() routes it elsewhere
+        raise RefusedError("grant-campaign runs through run_campaign, not the store.")
     return await _block(store, request)
 
 
@@ -291,6 +437,27 @@ async def _block(store: EntitlementStore, request: Block) -> str:
     )
 
 
+async def _run_campaign(request: CampaignGrant) -> CampaignSummary:
+    """Load the env file, check the target, and run the campaign; dispose on every path."""
+    settings = build_settings(require_vendor_secrets=False)
+    label = database_label(settings.database_url)
+    check_target(
+        request,
+        environment=settings.environment,
+        database_name=make_url(settings.database_url).database,
+    )
+    engine = create_engine(settings.database_url)
+    try:
+        return await run_campaign(
+            create_session_factory(engine),
+            request,
+            environment=settings.environment,
+            database_label=label,
+        )
+    finally:
+        await engine.dispose()
+
+
 async def _run(request: Request) -> str:
     """Open the database, do the one write, and release the engine on every path.
 
@@ -323,6 +490,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(str(exc))
         return EXIT_REFUSED
     try:
+        if isinstance(request, CampaignGrant):
+            summary = asyncio.run(_run_campaign(request))
+            return EXIT_PARTIAL if summary.failed else EXIT_OK
         print(asyncio.run(_run(request)))
     except RefusedError as exc:
         print(str(exc))

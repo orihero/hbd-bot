@@ -155,7 +155,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from bayram.contracts import OrderState, Result
 from bayram.db.credits import settle_stale_debits
-from bayram.db.enums import PaymentIntentState
+from bayram.db.enums import CheckoutUzPaymentState, PaymentIntentState
 from bayram.db.guard import run_guarded
 from bayram.db.models.admin_audit import AdminAuditRow
 from bayram.db.models.admin_session import AdminSessionRow
@@ -164,13 +164,18 @@ from bayram.db.models.bot_membership_event import BotMembershipEventRow
 from bayram.db.models.brief import BriefRow
 from bayram.db.models.broadcast_recipient import BroadcastRecipientRow
 from bayram.db.models.chat_message import ChatMessageRow
+from bayram.db.models.checkoutuz_payment import CheckoutUzPaymentRow
 from bayram.db.models.generation_attempt import GenerationAttemptRow
 from bayram.db.models.name_record import NameRecordRow
 from bayram.db.models.order import OrderRow
 from bayram.db.models.payme_rpc_log import PaymeRpcLogRow
 from bayram.db.models.payment_intent import PaymentIntentRow
 from bayram.db.models.purge_run import PurgeRunRow
+from bayram.db.models.rhmt_invoice import RhmtInvoiceRow
+from bayram.db.models.share_link import ShareLinkRow, ShareLinkStatsRow
 from bayram.db.models.vendor_usage import VendorUsageRow
+from bayram.db.models.web_draft import WebDraftRow
+from bayram.db.models.web_session import WebSessionRow
 from bayram.db.purge_admin import (
     admin_sessions_due,
     audit_reasons_due,
@@ -361,6 +366,12 @@ class PurgeReport(BaseModel):
     #: account per campaign, so a sweep that quietly stops keeping up shows here as a small
     #: number beside a large backlog long before it shows anywhere else.
     broadcast_recipients_deleted: int = Field(default=0, ge=0)
+    #: The web surface's three clocks (WEB_AND_MINI_APP_BUILD_PLAN §4.4): ``share_links`` past
+    #: the song's own expiry, abandoned ``web_drafts`` (which hold a recipient's name) and
+    #: ``web_sessions`` past their absolute cap.
+    share_links_deleted: int = Field(default=0, ge=0)
+    web_drafts_deleted: int = Field(default=0, ge=0)
+    web_sessions_deleted: int = Field(default=0, ge=0)
     #: Open credit debits the sweep closed — refunded, or consumed when the kit was already
     #: rendered. Not a retention clock and not personal data; it rides this run because this
     #: is the transaction the worker already schedules. Deliberately NOT added to
@@ -391,6 +402,9 @@ class PurgeReport(BaseModel):
             self.payme_rpc_rows_deleted,
             self.payment_intents_deleted,
             self.broadcast_recipients_deleted,
+            self.share_links_deleted,
+            self.web_drafts_deleted,
+            self.web_sessions_deleted,
             self.stale_debits_settled,
         )
 
@@ -506,6 +520,9 @@ async def _purge(
             cutoff=now - timedelta(days=BROADCAST_RECIPIENT_RETENTION_DAYS),
             limit=batch_size,
         )
+        share_links = await _purge_share_links(session, now=now, limit=batch_size)
+        web_drafts = await _purge_web_drafts(session, now=now, limit=batch_size)
+        web_sessions = await _purge_web_sessions(session, now=now, limit=batch_size)
         # Last, and inside the same transaction: it writes ledger rows rather than deleting
         # anything, so a purge that fails half way must take these back with it.
         debits = await settle_stale_debits(session, now=now, limit=batch_size, policy=entitlements)
@@ -532,6 +549,9 @@ async def _purge(
         payme_rpc_rows_deleted=payme_rpc_rows,
         payment_intents_deleted=intents,
         broadcast_recipients_deleted=recipients,
+        share_links_deleted=share_links,
+        web_drafts_deleted=web_drafts,
+        web_sessions_deleted=web_sessions,
         stale_debits_settled=debits,
     )
     # A purge that runs and does nothing is as important to see as one that deletes 40k
@@ -656,10 +676,22 @@ def _terminal_intents_due(cutoff: datetime) -> sa.ColumnElement[bool]:
     The states are spelled as enum members rather than literals because this is application
     code and the enum is the single definition; the CHECK constraints in revision 0023 spell
     the same values literally, and that asymmetry is deliberate — DDL outlives the class.
+
+    The third term is checkout.uz's (``DECISIONS.md D28``): an ``expired`` intent can still
+    sit behind real money there — an amount mismatch closes the link ``orphan_paid`` and
+    leaves the intent to expire — and that link is the only record of a refund owed. So an
+    intent with a ``paid`` or ``orphan_paid`` checkout.uz link is never due, exactly as
+    ``payme_transactions`` is never swept.
     """
     return sa.and_(
         PaymentIntentRow.created_at <= cutoff,
         PaymentIntentRow.state.in_((PaymentIntentState.CANCELLED, PaymentIntentState.EXPIRED)),
+        ~sa.exists().where(
+            CheckoutUzPaymentRow.intent_id == PaymentIntentRow.id,
+            CheckoutUzPaymentRow.state.in_(
+                (CheckoutUzPaymentState.PAID, CheckoutUzPaymentState.ORPHAN_PAID)
+            ),
+        ),
     )
 
 
@@ -691,6 +723,19 @@ def _chat_bodies_due(now: datetime) -> sa.ColumnElement[bool]:
 
 def _chat_messages_due(now: datetime) -> sa.ColumnElement[bool]:
     return ChatMessageRow.expires_at <= now
+
+
+def _share_links_due(now: datetime) -> sa.ColumnElement[bool]:
+    return ShareLinkRow.expires_at <= now
+
+
+def _web_drafts_due(now: datetime) -> sa.ColumnElement[bool]:
+    return WebDraftRow.expires_at <= now
+
+
+def _web_sessions_due(now: datetime) -> sa.ColumnElement[bool]:
+    """Past the absolute cap. Revoked-but-unexpired rows stay, as ``admin_sessions``' do."""
+    return WebSessionRow.expires_at <= now
 
 
 def rows_past_expiry_statements(
@@ -774,6 +819,9 @@ def rows_past_expiry_statements(
                 _broadcast_recipients_due(now - timedelta(days=BROADCAST_RECIPIENT_RETENTION_DAYS)),
             ),
         ),
+        ("share_links_deleted", _count_of(ShareLinkRow, _share_links_due(now))),
+        ("web_drafts_deleted", _count_of(WebDraftRow, _web_drafts_due(now))),
+        ("web_sessions_deleted", _count_of(WebSessionRow, _web_sessions_due(now))),
     )
 
 
@@ -1159,6 +1207,16 @@ async def _purge_terminal_intents(session: AsyncSession, *, cutoff: datetime, li
     )
     if not due:
         return 0
+    # Child first, explicitly: ``checkoutuz_payments.intent_id`` is ON DELETE RESTRICT, and the
+    # predicate above has already excluded every intent with a paid or orphan_paid link, so
+    # what goes here is only lapsed links of purchases nobody paid.
+    await session.execute(
+        sa.delete(CheckoutUzPaymentRow).where(CheckoutUzPaymentRow.intent_id.in_(due))
+    )
+    # ``rhmt_invoices`` cascades on Postgres; deleted explicitly anyway so SQLite, which never
+    # enforces the cascade here, leaves no orphan behind either. A Rahmat intent is due only
+    # once terminal and unpaid, so its invoices are links nobody paid through.
+    await session.execute(sa.delete(RhmtInvoiceRow).where(RhmtInvoiceRow.intent_id.in_(due)))
     await session.execute(sa.delete(PaymentIntentRow).where(PaymentIntentRow.id.in_(due)))
     return len(due)
 
@@ -1225,4 +1283,56 @@ async def _purge_chat_messages(session: AsyncSession, *, now: datetime, limit: i
     if not due:
         return 0
     await session.execute(sa.delete(ChatMessageRow).where(ChatMessageRow.id.in_(due)))
+    return len(due)
+
+
+async def _purge_share_links(session: AsyncSession, *, now: datetime, limit: int) -> int:
+    """Delete share links past the song's own clock. Their stats go by ``ON DELETE CASCADE``.
+
+    The stats are deleted explicitly first as well, because SQLite enforces the cascade only
+    with ``PRAGMA foreign_keys`` on and a sweep must not depend on a connection setting.
+    """
+    due = await _ids_due(
+        session,
+        sa.select(ShareLinkRow.id)
+        .where(_share_links_due(now))
+        .order_by(ShareLinkRow.expires_at)
+        .limit(limit),
+    )
+    if not due:
+        return 0
+    await session.execute(
+        sa.delete(ShareLinkStatsRow).where(ShareLinkStatsRow.share_link_id.in_(due))
+    )
+    await session.execute(sa.delete(ShareLinkRow).where(ShareLinkRow.id.in_(due)))
+    return len(due)
+
+
+async def _purge_web_drafts(session: AsyncSession, *, now: datetime, limit: int) -> int:
+    """Delete abandoned web drafts — each one holds a recipient's name and a note."""
+    due = await _ids_due(
+        session,
+        sa.select(WebDraftRow.id)
+        .where(_web_drafts_due(now))
+        .order_by(WebDraftRow.expires_at)
+        .limit(limit),
+    )
+    if not due:
+        return 0
+    await session.execute(sa.delete(WebDraftRow).where(WebDraftRow.id.in_(due)))
+    return len(due)
+
+
+async def _purge_web_sessions(session: AsyncSession, *, now: datetime, limit: int) -> int:
+    """Delete customer web sessions past their absolute cap (token digests, IPs, user agents)."""
+    due = await _ids_due(
+        session,
+        sa.select(WebSessionRow.id)
+        .where(_web_sessions_due(now))
+        .order_by(WebSessionRow.expires_at)
+        .limit(limit),
+    )
+    if not due:
+        return 0
+    await session.execute(sa.delete(WebSessionRow).where(WebSessionRow.id.in_(due)))
     return len(due)

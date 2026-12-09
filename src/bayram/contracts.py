@@ -15,10 +15,11 @@ is what we post to a vendor; nobody ever sees it.
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Mapping, Sequence
 from datetime import datetime
 from enum import StrEnum
 from pathlib import Path
+from types import MappingProxyType
 from typing import Final, Protocol, runtime_checkable
 from uuid import UUID
 
@@ -29,9 +30,12 @@ from bayram.errors import BayramError
 
 __all__ = [
     # Enums
+    "SaleChannel",
     "Language",
     "Script",
     "Occasion",
+    "RETIRED_OCCASIONS",
+    "OFFERED_OCCASIONS",
     "Genre",
     "VoiceGender",
     "OrderState",
@@ -149,6 +153,16 @@ class Language(StrEnum):
     def script(self) -> Script:
         return Script.CYRILLIC if self in (Language.UZ_CYRL, Language.RU) else Script.LATIN
 
+    @property
+    def vendor_language(self) -> Language:
+        """The language a music vendor is told it is singing.
+
+        Uzbek Cyrillic is shown to the customer but sung from Uzbek Latin: the lyric is
+        transliterated on its way to the vendor (``plan_builder.vendor_text``). Russian keeps
+        its Cyrillic — it is a different language, not a different spelling of Uzbek.
+        """
+        return Language.UZ_LATN if self is Language.UZ_CYRL else self
+
 
 class Script(StrEnum):
     LATIN = "latin"
@@ -192,7 +206,32 @@ class Occasion(StrEnum):
     #: "nothing to celebrate, just sing", while ``CUSTOM`` says "something you have not
     #: listed".
     NO_OCCASION = "no_occasion"
+    #: LEGACY — never offered, never orderable (owner decision 2026-11-26: Teachers' Day,
+    #: a one-off promo that ran in October 2026, was removed completely). The member stays
+    #: ONLY so the rows written while it ran still load: ``briefs.occasion`` is a plain
+    #: ``VARCHAR`` read back through this enum, so deleting the member would make every
+    #: historical brief, order view, purge and replay that touches one of those rows fail
+    #: validation. See :data:`RETIRED_OCCASIONS` for how it is kept off every screen.
+    TEACHERS_DAY = "teachers_day"
     CUSTOM = "custom"
+
+
+#: Occasions kept only so historical rows still load, each mapped to the OFFERED occasion
+#: it is read as wherever one still turns up — today, only a replayed or regenerated
+#: brief's prompt (``pipeline.prompts``), which then takes the ordinary lyric path.
+#:
+#: A retired member is never drawn as a button, a press of an old button carrying one is
+#: answered as a stale button, and a draft parked with one is sent back to the occasion
+#: question (``bot.draft.load_draft``). Retiring rather than deleting is the only safe
+#: shape for a member that was ever written to the database: see :class:`Occasion`.
+RETIRED_OCCASIONS: Final[Mapping[Occasion, Occasion]] = MappingProxyType(
+    {Occasion.TEACHERS_DAY: Occasion.HOLIDAY}
+)
+
+#: What the wizard offers, in declaration order: every :class:`Occasion` that is not retired.
+OFFERED_OCCASIONS: Final[tuple[Occasion, ...]] = tuple(
+    member for member in Occasion if member not in RETIRED_OCCASIONS
+)
 
 
 class Genre(StrEnum):
@@ -228,11 +267,34 @@ class OrderState(StrEnum):
     CANCELLED = "cancelled"
 
 
+class SaleChannel(StrEnum):
+    """The surface a purchase (and the order it pays for) was started on.
+
+    Persisted as ``orders.channel`` and ``payment_intents.channel`` (a non-native enum,
+    WEB_AND_MINI_APP_BUILD_PLAN §4.4), which is why it lives here in the shared vocabulary:
+    ``bayram.db`` maps it and may not import ``bayram.app``.
+    ``bayram.checkout`` and ``bayram.app.checkout.return_urls`` re-export it.
+    """
+
+    #: The Telegram bot. Every row written before the column existed reads as this.
+    BOT = "bot"
+    #: The web app at ``app.bayrambot.uz``.
+    WEB = "web"
+    #: The Telegram Mini App.
+    MINIAPP = "miniapp"
+
+
 class AssetKind(StrEnum):
     SONG = "song"
     GREETING = "greeting"
     LYRIC_SHEET = "lyric_sheet"
     COVER = "cover"
+    #: The lyric card image sent before the song (WEB_AND_MINI_APP_BUILD_PLAN §4.3 item 3).
+    #: Rendered by the pipeline and archived like every other asset; orders made before it
+    #: existed have no such row and have the card drawn at delivery instead. A release
+    #: without this member cannot load these rows (the column is a validating enum): delete
+    #: them before rolling back past it (WEB_AND_MINI_APP_BUILD_PLAN §4.3 item 3).
+    LYRIC_CARD = "lyric_card"
 
 
 class NameStrategy(StrEnum):
@@ -1030,6 +1092,7 @@ class RenderedAudio(_Frozen):
     )
     cost_usd: float = Field(ge=0.0)
     cost_source: CostSource
+    provider: str | None = None
 
 
 class VoiceDescriptor(_Frozen):
@@ -1125,6 +1188,7 @@ class GeneratedAsset(_Frozen):
     )
     loudness_lufs: float | None = None
     persona_id: str | None = None
+    provider: str | None = None
 
 
 class Kit(_Frozen):
@@ -1142,11 +1206,15 @@ class Kit(_Frozen):
     lyrics: LyricDraft
     cover: GeneratedAsset | None = None
     name_verdicts: tuple[NameVerdict, ...] = ()
+    #: The lyric card image. Optional like the cover: a kit without one is complete, and a kit
+    #: archived before the card became an asset has none (delivery then draws it on the fly).
+    lyric_card: GeneratedAsset | None = None
 
     @property
     def all_assets(self) -> tuple[GeneratedAsset, ...]:
         cover = (self.cover,) if self.cover is not None else ()
-        return (self.song, *self.greetings, self.lyric_sheet, *cover)
+        card = (self.lyric_card,) if self.lyric_card is not None else ()
+        return (self.song, *self.greetings, self.lyric_sheet, *cover, *card)
 
 
 class Order(_Frozen):
@@ -1157,6 +1225,11 @@ class Order(_Frozen):
     correlation_id: str = Field(min_length=1)
     created_at: datetime
     updated_at: datetime
+    #: The surface the order was placed on (``orders.channel``, WEB_AND_MINI_APP_BUILD_PLAN
+    #: §4.4). Defaulted and last, so every order built before the web existed is a bot order
+    #: and reads back as one. A web or Mini App order is rendered to the library and must not
+    #: mark its buyer as having a bot chat.
+    channel: SaleChannel = SaleChannel.BOT
 
     def with_state(self, state: OrderState, *, now: datetime) -> Order:
         """Return a NEW order in the given state. Never mutates."""
@@ -1270,7 +1343,8 @@ class PaymentProvider(Protocol):
         order id is a UUID5 over one draft (``bayram.bot.handlers.confirm._order_id_for``), so
         no provider that meters, blocks or bills per person can recover who is buying from
         it. Both call sites already hold an ``Order`` carrying the field, so this costs no
-        plumbing — see ``confirm._is_authorized`` and ``orchestrator._authorize``.
+        plumbing — see ``OrderingService.confirm`` (``app.ordering.service``) and
+        ``orchestrator._authorize``.
         """
         ...
 

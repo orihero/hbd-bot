@@ -15,13 +15,22 @@ from __future__ import annotations
 
 from typing import Final
 
-from bayram.contracts import Brief, Genre, Language, LyricDraft, Occasion, VoiceDescriptor
+from bayram.contracts import (
+    RETIRED_OCCASIONS,
+    Brief,
+    Genre,
+    Language,
+    LyricDraft,
+    Occasion,
+    VoiceDescriptor,
+)
 from bayram.providers.llm.prompt_loader import language_guide
 
 __all__ = [
     "LANGUAGE_NAMES",
     "GENRE_BRIEFS",
     "OCCASION_BRIEFS",
+    "occasion_brief",
     "lyrics_system_prompt",
     "lyrics_user_prompt",
     "scripts_system_prompt",
@@ -53,10 +62,12 @@ GENRE_BRIEFS: Final[dict[Genre, str]] = {
 #: One noun phrase per occasion, read straight into "Write ... lyrics for {phrase}." and
 #: into the greeting prompt beside it, so each one has to survive both sentences.
 #:
-#: Every member of the enum appears here and a ``KeyError`` is the only outcome for one
-#: that does not — deliberately, rather than a ``.get`` with a bland default: the whole
+#: Every OFFERED member of the enum appears here and a ``KeyError`` is the only outcome for
+#: one that does not — deliberately, rather than a ``.get`` with a bland default: the whole
 #: point of widening ``Occasion`` was that "a personal celebration" was being sung over a
-#: roast and a get-well song alike.
+#: roast and a get-well song alike. A RETIRED member has no phrase of its own and is read
+#: through :func:`occasion_brief` as the offered occasion ``contracts.RETIRED_OCCASIONS``
+#: names for it, which is a deliberate mapping, not a default.
 OCCASION_BRIEFS: Final[dict[Occasion, str]] = {
     Occasion.BIRTHDAY: "a birthday",
     Occasion.LOVE: "a heartfelt declaration of love or gratitude",
@@ -69,6 +80,18 @@ OCCASION_BRIEFS: Final[dict[Occasion, str]] = {
     Occasion.NO_OCCASION: "no particular occasion at all, just to make someone smile today",
     Occasion.CUSTOM: "a personal celebration",
 }
+
+
+def occasion_brief(occasion: Occasion) -> str:
+    """The phrase for ``occasion``, reading a retired one as its offered successor.
+
+    A retired occasion still turns up in a brief written while it was on sale — a replay or a
+    regenerate of a historical order — and that brief takes the ordinary lyric path: no
+    special instructions, just the phrase of the occasion it is read as. Raising here
+    would fail a paid order over an occasion the customer can no longer even pick.
+    """
+    return OCCASION_BRIEFS[RETIRED_OCCASIONS.get(occasion, occasion)]
+
 
 _SHARED_RULES: Final[str] = (
     "Rules you must never break:\n"
@@ -162,7 +185,7 @@ def lyrics_system_prompt(language: Language) -> str:
 
 def lyrics_user_prompt(brief: Brief) -> str:
     return (
-        f"Write celebration song lyrics for {OCCASION_BRIEFS[brief.occasion]}.\n"
+        f"Write celebration song lyrics for {occasion_brief(brief.occasion)}.\n"
         f"{_name_line(brief)}\n"
         f"{_note_line(brief)}\n"
         f"Musical style: {GENRE_BRIEFS[brief.genre]}.\n"
@@ -196,7 +219,7 @@ def scripts_user_prompt(
 ) -> str:
     roster = "\n".join(_voice_line(voice) for voice in voices)
     return (
-        f"Write one spoken greeting for {OCCASION_BRIEFS[brief.occasion]}.\n"
+        f"Write one spoken greeting for {occasion_brief(brief.occasion)}.\n"
         f"{_name_line(brief)}\n"
         f"{_note_line(brief)}\n"
         f'The song written for them is titled "{lyrics.title}".\n'

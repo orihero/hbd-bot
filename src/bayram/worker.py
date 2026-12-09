@@ -24,10 +24,16 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from arq import create_pool
+from arq.connections import RedisSettings
+
 from bayram.bot.app import build_bot, build_storage
 from bayram.config import Settings, load_settings
+from bayram.errors import ConfigError
+from bayram.free_song_guard import refuse_a_free_rail, refuse_a_free_render_gate
 from bayram.logging import configure_logging, get_logger
 from bayram.runtime.container import build_container
+from bayram.runtime.flags import music_provider_reader
 from bayram.runtime.jobs import (
     BOT_CTX_KEY,
     CONTAINER_CTX_KEY,
@@ -51,9 +57,36 @@ _SETTINGS = _settings()
 
 
 async def build_dependencies() -> Mapping[str, Any]:
-    """Awaited once, at worker startup. Everything expensive is created here."""
+    """Awaited once, at worker startup. Everything expensive is created here.
+
+    **Refuses, in production, to render songs nobody paid for** (``WEB_AND_MINI_APP_BUILD_PLAN
+    §4.0 F2``): the stub as the only rail or a dark credit meter before anything is opened, and
+    a no-op render gate once the container exists. This process is the one that SPENDS a credit,
+    so it is the one that must not start with a gate that lets every order through — the bot's
+    refusals never ran here. Placeholder Rahmat credentials are deliberately NOT checked: the
+    worker never sells, and refusing it over a rail it never calls would stop delivery on a host
+    that is selling correctly (see ``bayram.free_song_guard.refuse_placeholder_rhmt_credentials``).
+    """
+    refuse_a_free_rail(_SETTINGS)
     verify_host(_SETTINGS)
-    container = await build_container(_SETTINGS)
+    redis = (
+        None
+        if _SETTINGS.use_fake_providers
+        else await create_pool(RedisSettings.from_dsn(_SETTINGS.redis_url))
+    )
+    music_resolver = music_provider_reader(redis, default=_SETTINGS.music_provider)
+    container = await build_container(_SETTINGS, music_provider_resolver=music_resolver)
+    try:
+        refuse_a_free_render_gate(container)
+    except ConfigError:
+        # Released before the refusal propagates, the way ``shutdown`` releases them —
+        # through ``getattr`` for the reason ``bayram.payme.container`` gives: the
+        # ``types-redis`` stubs predate ``aclose`` and shadow redis-py's own.
+        await container.aclose()
+        close_redis = getattr(redis, "aclose", None)
+        if close_redis is not None:
+            await close_redis()
+        raise
     _LOG.info(
         "worker dependencies built",
         extra={"is_fake": _SETTINGS.use_fake_providers, "environment": _SETTINGS.environment},
@@ -65,6 +98,7 @@ async def build_dependencies() -> Mapping[str, Any]:
         CONTAINER_CTX_KEY: container,
         BOT_CTX_KEY: build_bot(_SETTINGS),
         STORAGE_CTX_KEY: build_storage(_SETTINGS),
+        "redis": redis,
     }
 
 
@@ -73,7 +107,9 @@ async def shutdown(ctx: Mapping[str, Any]) -> None:
     container = ctx.get(CONTAINER_CTX_KEY)
     bot = ctx.get(BOT_CTX_KEY)
     storage = ctx.get(STORAGE_CTX_KEY)
+    redis = ctx.get("redis")
     for label, close in (
+        ("redis", getattr(redis, "aclose", None)),
         ("fsm_storage", getattr(storage, "close", None)),
         ("bot", getattr(getattr(bot, "session", None), "close", None)),
         ("container", getattr(container, "aclose", None)),

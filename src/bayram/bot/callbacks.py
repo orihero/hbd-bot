@@ -18,6 +18,8 @@ from bayram.contracts import Genre, Language, Occasion, VoiceGender
 __all__ = [
     "NavAction",
     "SupportAction",
+    "SupportReason",
+    "EditAction",
     "LanguageSlot",
     "LanguageCB",
     "OccasionCB",
@@ -25,6 +27,8 @@ __all__ = [
     "VocalGenderCB",
     "NavCB",
     "SupportCB",
+    "SupportReasonCB",
+    "EditSongCB",
     "NO_REFERENCE",
     "pack_reference",
     "read_reference",
@@ -96,6 +100,16 @@ class NavAction(StrEnum):
     #: operator changed it; a price interpolated from ``Settings`` cannot.
     PAY = "pay"
     SUBSCRIBE = "subscribe"
+    PAY_PAYME = "pay_payme"
+    SUBSCRIBE_PAYME = "subscribe_payme"
+    #: The checkout.uz rail's two buttons (``DECISIONS.md D28``). Drawn only when that rail is
+    #: wired AND the owner's per-rail switch has it on, and never as the generic pair: the
+    #: generic 💳/🌟 always route to the FIRST wired rail, so a third rail needs its own
+    #: payload or a stale press could not say which rail it meant. ``nav:pay_checkoutuz`` and
+    #: ``nav:subscribe_checkoutuz`` are 18 and 24 of the 64 bytes; the labels follow the
+    #: ``button.{action.value}`` convention.
+    PAY_CHECKOUTUZ = "pay_checkoutuz"
+    SUBSCRIBE_CHECKOUTUZ = "subscribe_checkoutuz"
 
 
 class LanguageSlot(StrEnum):
@@ -213,3 +227,39 @@ def read_reference(value: str) -> UUID | None:
         return UUID(hex=value)
     except ValueError:
         return None
+
+
+class EditAction(StrEnum):
+    """The five options offered when editing a delivered song, plus menu/cancel."""
+
+    MENU = "menu"
+    LYRICS = "lyrics"
+    MUSIC = "music"
+    NAME = "name"
+    VOICE = "voice"
+    REGENERATE = "regen"
+    CANCEL = "cancel"
+
+
+class EditSongCB(CallbackData, prefix="edit"):
+    """Callback for editing a finished song."""
+
+    action: EditAction
+    ref: str = NO_REFERENCE
+
+
+class SupportReason(StrEnum):
+    """Reasons why something went wrong with a delivered song."""
+
+    NAME_WRONG = "name"
+    DISLIKED = "disliked"
+    NOT_RECEIVED = "not_rcvd"
+    OTHER = "other"
+
+
+class SupportReasonCB(CallbackData, prefix="sup_r"):
+    """Callback carrying the complaint reason and order reference."""
+
+    reason: SupportReason
+    ref: str = NO_REFERENCE
+

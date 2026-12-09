@@ -68,6 +68,7 @@ __all__ = [
     "PaymeContainer",
     "PAYME_POOL_SIZE",
     "PAYME_MAX_OVERFLOW",
+    "PAYMENT_NOTIFY_JOB_NAME",
     "PAYME_NOTIFY_JOB_NAME",
     "SqlRpcJournal",
     "QueuedNotifier",
@@ -90,22 +91,27 @@ PAYME_MAX_OVERFLOW: Final[int] = 2
 #: exists to stay out of. ARQ dispatches by NAME anyway: the coupling between the two processes
 #: is a string on a Redis queue whichever way it is spelled, so the choice is between a string
 #: in two files and a vendor credential in one address space.
-PAYME_NOTIFY_JOB_NAME: Final[str] = "notify_payment_settled"
+#:
+#: Rail-neutral since every redirect rail settles into the same notification
+#: (WEB_AND_MINI_APP_BUILD_PLAN §4.2 item 4); the STRING is unchanged, and
+#: ``PAYME_NOTIFY_JOB_NAME`` stays as an alias.
+PAYMENT_NOTIFY_JOB_NAME: Final[str] = "notify_payment_settled"
+PAYME_NOTIFY_JOB_NAME: Final[str] = PAYMENT_NOTIFY_JOB_NAME
 
 #: Prefix of the deterministic job id. ARQ refuses to queue an id that is already queued, so a
 #: Payme ``PerformTransaction`` retry — or a retry racing the sweep's delivery arm — enqueues
 #: nothing the second time instead of sending the customer two messages.
 #:
 #: **It is the job NAME, and it has to be**, because the deduplication is between TWO PROCESSES:
-#: this gateway's post-commit enqueue and ``bayram.runtime.payme_jobs.run_payme_sweep``'s backstop
-#: enqueue, whose id is ``f"{PAYME_NOTIFY_JOB_NAME}:{public_ref}"``. A prefix of our own —
-#: ``payme-notify`` was the first spelling here — produces a DIFFERENT id for the same intent,
+#: this gateway's post-commit enqueue and ``bayram.runtime.payme_jobs.run_payment_sweep``'s
+#: backstop enqueue, whose id is ``f"{PAYMENT_NOTIFY_JOB_NAME}:{public_ref}"``. A prefix of our
+#: own — ``payme-notify`` was the first spelling here — produces a DIFFERENT id for the same intent,
 #: which ARQ happily queues alongside the other: both jobs run, the customer is told twice, and
 #: nothing fails. The two spellings are held together by a single assertion in
 #: ``tests/test_runtime/test_payme_jobs.py`` — the one place where importing both sides is
 #: free, and the only thing that can see across the process boundary this constant exists so
 #: as not to import over.
-_NOTIFY_JOB_PREFIX: Final[str] = PAYME_NOTIFY_JOB_NAME
+_NOTIFY_JOB_PREFIX: Final[str] = PAYMENT_NOTIFY_JOB_NAME
 
 #: Fake and test runs point at SQLite, which has no migration history to honour, so the schema
 #: is materialised directly — exactly as ``bayram.runtime.container`` and ``bayram.admin.container``
@@ -182,7 +188,7 @@ class QueuedNotifier:
 
     async def __call__(self, public_ref: str) -> None:
         await self._redis.enqueue_job(
-            PAYME_NOTIFY_JOB_NAME, public_ref, _job_id=notify_job_id(public_ref)
+            PAYMENT_NOTIFY_JOB_NAME, public_ref, _job_id=notify_job_id(public_ref)
         )
 
 

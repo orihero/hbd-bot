@@ -33,6 +33,7 @@ from uuid import uuid4
 
 import httpx
 import pytest
+import sqlalchemy as sa
 from fastapi.routing import APIRoute
 
 from bayram.admin.container import AdminContainer
@@ -111,6 +112,7 @@ async def seed_user(
         is_blocked=is_blocked,
         blocked_bot_at=blocked_bot_at,
         last_seen_at=NOW,
+        bot_chat_started_at=NOW,  # a bot user; the column fails closed
         created_at=NOW,
         updated_at=NOW,
     )
@@ -410,6 +412,31 @@ async def test_a_segment_narrows_the_preview_the_way_it_narrows_the_list(
     assert preview.json()["matched"] == 1
     assert len(listed.json()["items"]) == 1
     assert listed.json()["items"][0]["telegramUserId"] == REACHABLE_ID
+
+
+async def test_the_preview_leaves_out_a_web_only_account_the_users_list_still_shows(
+    container: AdminContainer, client: httpx.AsyncClient
+) -> None:
+    # Arrange — a web-only account (no bot chat) is no campaign's audience: the preview is the
+    # ``expectedAudienceSize`` the create endpoint recounts with the same filter, so both must
+    # leave it out (WEB_AND_MINI_APP_BUILD_PLAN §4.4). The Users page still finds it.
+    await seed_audience(container)
+    async with container.session_factory.begin() as db:
+        await db.execute(
+            sa.update(UserRow)
+            .where(UserRow.telegram_user_id == REACHABLE_ID)
+            .values(bot_chat_started_at=None)
+        )
+    await signed_in(container, client)
+
+    # Act
+    preview = (await client.get(SEGMENT_PREVIEW_PATH)).json()
+    listed = (await client.get(USERS_PATH)).json()
+
+    # Assert
+    assert preview["matched"] == 3
+    assert preview["reachable"] == 0
+    assert {item["telegramUserId"] for item in listed["items"]} >= {REACHABLE_ID}
 
 
 async def test_a_nested_group_is_compiled_rather_than_flattened(

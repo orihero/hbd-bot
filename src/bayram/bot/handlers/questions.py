@@ -7,10 +7,13 @@ and the fallback tells the user the session moved on.
 
 from __future__ import annotations
 
+from typing import Final
+
 from aiogram import F, Router
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message
 
+from bayram.app.drafts.validate import NOTE_TOO_LONG_KEY, NoteRejection, validate_note
 from bayram.bot.callbacks import (
     GenreCB,
     LanguageCB,
@@ -24,7 +27,6 @@ from bayram.bot.deps import BotDeps
 from bayram.bot.draft import MAX_NOTE_CHARS, LyricSource, WizardDraft
 from bayram.bot.handlers.balance import show_confirm
 from bayram.bot.handlers.common import (
-    COMMAND_PREFIX,
     expire,
     is_menu_label,
     read_draft,
@@ -34,7 +36,7 @@ from bayram.bot.handlers.common import (
 from bayram.bot.handlers.lyrics import enter_lyrics_step, retagged
 from bayram.bot.i18n import translate
 from bayram.bot.states import Wizard, WizardStep, next_step
-from bayram.contracts import Occasion
+from bayram.contracts import RETIRED_OCCASIONS, Err, Occasion
 from bayram.logging import get_logger
 
 __all__ = ["build_router"]
@@ -45,8 +47,8 @@ _LOG = get_logger(__name__)
 def _after(draft: WizardDraft, step: WizardStep) -> WizardStep:
     """The step that follows ``step`` on THIS draft's path.
 
-    The two paths diverge after the voice question — the writer's asks for a note and a
-    name, the customer's goes straight to the language — so a handler that named its own
+    The two paths diverge after the voice question — the writer's asks for a name and a
+    note, the customer's goes straight to the language — so a handler that named its own
     successor would be right for one of them and wrong for the other. ``states.next_step``
     owns the answer; this only supplies the fallback for the last step, which no handler
     here can reach because CONFIRM is nobody's successor.
@@ -69,14 +71,44 @@ async def handle_ui_language(
     )
 
 
+#: The toast a press on a retired occasion is answered with — the same sentence
+#: ``handlers.fallback.handle_stale_callback`` answers any other dead button with, because that
+#: is exactly what this is: a button from a screen drawn before the occasion was retired.
+_EXPIRED_KEY: Final[str] = "wizard.expired"
+
+
 async def handle_occasion(
     callback: CallbackQuery, callback_data: OccasionCB, state: FSMContext
 ) -> None:
-    await callback.answer()
+    """An occasion picked from the list — refused as a stale button if it is retired.
+
+    ``occasion_keyboard`` draws only ``contracts.OFFERED_OCCASIONS``, but this handler is bound
+    to ``OccasionCB.filter()``, and that filter still parses every :class:`Occasion` member —
+    the retired ones are kept so historical rows load. So a keyboard drawn while a retired
+    occasion was still on sale, still sitting in somebody's chat, or a callback crafted by
+    hand, arrives here carrying it. **The refusal is the rule; the missing button is only its
+    rendering.**
+
+    A refused press is treated as a STALE BUTTON, the way ``handlers.fallback`` treats any
+    other: the "expired" toast where the customer is looking, then the occasion question
+    redrawn in place, so the dead button is gone and the customer can pick a real occasion
+    without starting over. The draft's own occasion needs no clearing here: a draft that
+    carries a retired one has already had it cleared by ``draft.load_draft``.
+    """
     draft = await read_draft(state)
     if draft is None:
+        await callback.answer()
         await expire(callback, state)
         return
+    if callback_data.value in RETIRED_OCCASIONS:
+        _LOG.info(
+            "a retired occasion was pressed; refused as a stale button",
+            extra={"occasion": callback_data.value.value, "state": await state.get_state()},
+        )
+        await callback.answer(translate(_EXPIRED_KEY, draft.ui_language))
+        await show_step(callback, state, draft, WizardStep.OCCASION)
+        return
+    await callback.answer()
     # This is the un-press for the own-lyrics button, and the reason that button needs no
     # "no, go back" of its own: picking a real occasion puts the draft back on the writer's
     # path, whatever it was on before. The occasion step is the ONE place ``lyrics_source``
@@ -90,31 +122,42 @@ async def handle_occasion(
     )
 
 
-async def handle_genre(callback: CallbackQuery, callback_data: GenreCB, state: FSMContext) -> None:
-    await callback.answer()
-    draft = await read_draft(state)
-    if draft is None:
-        await expire(callback, state)
-        return
-    await show_step(
-        callback, state, draft.updated(genre=callback_data.value), _after(draft, WizardStep.GENRE)
-    )
-
-
-async def handle_vocal_gender(
-    callback: CallbackQuery, callback_data: VocalGenderCB, state: FSMContext
+async def handle_genre(
+    callback: CallbackQuery, callback_data: GenreCB, state: FSMContext, deps: BotDeps
 ) -> None:
     await callback.answer()
     draft = await read_draft(state)
     if draft is None:
         await expire(callback, state)
         return
-    await show_step(
-        callback,
-        state,
-        draft.updated(vocal_gender=callback_data.value),
-        _after(draft, WizardStep.VOCAL_GENDER),
+    updated = (
+        draft.updated(genre=callback_data.value, lyrics=draft.lyrics)
+        if draft.is_complete
+        else draft.updated(genre=callback_data.value)
     )
+    if draft.is_complete:
+        await show_confirm(callback, state, deps, updated)
+        return
+    await show_step(callback, state, updated, _after(draft, WizardStep.GENRE))
+
+
+async def handle_vocal_gender(
+    callback: CallbackQuery, callback_data: VocalGenderCB, state: FSMContext, deps: BotDeps
+) -> None:
+    await callback.answer()
+    draft = await read_draft(state)
+    if draft is None:
+        await expire(callback, state)
+        return
+    updated = (
+        draft.updated(vocal_gender=callback_data.value, lyrics=draft.lyrics)
+        if draft.is_complete
+        else draft.updated(vocal_gender=callback_data.value)
+    )
+    if draft.is_complete:
+        await show_confirm(callback, state, deps, updated)
+        return
+    await show_step(callback, state, updated, _after(draft, WizardStep.VOCAL_GENDER))
 
 
 async def handle_note_skipped(callback: CallbackQuery, state: FSMContext) -> None:
@@ -132,7 +175,7 @@ async def handle_note_skipped(callback: CallbackQuery, state: FSMContext) -> Non
     if draft is None:
         await expire(callback, state)
         return
-    await show_step(callback, state, draft, WizardStep.NAME)
+    await show_step(callback, state, draft, _after(draft, WizardStep.NOTE))
 
 
 async def handle_note(message: Message, state: FSMContext) -> None:
@@ -150,6 +193,9 @@ async def handle_note(message: Message, state: FSMContext) -> None:
     is chat-level state Telegram keeps pinned under the text box, so its labels arrive as
     ordinary text messages and reach exactly the steps that accept any text.
 
+    Both rules are ``app.drafts.validate.validate_note`` (WEB_AND_MINI_APP_BUILD_PLAN §4.1),
+    shared with the web wizard; this handler only decides what each rejection looks like here.
+
     The real defence is the router order — ``menu`` is registered above every step router,
     so a label is claimed before this handler is offered it — and the router order is one
     line in ``handlers/__init__``. This is the second brace, kept because that one line is
@@ -159,21 +205,21 @@ async def handle_note(message: Message, state: FSMContext) -> None:
     if draft is None:
         await expire(message, state)
         return
-    note = (message.text or "").strip()
-    if note.startswith(COMMAND_PREFIX) or is_menu_label(note):
-        _LOG.info(
-            "command- or menu-shaped text at the note step; not stored",
-            extra={"length": len(note)},
-        )
-        await show_step(message, state, draft, WizardStep.NOTE)
+    checked = validate_note(message.text, is_reserved=is_menu_label)
+    if isinstance(checked, Err):
+        length = checked.error.context.get("length")
+        if checked.error.context.get("reason") == NoteRejection.NOT_AN_ANSWER:
+            _LOG.info(
+                "command- or menu-shaped text at the note step; not stored",
+                extra={"length": length},
+            )
+            await show_step(message, state, draft, WizardStep.NOTE)
+            return
+        _LOG.info("note rejected: too long", extra={"length": length, "limit": MAX_NOTE_CHARS})
+        await say(message, translate(NOTE_TOO_LONG_KEY, draft.ui_language, limit=MAX_NOTE_CHARS))
         return
-    if len(note) > MAX_NOTE_CHARS:
-        _LOG.info("note rejected: too long", extra={"length": len(note), "limit": MAX_NOTE_CHARS})
-        await say(
-            message, translate("wizard.note.too_long", draft.ui_language, limit=MAX_NOTE_CHARS)
-        )
-        return
-    await show_step(message, state, draft.updated(note=note), WizardStep.NAME)
+    note = checked.value
+    await show_step(message, state, draft.updated(note=note), _after(draft, WizardStep.NOTE))
 
 
 async def handle_own_lyrics(callback: CallbackQuery, state: FSMContext) -> None:
