@@ -12,7 +12,7 @@ order   segment       kind     content
 3       bobo/kids/opa static   the street freezes to listen (three stills, moved)
 4       tension       static   the loudspeaker again, closer: "…eng aziz insoni —"
 5       name          dynamic  the notice board: the name in marker, underlined twice
-6       payoff        static   neighbours clap, the opa carries a lagan of plov
+6       payoff        static   neighbours clap, the opa carries norin and olivye
 7       endcard       dynamic  the name in gold, greeting, @bayram_uzbot
 ======  ============  =======  =================================================
 
@@ -76,7 +76,7 @@ NAME_STYLE: Final[str] = (
 LINES: Final[dict[str, dict[str, str]]] = {
     "uz": {
         "attn": "Diqqat, diqqat! Muhim eʼlon!",
-        "news": "Ertaga — Yangi yil! Qor yogʻdi, palov damlandi!",
+        "news": "Ertaga — Yangi yil! Qor yogʻdi, norin bilan olivye tayyor!",
         "tension": "Butun mahalla kelishib oldi: bu yilning eng aziz insoni —",
         "found": "Mana shu eʼlonda! Qarsaklar!",
         "wish": "Yangi yilingiz bilan! Uyingizdan baraka arimasin!",
@@ -84,7 +84,7 @@ LINES: Final[dict[str, dict[str, str]]] = {
     },
     "ru": {
         "attn": "Внимание, внимание! Важное объявление!",
-        "news": "Завтра — Новый год! Снег выпал, плов готов!",
+        "news": "Завтра — Новый год! Снег выпал, нарын и оливье готовы!",
         "tension": "Вся махалля решила: самый дорогой человек года —",
         "found": "Вот оно, объявление! Аплодисменты!",
         "wish": "С Новым годом! Тепла и достатка вашему дому!",
