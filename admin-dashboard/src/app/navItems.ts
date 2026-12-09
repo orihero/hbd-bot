@@ -12,12 +12,11 @@
  * left an operator who knows this product from admin-ui quietly wondering whether this console
  * had dropped half of it.
  *
- * Config was the one section that argument was still carrying, and it is gone from the rail
- * as of 2026-09-09 — not because the argument stopped holding, but because there is no plan
- * to build the screen here yet, and a permanently locked item is a promise nobody is keeping.
- * It comes back with the screen, at the top of `SECONDARY_NAV`. The rail still knows how to
- * render an unrouted section — `href: null` plus `notYetKey`, drawn as an `aria-disabled`
- * span with a padlock in `NavRail.tsx` — so re-adding it is one entry and two strings.
+ * Config was the one section that argument was still carrying. It left the rail on 2026-09-09
+ * because there was no plan to build the screen, and it came back on 2026-12-09 exactly where
+ * this paragraph promised — at the top of `SECONDARY_NAV` — as Sales & promotions
+ * (DECISIONS.md D34). The rail still knows how to render an unrouted section — `href: null`
+ * plus `notYetKey`, drawn as an `aria-disabled` span with a padlock in `NavRail.tsx`.
  *
  * Two differences from admin-ui's version of this file, both because this app is smaller:
  *
@@ -42,6 +41,7 @@
  */
 
 import {
+  BadgePercent,
   CreditCard,
   LayoutDashboard,
   LifeBuoy,
@@ -188,6 +188,17 @@ export const PRIMARY_NAV: readonly NavItem[] = [
 
 /** Below the rule. What the console is administered by. */
 export const SECONDARY_NAV: readonly NavItem[] = [
+  {
+    /*
+     * Sales & promotions (DECISIONS.md D34): prices, sale switches and the welcome gift. Shown
+     * to every role, like Admins: every role may READ what customers are charged, and only the
+     * owner's screen has working inputs — the server enforces that, the screen only draws it.
+     */
+    key: "config",
+    labelKey: "nav.items.config",
+    href: PATH.config,
+    icon: BadgePercent,
+  },
   {
     key: "audit",
     labelKey: "nav.items.audit",

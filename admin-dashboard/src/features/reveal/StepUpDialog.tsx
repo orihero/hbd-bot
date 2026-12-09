@@ -49,6 +49,7 @@ export const STEP_UP_ACTION_KEYS: Readonly<Record<StepUpAction, TranslationPath>
   "audit.export": "reveal.actions.auditExport",
   "admin.manage": "reveal.actions.adminManage",
   "broadcast.send": "reveal.actions.broadcastSend",
+  "commerce.write": "reveal.actions.commerceWrite",
 };
 
 /** The footer's submit button lives outside the `<form>`; this is what binds them. */

@@ -646,13 +646,20 @@ async def _settle(
     # The purchase sequence itself is ``app.checkout.CheckoutService`` (WEB_AND_MINI_APP_BUILD_PLAN
     # §4.1); what stays here is the Telegram adapter around it — the refusal BEFORE the replay
     # guards, the three guards, the key minted from the FSM counter, and the screens.
-    service = deps.app_services.checkout_service()
-    unavailable = service.unavailable(preferred_provider)
-    if unavailable is not None and unavailable.reason == "cannot_sell":
+    #
+    # The price is read LIVE, once per press (``DECISIONS.md D34``): the operator's current
+    # price is the one the payment intent is opened at, whatever the button said.
+    service = deps.app_services.checkout_service(pricing=await deps.live_pricing())
+    unavailable = service.unavailable(preferred_provider, product)
+    if unavailable is not None and unavailable.reason in ("cannot_sell", "not_for_sale"):
         # A button drawn by a deployment that could sell, pressed against one that
-        # cannot — a stale message, or a rail withdrawn between deploys. Say so and
-        # redraw; the redraw is what removes the button that should not be there.
-        _LOG.info("a purchase button was pressed on a deployment that cannot sell")
+        # cannot — a stale message, a rail withdrawn between deploys, or a song the
+        # operator has since switched off for sale. Say so and redraw; the redraw is what
+        # removes the button that should not be there.
+        _LOG.info(
+            "a purchase button was pressed on a deployment that cannot sell",
+            extra={"reason": unavailable.reason},
+        )
         await say(callback, translate("checkout.unavailable", language))
         await redraw()
         return SettleOutcome.NOTHING

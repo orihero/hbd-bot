@@ -145,7 +145,8 @@ export type CreditEntryKind = z.infer<typeof creditEntryKindSchema>;
 /**
  * `CreditReason` — WHY it moved. Finer than `kind`, and the pair is what makes a ledger
  * readable: `admin_grant` is an operator's comp, `signup_allowance` and `period_allowance`
- * are the bot's own, `promo_grant` is one free credit from a bulk campaign (never revenue),
+ * are the bot's own, `promo_grant` is one free credit from a bulk campaign and `welcome_grant`
+ * the new-user gift (both never revenue),
  * and `stale_settlement` / `unenforced_render` are the two ways a render escaped the gate.
  */
 export const CREDIT_REASON_VALUES = [
@@ -161,6 +162,11 @@ export const CREDIT_REASON_VALUES = [
   "topup_purchase",
   "plan_song",
   "promo_grant",
+  /* The one-time gift a NEW account gets while the owner's welcome switch is on (DECISIONS.md
+     D34), keyed `grant:welcome:{tg}`. Promotional liability, never revenue. Listed here
+     because the enum is closed: a ledger row carrying a reason this build does not know fails
+     the whole user screen as schema drift. */
+  "welcome_grant",
 ] as const;
 export const creditReasonSchema = z.enum(CREDIT_REASON_VALUES);
 export type CreditReason = z.infer<typeof creditReasonSchema>;

@@ -45,4 +45,18 @@ describe("MiniAppHome (MA-1)", () => {
     fireEvent.click(screen.getByRole("link", { name: "Hammasi ›" }));
     await waitFor(() => expect(window.location.pathname).toBe("/qoshiqlarim"));
   });
+
+  it("announces a welcome gift from the Mini App sign-in, dismissible (DECISIONS.md D34)", async () => {
+    const api = fakeApi({
+      getSession: () => ok({ ...SIGNED_IN, welcomeCredits: 1 }),
+      listOrders: () => ok({ orders: [], next: null }),
+    });
+    renderWithApp(<MiniAppHome onStart={vi.fn()} />, api, telegramPlatform());
+
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "Tanishuv sovgʻasi: balansingizda 1 ta bepul qoʻshiq bor",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Tayyor" }));
+    expect(screen.queryByText(/Tanishuv sovgʻasi/)).toBeNull();
+  });
 });

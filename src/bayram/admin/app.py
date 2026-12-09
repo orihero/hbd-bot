@@ -72,6 +72,8 @@ from bayram.admin.routers import (
     build_broadcast_actions_router,
     build_broadcasts_router,
     build_chats_router,
+    build_commerce_manage_router,
+    build_commerce_router,
     build_config_manage_router,
     build_config_router,
     build_credit_grant_router,
@@ -479,6 +481,12 @@ def create_app(
     application.include_router(build_admin_accounts_router())
     application.include_router(build_config_router())
     application.include_router(build_config_manage_router())
+    # The commerce settings (D34) split the same way the credit grant does: every role reads
+    # on CONFIG_READ, and the save stands on CONFIG_MANAGE with COMMERCE_WRITE's step-up
+    # enforced in the handler. Its own module rather than two more routes on ``config.py``:
+    # these are stored in Postgres and versioned, the switches there are Redis keys.
+    application.include_router(build_commerce_router())
+    application.include_router(build_commerce_manage_router())
     # The SPA's catch-all is NOT added here. It is installed by the lifespan, after everything
     # else — including anything a caller adds to the application this returns — has claimed
     # its paths. See ``_mount_spa``.

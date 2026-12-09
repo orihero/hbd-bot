@@ -251,6 +251,12 @@ CATALOGUE: Final[dict[str, str]] = {
         "<i>I keep the number only to deliver your song, and /forget erases it.</i>"
     ),
     "onboarding.contact.saved": "✅ Thank you, your number is saved. Now we can make a song.",
+    # Sent once, after the first menu, when the welcome-credit switch gave this account songs
+    # (DECISIONS.md D34). No plural forms in this catalogue, hence "song(s)" as elsewhere.
+    "onboarding.welcome_gift": (
+        "🎁 A welcome gift: <b>{count}</b> free song(s) are on your balance. "
+        "Tap 🎵 Make a song to make your first one."
+    ),
     "onboarding.contact.required": (
         "📱 Before we make a song I need your number — I ask once. Please press the button below."
     ),

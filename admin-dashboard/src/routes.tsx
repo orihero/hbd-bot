@@ -15,6 +15,7 @@ import { CallsScreen } from "@/features/billing/CallsScreen";
 import { IntentDossierScreen } from "@/features/billing/IntentDossierScreen";
 import { IntentsScreen } from "@/features/billing/IntentsScreen";
 import { ChangePasswordPage } from "@/features/auth/ChangePasswordPage";
+import { CommerceScreen } from "@/features/commerce/CommerceScreen";
 import { LoginPage } from "@/features/auth/LoginPage";
 import { DashboardPage } from "@/features/dashboard/DashboardPage";
 import { AttemptDeepLink } from "@/features/generations/AttemptDeepLink";
@@ -128,6 +129,7 @@ export const router = createBrowserRouter([
            * rule, and a copy that drifts refuses an owner or admits a support operator the
            * API will refuse anyway. `AdminsScreen` renders the 403 as a denial instead.
            */
+          { path: PATH.config, element: <CommerceScreen /> },
           { path: PATH.audit, element: <AuditScreen /> },
           { path: PATH.admins, element: <AdminsScreen /> },
         ],

@@ -25,6 +25,11 @@ export interface ApiSurface {
 export function createApiSurface(
   platform: Platform,
   getCsrfToken: () => string | null,
+  /**
+   * Called with the welcome credits a Mini App sign-in granted (DECISIONS.md D34). The
+   * exchange is hidden from the screens, so this is how the gift reaches them.
+   */
+  onWelcomeCredits: (count: number) => void = () => undefined,
 ): ApiSurface {
   const initData = platform.initData();
   if (platform.kind !== "telegram" || initData === null || initData === "") {
@@ -35,7 +40,12 @@ export function createApiSurface(
   }
   // The exchange itself carries no credential: it is how one is obtained.
   const anonymous = createBayramApi(createClient({ auth: { kind: "none" } }));
-  const auth = createMiniAppAuth(initData, (data) => anonymous.signInMiniApp(data));
+  const auth = createMiniAppAuth(initData, async (data) => {
+    const result = await anonymous.signInMiniApp(data);
+    const granted = result.ok ? (result.data.welcomeCredits ?? 0) : 0;
+    if (granted > 0) onWelcomeCredits(granted);
+    return result;
+  });
   const client = createWebApiClient("telegram", { getBearerToken: () => auth.token() });
   return {
     api: createBayramApi(withBearer(client, auth)),

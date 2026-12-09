@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { afterLoginStore, checkoutUrlStore, draftIdStore, idempotencyStore } from "@/app/storage";
 import {
+  CATALOG,
   DRAFT_ID,
   ORDER_ID,
   SIGNED_IN,
@@ -237,5 +238,75 @@ describe("Checkout — a song from the balance", () => {
     expect(again).toBeEnabled();
     fireEvent.click(again);
     await waitFor(() => expect(api.spendCredit).toHaveBeenCalledTimes(2));
+  });
+});
+
+describe("Checkout — the song taken off sale (DECISIONS.md D34)", () => {
+  const OFF_SALE = { ...CATALOG, price: { ...CATALOG.price, forSale: false } };
+  const USE = /Balansdan 1 ta qoʻshiqni ishlatish/;
+
+  it("shows the unavailable notice in place of the pay button and keeps the balance spend", async () => {
+    draftIdStore.set(DRAFT_ID);
+    const api = fakeApi({
+      getCatalog: () => ok(OFF_SALE),
+      getSession: () => ok(SIGNED_IN),
+      getDraft: () => ok(completeDraft()),
+      getBalance: () => ok({ songs: 1, planSongsLeft: 0, canSpend: true }),
+    });
+    renderWithApp(<Checkout />, api);
+
+    expect(await screen.findByRole("button", { name: USE })).toBeEnabled();
+    expect(screen.getByRole("alert")).toHaveTextContent("Hozir toʻlovni qabul qila olmayman");
+    expect(screen.queryByRole("button", { name: /15 000 soʻm/ })).toBeNull();
+    expect(screen.queryByText("Yoki karta orqali toʻlang")).toBeNull();
+  });
+
+  it("a checkout refused as not_for_sale says it is unavailable", async () => {
+    draftIdStore.set(DRAFT_ID);
+    const api = fakeApi({
+      getSession: () => ok(SIGNED_IN),
+      getDraft: () => ok(completeDraft()),
+      checkout: () => fail("not_for_sale", 503),
+    });
+    renderWithApp(<Checkout />, api);
+
+    const pay = await screen.findByRole("button", { name: /15 000 soʻm/ });
+    await waitFor(() => expect(pay).toHaveAttribute("aria-disabled", "false"));
+    fireEvent.click(pay);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Hozir toʻlovni qabul qila olmayman");
+  });
+
+  it("a catalog without forSale is on sale", async () => {
+    draftIdStore.set(DRAFT_ID);
+    renderWithApp(<Checkout />, fakeApi({ getDraft: () => ok(completeDraft()) }));
+    expect(await screen.findByRole("button", { name: /15 000 soʻm/ })).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+});
+
+describe("Checkout — the welcome gift (DECISIONS.md D34)", () => {
+  it("announces the gift a sign-in granted, once, until dismissed", async () => {
+    draftIdStore.set(DRAFT_ID);
+    const api = fakeApi({
+      getSession: () => ok({ ...SIGNED_IN, welcomeCredits: 2 }),
+      getDraft: () => ok(completeDraft()),
+    });
+    renderWithApp(<Checkout />, api);
+
+    const banner = await screen.findByText(/Tanishuv sovgʻasi: balansingizda 2 ta bepul qoʻshiq bor/);
+    expect(banner).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Tayyor" }));
+    expect(screen.queryByText(/Tanishuv sovgʻasi/)).toBeNull();
+  });
+
+  it("no gift, no banner", async () => {
+    draftIdStore.set(DRAFT_ID);
+    const api = fakeApi({
+      getSession: () => ok({ ...SIGNED_IN, welcomeCredits: 0 }),
+      getDraft: () => ok(completeDraft()),
+    });
+    renderWithApp(<Checkout />, api);
+    await screen.findByRole("button", { name: /15 000 soʻm/ });
+    expect(screen.queryByText(/Tanishuv sovgʻasi/)).toBeNull();
   });
 });

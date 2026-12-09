@@ -54,6 +54,12 @@ hours, exactly as Telegram designed it; it is never logged.
 ``GET /api/auth/session`` reports the sign-in state (and the CSRF token, readable only by our own
 origin — CORS is closed). ``POST /api/auth/logout`` revokes the row and clears the cookie.
 
+Both sign-ins then claim the **welcome gift** (``DECISIONS.md D34``) in their OWN short
+transaction, after the sign-in's has committed, and answer ``welcomeCredits`` — the credits that
+claim granted, 0 for every other outcome. A claim that fails is logged and answers 0: a gift
+must never cost a customer their sign-in. This is the web half of the one definition of "a new
+user" (``bayram.db.welcome_credits``); the bot's half is its first language choice.
+
 Nothing here writes ``user_profiles`` (§4.4: a row's existence still reads as a language choice
 in the bot's onboarding).
 """
@@ -67,10 +73,12 @@ from urllib.parse import urlencode
 from fastapi import APIRouter, Body, Request
 from starlette.responses import JSONResponse, Response
 
+from bayram.commerce.settings import commerce_defaults
 from bayram.contracts import SaleChannel
 from bayram.db import web_sessions
 from bayram.db.users_sql import ensure_user
 from bayram.db.web_drafts import claim_visitor_drafts
+from bayram.db.welcome_credits import claim_welcome_credit, log_claim
 from bayram.logging import get_logger
 from bayram.webapi.container import WebApiContainer
 from bayram.webapi.errors import WebApiErrorCode, WebApiProblemError
@@ -139,6 +147,38 @@ def _session_body(
         # Signed in only: ``web`` (the cookie) or ``miniapp`` (the bearer).
         body["channel"] = channel.value
     return body
+
+
+async def _claim_welcome(
+    container: WebApiContainer, telegram_user_id: int, channel: SaleChannel
+) -> int:
+    """The welcome credits this sign-in granted, 0 for any other outcome. Never raises.
+
+    Its own transaction, run after the sign-in's has committed: a failed claim rolls back
+    alone and the session the customer was just given stands.
+    """
+    try:
+        async with container.session_factory.begin() as session:
+            outcome = await claim_welcome_credit(
+                session,
+                telegram_user_id=telegram_user_id,
+                now=container.clock(),
+                defaults=commerce_defaults(container.settings),
+                # A web or Mini App sign-in never proves a bot chat (module docstring).
+                is_bot_chat=False,
+            )
+    except Exception:  # a gift must never fail a sign-in
+        _LOGGER.exception(
+            "the welcome-credit claim failed at sign-in",
+            extra={
+                "event": "welcome.claim_failed",
+                "telegram_user_id": telegram_user_id,
+                "channel": channel.value,
+            },
+        )
+        return 0
+    log_claim(outcome, telegram_user_id=telegram_user_id, channel=channel)
+    return outcome.credits
 
 
 def login_start_url(container: WebApiContainer) -> str | None:
@@ -280,6 +320,9 @@ def build_auth_router() -> APIRouter:
         )
         body = _session_body(container, login.telegram_user_id, csrf, channel=SaleChannel.WEB)
         body["claimedDrafts"] = claimed
+        body["welcomeCredits"] = await _claim_welcome(
+            container, login.telegram_user_id, SaleChannel.WEB
+        )
         response = JSONResponse(content=body)
         set_cookie(response, SESSION_COOKIE, token, max_age=SESSION_TTL)
         if request.cookies.get(VISITOR_COOKIE) is not None:
@@ -338,6 +381,9 @@ def build_auth_router() -> APIRouter:
                 "tokenType": BEARER_SCHEME,
                 "expiresAt": expires_at.isoformat(),
                 "startParam": init_data.start_param,
+                "welcomeCredits": await _claim_welcome(
+                    container, init_data.telegram_user_id, SaleChannel.MINIAPP
+                ),
             }
         )
         return body

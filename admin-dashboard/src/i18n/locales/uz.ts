@@ -96,6 +96,7 @@ export const uz: TranslationSchema = {
       billing: "Billing",
       broadcasts: "Xabarnomalar",
       support: "Qoʻllab-quvvatlash",
+      config: "Savdo va aksiyalar",
       audit: "Audit",
       admins: "Administratorlar",
     },
@@ -1322,6 +1323,7 @@ export const uz: TranslationSchema = {
       adminManage: "administrator hisoblarini boshqarish",
       broadcastSend:
         "bu xabarnomani yaratilishida qotirilgan auditoriyaga yuborish",
+      commerceWrite: "narxlar, sotuv va xush kelibsiz sovgʻasini oʻzgartirish",
     },
     reasons: {
       customerRequest: "mijoz soʻradi",
@@ -2746,6 +2748,103 @@ export const uz: TranslationSchema = {
         workerMessage:
           "Guruh oʻzgartirildi va oʻzgarish saqlandi. Vorker ishlamayapti, shuning uchun sinov xabari yuborilmadi — vorker paydo boʻlmaguncha bu chat tekshirilmagan qoladi.",
       },
+    },
+  },
+  commerce: {
+    title: "Savdo va aksiyalar",
+    subtitle: "Narxlar, nima sotuvda va yangi foydalanuvchilar uchun xush kelibsiz sovgʻasi.",
+    neverSaved: "Hali saqlanmagan — barcha qiymatlar server env fayllaridan olinadi.",
+    lastSaved: "{version}-versiya, {username} saqlagan, {at}.",
+    ttlNote:
+      "Saqlangan oʻzgarishlar bot, sayt va Mini Appʼga taxminan {seconds} soniyada, qayta ishga tushirmasdan yetib boradi.",
+    openIntentsNote:
+      "Boshlangan toʻlov muddati tugaguncha ochilgan paytdagi narxini saqlaydi.",
+    readOnly: "Bu sozlamalarni faqat egasi oʻzgartira oladi. Siz amaldagi qiymatlarni koʻryapsiz.",
+    envUnknown:
+      "Bot oxirgi ishga tushgandan beri standart qiymatlarini eʼlon qilmagan, shuning uchun baʼzilari nomaʼlum.",
+    loadFailed: "Savdo sozlamalarini yuklab boʻlmadi",
+    failedTitle: "Sozlamalar saqlanmadi",
+    conflict:
+      "Siz tahrirlayotganingizda kimdir bu sozlamalarni saqladi. Ekran qayta yuklandi — oʻzgarishingizni qaytadan kiriting.",
+    saved: "{version}-versiya sifatida saqlandi.",
+    prepared: "Tayyorlangan",
+    preparedHint: "Funksiya chiqqanda kuchga kiradi.",
+    wiringNote:
+      "Tayyorlangan — funksiya chiqqanda kuchga kiradi. Bu kalit funksiyani oʻchira oladi, lekin serverda yoqilmagan funksiyani yoqa olmaydi.",
+    namevideoPriceWarning:
+      "0 dan yuqori narx pullik videolar chiqmaguncha Yangi yil videolarini OʻCHIQ holda ushlab turadi (NEW_YEAR_NAME_VIDEO_SPEC §2.4).",
+    products: {
+      song: {
+        title: "Qoʻshiq",
+        body: "Bitta shaxsiy qoʻshiq narxi. Oʻchiq: hech qayerda narx tugmasi yoʻq va qoʻshiq uchun toʻlov rad etiladi; krediti bor mijozlar baribir qoʻshiq yarata oladi.",
+      },
+      postcard: {
+        title: "Otkritka",
+        body: "Bitta otkritka narxi va otkritkalar sotuvdami.",
+      },
+      namevideo: {
+        title: "Ismli Yangi yil videosi",
+        body: "Ismli Yangi yil videolari taklif qilinadimi va ularning kreditdagi narxi (0 — bepul).",
+      },
+      welcome: {
+        title: "Xush kelibsiz kreditlari",
+        body: "Har bir yangi foydalanuvchiga bepul qoʻshiq kreditlari, har bir Telegram hisobiga bir marta.",
+      },
+    },
+    fields: {
+      songPriceMinor: "Qoʻshiq narxi",
+      songSaleEnabled: "Qoʻshiq sotuvda",
+      postcardPriceMinor: "Otkritka narxi",
+      postcardSaleEnabled: "Otkritkalar sotuvda",
+      namevideoEnabled: "Ismli videolar yoqilgan",
+      namevideoPriceCredits: "Ismli video narxi (kredit)",
+      welcomeCreditsEnabled: "Yangi foydalanuvchilarga bepul kredit berish",
+      welcomeCredits: "Har bir yangi foydalanuvchiga kredit",
+      welcomeDailyCap: "Kunlik chegara (kuniga sovgʻalar)",
+    },
+    inForce: "Amalda",
+    envDefault: "Standart",
+    unknown: "nomaʼlum",
+    overridden: "Qayta belgilangan",
+    tracksDefault: "Standart boʻyicha",
+    unsaved: "Saqlanmagan",
+    revert: "Standartga qaytarish",
+    undo: "Bekor qilish",
+    on: "Yoqilgan",
+    off: "Oʻchiq",
+    som: "soʻm",
+    outOfRange: "{min} dan {max} gacha butun son.",
+    save: "Oʻzgarishlarni saqlash",
+    saveCount: "Oʻzgarishlarni saqlash: {count}",
+    discard: "Bekor qilish",
+    welcome: {
+      since: "{at} dan beri yoqilgan: sovgʻani faqat shundan keyin yaratilgan hisoblar oladi.",
+      neverOn: "Hech qachon yoqilmagan.",
+      grantedToday: "Bugun berildi: {count} / {cap}",
+      liability: "Kuniga eng koʻpi: {amount} soʻm",
+      liabilityUnknown: "Kuniga eng koʻpi: nomaʼlum",
+      rules:
+        "Har bir Telegram hisobiga umrbod bitta sovgʻa. Bloklangan hisoblar va kredit tarixi bor hisoblar hech narsa olmaydi. Kunlik chegara qatʼiy emas.",
+    },
+    dialog: {
+      title: "Savdo sozlamalari saqlansinmi?",
+      body: "Bu mijozlar toʻlaydigan yoki oladigan narsani oʻzgartiradi. Oʻzgarish taxminan {seconds} soniyada kuchga kiradi va siz koʻrsatgan sabab bilan audit jurnaliga yoziladi.",
+      confirm: "Oʻzgarishlarni saqlash: {count}",
+      pending: "Saqlanmoqda…",
+      reasonLabel: "Nega (ixtiyoriy)",
+      reasonHint: "Audit jurnalida 90 kun saqlanadi. Hech qachon mijozning ismi emas.",
+      stepUpNote: "Narxlar va sovgʻalarni oʻzgartirish uchun parolingizni qayta kiriting.",
+      changeLine: "{field}: {from} → {to}",
+      toDefault: "standart ({value})",
+    },
+    history: {
+      title: "Tarix",
+      empty: "Hali hech narsa saqlanmagan",
+      version: "Versiya",
+      when: "Qachon",
+      by: "Kim",
+      reason: "Sabab",
+      changed: "Oʻzgargan",
     },
   },
 };

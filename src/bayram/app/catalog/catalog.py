@@ -57,7 +57,8 @@ def build_offer(
 
     ``wired_rails`` are the rails this deployment wired, in order (``()`` on a stub
     deployment); ``enabled_rails`` is what the owner's per-rail switch currently allows,
-    ``None`` meaning "every wired rail". See :func:`offered_rails`.
+    ``None`` meaning "every wired rail". See :func:`offered_rails`. A ``pricing`` whose single
+    song is not for sale offers no rail at all.
     """
     if pricing is None or balance is None or isinstance(balance, Err):
         return None
@@ -77,7 +78,11 @@ def build_offer(
         # here revokes what was already bought.
         is_plan_offered=pricing.is_plan_sold and ends_at is None,
         pricing=pricing,
-        rails=offered_rails(wired_rails, enabled_rails),
+        # The song switched off for sale (``Pricing.is_single_sold``, DECISIONS.md D34) reads
+        # exactly like every rail switched off: the price stays on the screen, no button is
+        # drawn for it, and the paywall says ``checkout.unavailable`` (D28). Nothing about
+        # the customer changes — ``is_paywalled`` is still the balance alone.
+        rails=offered_rails(wired_rails, enabled_rails) if pricing.is_single_sold else (),
         primary_rail=wired_rails[0] if wired_rails else STUB_RAIL,
     )
 

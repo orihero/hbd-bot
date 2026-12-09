@@ -44,6 +44,7 @@ from bayram.admin.security.permissions import (
     check_step_up,
     grant_for,
     is_permitted,
+    max_age_for_action,
     require,
     require_step_up,
     step_up_from_session,
@@ -189,6 +190,9 @@ _PLAN_MATRIX: Final[Mapping[Permission, tuple[str | None, str | None, str | None
     # accountability, and a cell with a step-up could not be the router guard this one is.
     Permission.SUPPORT_GROUP_WRITE: (None, None, _W, _W),
     Permission.CONFIG_MANAGE: (None, None, None, _W),
+    # Saving the commerce settings (D34). ``_WS``, not CONFIG_WRITE's ``_WSF``: a FRESH cell
+    # (max age 0) cannot be satisfied by the SPA's two-request step-up flow.
+    Permission.COMMERCE_WRITE: (None, None, None, _WS),
 }
 
 _ROLES_IN_PLAN_ORDER: Final[tuple[AdminRole, ...]] = (
@@ -535,3 +539,23 @@ def test_a_guard_exposes_the_scope_the_session_must_carry() -> None:
 def test_every_grant_shape_in_the_matrix_is_one_of_the_plan_s_cells() -> None:
     for permission in RBAC_MATRIX:
         assert _any_grant(permission) in set(_CELLS.values())
+
+
+def test_the_commerce_write_step_up_is_its_own_action_with_the_ordinary_grace() -> None:
+    """D34: saving prices takes a step-up the SPA's two-request flow can satisfy.
+
+    ``CONFIG_WRITE`` is FRESH (max age 0) and therefore unusable from the panel; the commerce
+    save maps to its OWN action, so a grant taken to comp a customer or reveal a name cannot
+    authorise a price change, and its window is the configured grace, not zero.
+    """
+    # Arrange / Act
+    action = STEP_UP_ACTIONS[Permission.COMMERCE_WRITE]
+
+    # Assert
+    assert action is StepUpAction.COMMERCE_WRITE
+    assert action.value == "commerce.write"
+    assert max_age_for_action(action, grace_s=_GRACE_S) == _GRACE_S
+    row = RBAC_MATRIX[Permission.COMMERCE_WRITE]
+    assert set(row) == {AdminRole.OWNER}
+    assert row[AdminRole.OWNER].step_up is StepUpRequirement.REQUIRED
+    assert require_step_up(action, "commerce").scope == "commerce.write:commerce"

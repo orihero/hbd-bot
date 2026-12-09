@@ -177,6 +177,8 @@ export interface NavTranslations {
     readonly broadcasts: string;
     /** The ticket queue. One rail entry, last above the rule, after Campaigns. */
     readonly support: string;
+    /** Sales & promotions (DECISIONS.md D34). First below the rule, above Audit. */
+    readonly config: string;
     readonly audit: string;
     readonly admins: string;
   };
@@ -1373,6 +1375,7 @@ export interface RevealTranslations {
     readonly auditExport: string;
     readonly adminManage: string;
     readonly broadcastSend: string;
+    readonly commerceWrite: string;
   };
   readonly reasons: {
     readonly customerRequest: string;
@@ -2808,6 +2811,106 @@ export interface SupportTranslations {
 }
 
 /* -------------------------------------------------------------------------- */
+/* Sales & promotions (DECISIONS.md D34)                                      */
+/* -------------------------------------------------------------------------- */
+
+interface CommerceProductCopy {
+  readonly title: string;
+  readonly body: string;
+}
+
+export interface CommerceTranslations {
+  readonly title: string;
+  readonly subtitle: string;
+  readonly neverSaved: string;
+  /** `{version}`, `{username}`, `{at}`. */
+  readonly lastSaved: string;
+  /** `{seconds}`. */
+  readonly ttlNote: string;
+  readonly openIntentsNote: string;
+  readonly readOnly: string;
+  readonly envUnknown: string;
+  readonly loadFailed: string;
+  readonly failedTitle: string;
+  readonly conflict: string;
+  /** `{version}`. */
+  readonly saved: string;
+  readonly prepared: string;
+  readonly preparedHint: string;
+  readonly wiringNote: string;
+  readonly namevideoPriceWarning: string;
+  readonly products: {
+    readonly song: CommerceProductCopy;
+    readonly postcard: CommerceProductCopy;
+    readonly namevideo: CommerceProductCopy;
+    readonly welcome: CommerceProductCopy;
+  };
+  readonly fields: {
+    readonly songPriceMinor: string;
+    readonly songSaleEnabled: string;
+    readonly postcardPriceMinor: string;
+    readonly postcardSaleEnabled: string;
+    readonly namevideoEnabled: string;
+    readonly namevideoPriceCredits: string;
+    readonly welcomeCreditsEnabled: string;
+    readonly welcomeCredits: string;
+    readonly welcomeDailyCap: string;
+  };
+  readonly inForce: string;
+  readonly envDefault: string;
+  readonly unknown: string;
+  readonly overridden: string;
+  readonly tracksDefault: string;
+  readonly unsaved: string;
+  readonly revert: string;
+  readonly undo: string;
+  readonly on: string;
+  readonly off: string;
+  readonly som: string;
+  /** `{min}`, `{max}`. */
+  readonly outOfRange: string;
+  readonly save: string;
+  /** `{count}`. */
+  readonly saveCount: string;
+  readonly discard: string;
+  readonly welcome: {
+    /** `{at}`. */
+    readonly since: string;
+    readonly neverOn: string;
+    /** `{count}`, `{cap}`. */
+    readonly grantedToday: string;
+    /** `{amount}`. */
+    readonly liability: string;
+    readonly liabilityUnknown: string;
+    readonly rules: string;
+  };
+  readonly dialog: {
+    readonly title: string;
+    /** `{seconds}`. */
+    readonly body: string;
+    /** `{count}`. */
+    readonly confirm: string;
+    readonly pending: string;
+    readonly reasonLabel: string;
+    readonly reasonHint: string;
+    readonly stepUpNote: string;
+    /** `{field}`, `{from}`, `{to}`. */
+    readonly changeLine: string;
+    /** `{value}`. */
+    readonly toDefault: string;
+  };
+  readonly history: {
+    readonly title: string;
+    readonly empty: string;
+    readonly version: string;
+    readonly when: string;
+    readonly by: string;
+    readonly reason: string;
+    readonly changed: string;
+  };
+}
+
+/* -------------------------------------------------------------------------- */
 /* Top-Level Canonical TranslationSchema                                      */
 /* -------------------------------------------------------------------------- */
 
@@ -2827,6 +2930,7 @@ export interface TranslationSchema {
   readonly broadcasts: BroadcastsTranslations;
   readonly billing: BillingTranslations;
   readonly support: SupportTranslations;
+  readonly commerce: CommerceTranslations;
 }
 
 /* -------------------------------------------------------------------------- */

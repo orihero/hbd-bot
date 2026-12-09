@@ -40,6 +40,8 @@ from bayram.checkoutuz.provider import (
     SqlCheckoutUzPaymentStore,
 )
 from bayram.churn import BotBlockRecorder
+from bayram.commerce.reader import CommerceSettingsReader
+from bayram.commerce.settings import commerce_defaults
 from bayram.config import ENV_PREFIX, Settings
 from bayram.contracts import AudioPostProcessor, KitRepository, PaymentProvider, Storage
 from bayram.db.base import Base
@@ -248,6 +250,15 @@ class AppContainer:
     #: developer smoke-testing the language question wants the wired container this module
     #: builds, not a hand-assembled one.
     profiles: UserProfileStore | None = None
+    #: The operator's live commerce settings (``DECISIONS.md D34``) behind a per-process TTL
+    #: cache — ONE reader per process, built here because every process that sells builds
+    #: this container: the bot spreads it through :meth:`services` onto ``BotDeps``, and the
+    #: worker's ``start_web_song`` reads its paywall price from it. The admin process holds it
+    #: and never reads it (it reads the store fresh per request). No I/O until first read.
+    #:
+    #: TRAILING and DEFAULTED for the reason ``profiles`` gives; ``None`` (a hand-built
+    #: container) prices from env exactly as before.
+    commerce: CommerceSettingsReader | None = None
 
     def services(
         self, *, rail_enabled: Callable[[str], Awaitable[bool]] | None = None
@@ -295,6 +306,10 @@ class AppContainer:
             # quotes on its buttons. They are the same number today and are allowed to diverge: one
             # is per order, the other is a catalogue, and a deployment that discounted the catalogue
             # must not thereby change what the worker's gate authorises.
+            #
+            # It stays on ENV when the operator edits the price in the panel: it authorises a
+            # CREDIT debit, never money, and the live price reaches the checkout through
+            # ``commerce`` below instead (DECISIONS.md D34).
             amount_minor=self.settings.single_song_price_minor,
             currency=self.settings.kit_currency,
             # The purchase rail. A different question from ``payment`` above: that authorises a
@@ -315,7 +330,9 @@ class AppContainer:
             # grants what was paid for, and only the worker spends it.
             purchases=self.purchases,
             # What the buttons say. Resolved at the composition root, so no handler reads ambient
-            # settings.
+            # settings. Since D34 this is only the BOOT-TIME catalogue — the fallback when no
+            # ``commerce`` reader is wired; every surface prices a press from
+            # ``AppServices.live_pricing``, which overlays the operator's live settings.
             pricing=Pricing.from_settings(self.settings),
             # Which price buttons the paywall and ``/balance`` may draw, in routing order, and the
             # owner's switch over each. The SAME list ``build_checkout`` built the composite from
@@ -323,6 +340,7 @@ class AppContainer:
             # does not route, or hidden for one it does, is the drift this pair exists to prevent.
             checkout_rails=wired_rails(self.settings),
             rail_enabled=rail_enabled,
+            commerce=self.commerce,
         )
 
     def require_providers(self) -> ProviderSet:
@@ -944,6 +962,11 @@ async def build_container(
         # used to name the support group were removed outright rather than demoted to a
         # fallback. See ``SUPPORT_TICKETS_SPEC §3.8``.
         bot_chats=SqlBotChats(session_factory),
+        # ONE live-settings reader for this process (DECISIONS.md D34), over the same session
+        # factory. Its defaults are THIS process's env, so a store nobody has written to — or
+        # one that cannot be read — quotes exactly what the process quoted before the panel
+        # could edit a price.
+        commerce=CommerceSettingsReader(session_factory, commerce_defaults(settings)),
     )
 
 

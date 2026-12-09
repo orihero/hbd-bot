@@ -23,10 +23,11 @@ price interpolated INTO them cannot.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Final
 
 from bayram.checkout import Product
+from bayram.commerce.settings import CommerceSettings, overlay_settings
 from bayram.config import DomainSettings
 
 __all__ = [
@@ -107,6 +108,12 @@ class Pricing:
     #: checkout quote the same currency, and a deployment that made them differ would be
     #: showing a customer one currency and sending a rail another.
     currency: str
+    #: Whether the single song is for sale right now — the operator's ``song_sale_enabled``
+    #: (``DECISIONS.md D34``). False keeps the PRICE on the paywall but draws no button for it
+    #: (``app.catalog.build_offer`` offers no rail) and makes ``CheckoutService`` refuse
+    #: ``Product.SINGLE`` with ``not_for_sale``. Credits already held still render. TRAILING
+    #: and DEFAULTED so every ``Pricing(...)`` built before the switch existed still sells.
+    is_single_sold: bool = True
 
     @classmethod
     def from_settings(cls, settings: DomainSettings) -> Pricing:
@@ -127,6 +134,20 @@ class Pricing:
             currency=settings.kit_currency,
             is_plan_sold=settings.is_starter_plan_offered,
         )
+
+    @classmethod
+    def from_commerce(cls, settings: DomainSettings, commerce: CommerceSettings) -> Pricing:
+        """The catalogue with the operator's live commerce settings laid over ``settings``.
+
+        ``overlay_settings`` is the one place a commerce key becomes a settings field (it
+        replaces ``single_song_price_minor`` with ``song_price_minor``), so the price is still
+        read in :meth:`from_settings` and nowhere else. ``commerce`` is a value already read
+        by the caller — through ``CommerceSettingsReader.current`` — which keeps this pure.
+        A key nobody has set is the env value, and an unreadable store is the env value
+        too: a price can never fall to 0 here (``DECISIONS.md D34``).
+        """
+        base = cls.from_settings(overlay_settings(settings, commerce))
+        return replace(base, is_single_sold=commerce.song_sale_enabled)
 
     @property
     def single_amount(self) -> str:

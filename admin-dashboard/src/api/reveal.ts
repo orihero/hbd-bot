@@ -134,6 +134,10 @@ export const STEP_UP_ACTION_VALUES = [
      listed here because `stepUpTargetOf` PARSES this enum: a member missing from it turns a
      refusal the operator could fix with a password into "your role cannot do this". */
   "broadcast.send",
+  /* `commerce.write`, scoped to the fixed subject `commerce` — saving prices, sale switches
+     or the welcome gift (DECISIONS.md D34). Its own action, so a grant taken to comp one
+     customer cannot authorise changing what every customer pays. */
+  "commerce.write",
 ] as const;
 export const stepUpActionSchema = z.enum(STEP_UP_ACTION_VALUES);
 export type StepUpAction = z.infer<typeof stepUpActionSchema>;

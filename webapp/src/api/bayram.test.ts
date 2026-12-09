@@ -46,6 +46,27 @@ describe("createBayramApi", () => {
     if (result.ok) expect(result.data.languages).toEqual(languages);
   });
 
+  it("reads a catalog price without forSale as on sale, and keeps an explicit false", async () => {
+    stubFetch(CATALOG);
+    const plain = await api().getCatalog();
+    expect(plain.ok && plain.data.price.forSale).toBeUndefined();
+    stubFetch({ ...CATALOG, price: { ...CATALOG.price, forSale: false } });
+    const off = await api().getCatalog();
+    expect(off.ok && off.data.price.forSale).toBe(false);
+  });
+
+  it("parses a sign-in with and without welcomeCredits, and refuses a negative one", async () => {
+    const session = { isSignedIn: true, telegramUserId: 1, csrfToken: "c", telegramBotUsername: null };
+    stubFetch({ ...session, claimedDrafts: 0, welcomeCredits: 2 });
+    const granted = await api().signIn({ id: 1, hash: "h" });
+    expect(granted.ok && granted.data.welcomeCredits).toBe(2);
+    stubFetch(session);
+    const older = await api().signIn({ id: 1, hash: "h" });
+    expect(older.ok && older.data.welcomeCredits).toBeUndefined();
+    stubFetch({ ...session, welcomeCredits: -1 });
+    expect((await api().signIn({ id: 1, hash: "h" })).ok).toBe(false);
+  });
+
   it("reports drift when a body breaks the schema", async () => {
     stubFetch({ ...CATALOG, price: { amount: 15000 } });
     const result = await api().getCatalog();

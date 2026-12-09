@@ -96,6 +96,7 @@ export const en: TranslationSchema = {
       billing: "Billing",
       broadcasts: "Campaigns",
       support: "Support",
+      config: "Sales & promotions",
       audit: "Audit",
       admins: "Admins",
     },
@@ -1306,6 +1307,7 @@ export const en: TranslationSchema = {
       adminManage: "manage admin accounts",
       broadcastSend:
         "send this campaign to the audience frozen at its creation",
+      commerceWrite: "change prices, sale switches and the welcome gift",
     },
     reasons: {
       customerRequest: "the customer asked",
@@ -2716,6 +2718,103 @@ export const en: TranslationSchema = {
         workerMessage:
           "The group was changed and the change is saved. No worker is running, so nothing posted a test message — this chat stays unchecked until one does.",
       },
+    },
+  },
+  commerce: {
+    title: "Sales & promotions",
+    subtitle: "Prices, what is on sale, and the welcome gift for new users.",
+    neverSaved: "Never saved — every value comes from the server's env files.",
+    lastSaved: "Version {version}, saved by {username} on {at}.",
+    ttlNote:
+      "Saved changes reach the bot, the website and the Mini App within about {seconds} seconds, without a restart.",
+    openIntentsNote:
+      "A payment already started keeps the price it was opened at until it expires.",
+    readOnly: "Only the owner can change these settings. You are seeing what is in force.",
+    envUnknown:
+      "The bot has not published its env defaults since its last start, so some defaults read as unknown.",
+    loadFailed: "Could not load the sales settings",
+    failedTitle: "The settings were not saved",
+    conflict:
+      "Somebody saved these settings while you were editing. The screen has been reloaded — apply your change again.",
+    saved: "Saved as version {version}.",
+    prepared: "Prepared",
+    preparedHint: "Takes effect when the feature ships.",
+    wiringNote:
+      "Prepared — takes effect when the feature ships. This switch can turn the feature off; it cannot turn on a feature this server has not enabled.",
+    namevideoPriceWarning:
+      "A price above 0 keeps New Year videos OFF until paid videos ship (NEW_YEAR_NAME_VIDEO_SPEC §2.4).",
+    products: {
+      song: {
+        title: "Song",
+        body: "The price of one personalised song. Off: no price button anywhere and checkout refuses the song; customers with credits can still make songs.",
+      },
+      postcard: {
+        title: "Postcard",
+        body: "The price of one postcard, and whether postcards are on sale.",
+      },
+      namevideo: {
+        title: "New Year name video",
+        body: "Whether New Year name videos are offered, and their price in credits (0 is free).",
+      },
+      welcome: {
+        title: "Welcome credits",
+        body: "Free song credits for each new user, given once per Telegram account.",
+      },
+    },
+    fields: {
+      songPriceMinor: "Song price",
+      songSaleEnabled: "Song on sale",
+      postcardPriceMinor: "Postcard price",
+      postcardSaleEnabled: "Postcards on sale",
+      namevideoEnabled: "Name videos on",
+      namevideoPriceCredits: "Name video price (credits)",
+      welcomeCreditsEnabled: "Give new users free credits",
+      welcomeCredits: "Credits per new user",
+      welcomeDailyCap: "Daily cap (gifts per day)",
+    },
+    inForce: "In force",
+    envDefault: "Default",
+    unknown: "unknown",
+    overridden: "Overridden",
+    tracksDefault: "Follows default",
+    unsaved: "Unsaved",
+    revert: "Revert to default",
+    undo: "Undo",
+    on: "On",
+    off: "Off",
+    som: "soʻm",
+    outOfRange: "A whole number from {min} to {max}.",
+    save: "Save changes",
+    saveCount: "Save {count} change(s)",
+    discard: "Discard",
+    welcome: {
+      since: "On since {at}: only accounts created after this receive the gift.",
+      neverOn: "Never switched on.",
+      grantedToday: "Granted today: {count} of {cap}",
+      liability: "Worst case per day: {amount} soʻm",
+      liabilityUnknown: "Worst case per day: unknown",
+      rules:
+        "One gift per Telegram account, ever. Blocked accounts and accounts with any credit history receive nothing. The daily cap is soft.",
+    },
+    dialog: {
+      title: "Save the sales settings?",
+      body: "This changes what customers pay or receive. It takes effect within about {seconds} seconds and is recorded on the audit log with the reason you give.",
+      confirm: "Save {count} change(s)",
+      pending: "Saving…",
+      reasonLabel: "Why (optional)",
+      reasonHint: "Kept on the audit log for 90 days. Never a customer's name.",
+      stepUpNote: "Changing prices and gifts needs your password again.",
+      changeLine: "{field}: {from} → {to}",
+      toDefault: "default ({value})",
+    },
+    history: {
+      title: "History",
+      empty: "Nothing saved yet",
+      version: "Version",
+      when: "When",
+      by: "By",
+      reason: "Reason",
+      changed: "Changed",
     },
   },
 };

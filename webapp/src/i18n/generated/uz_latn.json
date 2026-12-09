@@ -236,6 +236,10 @@
   "web.share_sheet.title": "Ochiq havola",
   "web.share_sheet.toggle": "Ochiq havola yaratish",
   "web.share_sheet.unavailable": "Bu qoʻshiqni hozir ulashib boʻlmaydi.",
+  "web.welcome_gift": {
+    "one": "🎁 Tanishuv sovgʻasi: balansingizda {count} ta bepul qoʻshiq bor. Birinchisini yarating!",
+    "other": "🎁 Tanishuv sovgʻasi: balansingizda {count} ta bepul qoʻshiq bor. Birinchisini yarating!"
+  },
   "web.wizard.back": "Orqaga",
   "web.wizard.conflict": "Bu qoralama boshqa oynada oʻzgardi — eng soʻnggisi yuklandi.",
   "web.wizard.continue": "Davom etish",

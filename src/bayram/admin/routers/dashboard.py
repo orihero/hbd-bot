@@ -138,6 +138,7 @@ from bayram.admin.deps import (
     require_permission,
 )
 from bayram.admin.errors import AdminProblem, ProblemError
+from bayram.admin.routers.commerce import resolve_song_price
 from bayram.admin.schemas.audience_lists import (
     AudienceListsResponse,
     to_audience_lists_response,
@@ -582,7 +583,9 @@ def build_dashboard_router() -> APIRouter:
         )
 
     @router.get(FINANCE_PATH)
-    async def finance(db: Db, window: Window, settings: Settings) -> FinanceResponse:
+    async def finance(
+        db: Db, window: Window, settings: Settings, container: Container
+    ) -> FinanceResponse:
         """The Finance section: what came in, what went out, and what is left at each vendor.
 
         Recorded revenue is the two receipts tables concatenated at the finest grain they
@@ -616,6 +619,7 @@ def build_dashboard_router() -> APIRouter:
             fake_calls=await fake_call_count(db, window=window),
             capabilities=await read_capabilities(db),
             settings=settings,
+            song_price=await resolve_song_price(db, container, settings),
             run_rate_window=run_rate,
             run_rate_revenue=(
                 await plan_revenue_totals(db, window=run_rate)

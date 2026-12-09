@@ -247,6 +247,10 @@ CATALOGUE: Final[dict[str, str]] = {
         "<i>Raqamni faqat qoʻshigʻingizni yetkazish uchun saqlayman, /forget uni oʻchiradi.</i>"
     ),
     "onboarding.contact.saved": ("✅ Rahmat, raqamingiz saqlandi. Endi qoʻshiq yasashimiz mumkin."),
+    "onboarding.welcome_gift": (
+        "🎁 Tanishuv sovgʻasi — bepul qoʻshiqlar: <b>{count}</b> ta. "
+        "Birinchisini yaratish uchun 🎵 Qoʻshiq yasash tugmasini bosing."
+    ),
     "onboarding.contact.required": (
         "📱 Qoʻshiq yasashdan oldin raqamingiz kerak — bir marta soʻrayman. Quyidagi "
         "tugmani bosing."

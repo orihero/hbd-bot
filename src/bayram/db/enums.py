@@ -185,6 +185,13 @@ class CreditReason(StrEnum):
     #: of one customer: finance groups by this reason to keep promotional liability apart from
     #: paid credits. Revenue never reads the ledger anyway — it is receipt-based.
     PROMO_GRANT = "promo_grant"
+    #: The one-time gift a NEW account receives while the owner's welcome switch is on
+    #: (``DECISIONS.md D34``), keyed ``grant:welcome:{telegram_user_id}`` — one per Telegram
+    #: account for ever. Promotional liability, never revenue, and kept apart from
+    #: :attr:`PROMO_GRANT` (campaign-keyed) and :attr:`SIGNUP_ALLOWANCE` (the rolling
+    #: allowance's first window). ``/forget`` keeps ``idempotency_key``, so erasing an account
+    #: and coming back cannot replay the gift.
+    WELCOME_GRANT = "welcome_grant"
 
 
 class PlanKind(StrEnum):

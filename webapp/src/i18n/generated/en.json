@@ -236,6 +236,10 @@
   "web.share_sheet.title": "Public link",
   "web.share_sheet.toggle": "Create a public link",
   "web.share_sheet.unavailable": "This song cannot be shared right now.",
+  "web.welcome_gift": {
+    "one": "🎁 A welcome gift: {count} free song is on your balance. Make your first one!",
+    "other": "🎁 A welcome gift: {count} free songs are on your balance. Make your first one!"
+  },
   "web.wizard.back": "Back",
   "web.wizard.conflict": "This draft changed in another tab — the latest version is loaded.",
   "web.wizard.continue": "Continue",

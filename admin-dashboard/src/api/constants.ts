@@ -283,3 +283,13 @@ export const CONFIG_MUSIC_PROVIDER_PATH = "/api/config/music-provider";
  */
 export const CONFIG_CHECKOUT_RAILS_PATH = "/api/config/checkout-rails";
 
+
+/**
+ * `bayram.admin.routers.commerce.COMMERCE_PATH` — prices, sale switches and the welcome gift
+ * (DECISIONS.md D34). GET for every role; POST for the owner, behind a `commerce.write`
+ * step-up on the subject `commerce`.
+ */
+export const CONFIG_COMMERCE_PATH = "/api/config/commerce";
+
+/** `bayram.admin.routers.commerce.COMMERCE_HISTORY_PATH` — the saved versions, newest first. */
+export const CONFIG_COMMERCE_HISTORY_PATH = "/api/config/commerce/history";

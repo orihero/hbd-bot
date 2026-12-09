@@ -81,6 +81,8 @@ class WebApiErrorCode(StrEnum):
     STILL_STARTING = "still_starting"
     #: This deployment does not sell on the web right now (no Rahmat rail, no pricing).
     CHECKOUT_UNAVAILABLE = "checkout_unavailable"
+    #: The operator switched the song off for sale in the admin panel (DECISIONS.md D34).
+    NOT_FOR_SALE = "not_for_sale"
     #: The operator paused the checkout, or the owner switched Rahmat off. Try again later.
     CHECKOUT_PAUSED = "checkout_paused"
     #: Rahmat refused or could not be reached; nothing was charged.
@@ -119,6 +121,7 @@ STATUS_BY_CODE: Final[dict[WebApiErrorCode, int]] = {
     WebApiErrorCode.RENDER_IN_FLIGHT: 409,
     WebApiErrorCode.STILL_STARTING: 503,
     WebApiErrorCode.CHECKOUT_UNAVAILABLE: 503,
+    WebApiErrorCode.NOT_FOR_SALE: 503,
     WebApiErrorCode.CHECKOUT_PAUSED: 503,
     WebApiErrorCode.CHECKOUT_FAILED: 502,
     WebApiErrorCode.SHARE_UNAVAILABLE: 409,

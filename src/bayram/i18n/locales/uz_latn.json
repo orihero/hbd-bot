@@ -239,6 +239,10 @@
   "web.checkout.incomplete": "Avval soʻzlarni tasdiqlang.",
   "web.checkout.preview_locked": "Toʻlovdan soʻng eshitasiz",
   "web.checkout.no_draft": "Qoralama topilmadi. Qoʻshiqni boshidan boshlaymiz.",
+  "web.welcome_gift": {
+    "one": "🎁 Tanishuv sovgʻasi: balansingizda {count} ta bepul qoʻshiq bor. Birinchisini yarating!",
+    "other": "🎁 Tanishuv sovgʻasi: balansingizda {count} ta bepul qoʻshiq bor. Birinchisini yarating!"
+  },
   "web.checkout.balance.line": "Balansingizda: {count} ta qoʻshiq",
   "web.checkout.balance.use": "🎁 Balansdan 1 ta qoʻshiqni ishlatish",
   "web.checkout.balance.starting": "Qoʻshiq boshlanmoqda…",

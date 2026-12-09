@@ -109,6 +109,7 @@ from bayram.bot.handlers.lyrics import enter_lyrics_step
 from bayram.bot.handlers.submitting import remember_submission
 from bayram.bot.i18n import translate
 from bayram.bot.keyboards import start_over_keyboard
+from bayram.bot.pricing import Pricing
 from bayram.bot.progress import queued_text
 from bayram.bot.screens import Screen
 from bayram.bot.states import Wizard
@@ -154,7 +155,11 @@ async def _authorize_and_submit(
     decorator, so none of the early outcomes has anything to compensate for.
     """
     language = draft.ui_language
-    outcome = await ordering_service(deps).confirm(
+    # The live catalogue (``DECISIONS.md D34``). It feeds only the paywall second line, which
+    # reads the balance alone, so a price change cannot move a confirm outcome; it is read
+    # so the one ordering service is built from the price every other screen quotes.
+    pricing = await deps.live_pricing()
+    outcome = await ordering_service(deps, pricing=pricing).confirm(
         Account(telegram_user_id=callback.from_user.id, ui_language=language),
         draft,
         TelegramProgressTarget(callback),
@@ -204,16 +209,17 @@ async def _authorize_and_submit(
     await show_confirm(callback, state, deps, draft)
 
 
-def ordering_service(deps: BotDeps) -> OrderingService:
+def ordering_service(deps: BotDeps, *, pricing: Pricing | None = None) -> OrderingService:
     """The application-layer ordering service, wired from this bot's dependencies.
 
     ``deps.payment`` is the plain no-op provider and ``deps.entitlements`` the read-only
     meter (see ``bayram.main``): the bot reads and refuses, the worker DEBITS. ``pricing`` is
     passed only when the deployment sells, mirroring ``handlers.balance.build_offer``.
     Assembled by :meth:`bayram.app.services.AppServices.ordering`, the one builder the web
-    surface uses too (WEB_AND_MINI_APP_BUILD_PLAN §4.5).
+    surface uses too (WEB_AND_MINI_APP_BUILD_PLAN §4.5). ``pricing`` is the live catalogue
+    (``BotDeps.live_pricing``); ``None`` is the boot-time one.
     """
-    return deps.app_services.ordering(queue=deps.submitter, clock=deps.clock)
+    return deps.app_services.ordering(queue=deps.submitter, clock=deps.clock, pricing=pricing)
 
 
 def _sells(deps: BotDeps) -> bool:

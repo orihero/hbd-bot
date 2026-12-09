@@ -105,6 +105,7 @@ from bayram.admin.routers.broadcasts import (
     BROADCASTS_PATH,
 )
 from bayram.admin.routers.chats import CHAT_MESSAGES_PATH_TEMPLATE, CHATS_PATH
+from bayram.admin.routers.commerce import COMMERCE_HISTORY_PATH, COMMERCE_PATH
 from bayram.admin.routers.config import (
     CONFIG_CHECKOUT_RAILS_PATH,
     CONFIG_MUSIC_PROVIDER_PATH,
@@ -412,6 +413,11 @@ MOUNTED_ROUTES: Final[frozenset[tuple[str, str, Permission | None]]] = frozenset
         ("POST", CONFIG_MUSIC_PROVIDER_PATH, Permission.CONFIG_MANAGE),
         ("GET", CONFIG_CHECKOUT_RAILS_PATH, Permission.CONFIG_READ),
         ("POST", CONFIG_CHECKOUT_RAILS_PATH, Permission.CONFIG_MANAGE),
+        # The commerce settings (D34). The save stands on CONFIG_MANAGE at the router and
+        # enforces COMMERCE_WRITE's step-up in the handler, the CREDIT_GRANT split.
+        ("GET", COMMERCE_PATH, Permission.CONFIG_READ),
+        ("GET", COMMERCE_HISTORY_PATH, Permission.CONFIG_READ),
+        ("POST", COMMERCE_PATH, Permission.CONFIG_MANAGE),
         ("GET", GEMINI_SPEND_PATH, Permission.DASHBOARD_READ),
         ("GET", RETENTION_PATH, Permission.RETENTION_READ),
         ("GET", AUDIT_PATH, Permission.AUDIT_READ),
@@ -575,6 +581,8 @@ MUTATIONS: Final[frozenset[tuple[str, str]]] = frozenset(
         ("POST", SUPPORT_GROUP_CLEAR_PATH),
         ("POST", CONFIG_MUSIC_PROVIDER_PATH),
         ("POST", CONFIG_CHECKOUT_RAILS_PATH),
+        # One commerce settings version and its audit row, in the request's own transaction.
+        ("POST", COMMERCE_PATH),
     }
 )
 
@@ -1011,6 +1019,13 @@ _MUTATION_BODIES: Final[dict[str, dict[str, Any]]] = {
     CONFIG_CHECKOUT_RAILS_PATH: {
         "rail": "checkoutuz",
         "enabled": False,
+        "reasonCode": AuditReasonCode.ROUTINE_OPS.value,
+    },
+    # The commerce settings (D34): the CSRF and origin checks run before the step-up and the
+    # base-version check, so a refusal is the layer under test.
+    COMMERCE_PATH: {
+        "baseVersion": 0,
+        "changes": {"song_sale_enabled": False},
         "reasonCode": AuditReasonCode.ROUTINE_OPS.value,
     },
 }

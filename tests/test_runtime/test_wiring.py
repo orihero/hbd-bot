@@ -8,6 +8,7 @@ cannot accidentally be served silence.
 
 from __future__ import annotations
 
+import ast
 import inspect
 from collections.abc import Awaitable, Callable
 from dataclasses import replace
@@ -17,6 +18,7 @@ from typing import Any, Final, get_args
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from bayram import main as bayram_main
 from bayram.bot.app import WIZARD_STATE_TTL
 from bayram.bot.deps import BotDeps
 from bayram.bot.pricing import Pricing
@@ -36,6 +38,7 @@ from bayram.checkoutuz.jobs import (
 )
 from bayram.checkoutuz.ports import CHECKOUTUZ_PROVIDER_NAME
 from bayram.checkoutuz.provider import CHECKOUTUZ_MERCHANT_ID, CheckoutUzCheckoutProvider
+from bayram.commerce.settings import commerce_defaults
 from bayram.config import ENV_FILE_VAR, ENV_PREFIX, CheckoutRail, Settings, build_settings
 from bayram.contracts import (
     AudioPostProcessor,
@@ -54,9 +57,10 @@ from bayram.db.credits import SqlCreditLedger
 from bayram.db.lyric_budget import SqlLyricBudget
 from bayram.db.payme import SqlPaymeLedger
 from bayram.db.purchases import SqlPurchaseLedger
+from bayram.db.welcome_credits import SqlWelcomeCredits
 from bayram.entitlements import EntitlementStore, resolve_entitlement_policy
 from bayram.errors import CheckoutRailDisabledError, ConfigError
-from bayram.main import _rail_switch_reader, refuse_an_unsafe_checkout_rail
+from bayram.main import _rail_switch_reader, refuse_an_unsafe_checkout_rail, welcome_credits_port
 from bayram.payme.link import PROD_CHECKOUT_URL, SANDBOX_CHECKOUT_URL
 from bayram.payme.ports import PAYME_PROVIDER_NAME
 from bayram.payme.provider import PaymeCheckoutProvider
@@ -882,6 +886,59 @@ async def test_main_hands_the_intent_opener_to_bot_deps(settings: Settings, tmp_
         assert deps.checkout._opener is deps.intents
     finally:
         await container.aclose()
+
+
+async def test_the_welcome_credit_port_is_the_sql_claimer_when_a_database_exists(
+    settings: Settings, tmp_path: Path
+) -> None:
+    """DECISIONS.md D34: the new-user gift is claimed through this port or not at all."""
+    # Arrange
+    configured = _sqlite(settings, tmp_path)
+    container = await build_container(configured, data_root=tmp_path)
+    try:
+        # Act
+        port = welcome_credits_port(container, commerce_defaults(configured))
+
+        # Assert
+        assert isinstance(port, SqlWelcomeCredits)
+        assert port._sessions is container.session_factory
+    finally:
+        await container.aclose()
+
+
+async def test_the_welcome_credit_port_is_absent_without_a_database(
+    settings: Settings, tmp_path: Path
+) -> None:
+    container = await build_container(_sqlite(settings, tmp_path), data_root=tmp_path)
+    try:
+        without_db = replace(container, session_factory=None)
+        assert welcome_credits_port(without_db, commerce_defaults(settings)) is None
+    finally:
+        await container.aclose()
+
+
+def test_main_run_hands_the_welcome_credit_port_to_bot_deps() -> None:
+    """The last hop: ``run`` must pass ``welcome_credits=welcome_credits_port(...)``.
+
+    Dropping the keyword would leave ``BotDeps.welcome_credits`` at its ``None`` default and
+    stop every welcome gift with no error, and ``run`` itself cannot be driven in a unit test
+    (it polls Telegram) — so the call is read from its syntax tree instead.
+    """
+    tree = ast.parse(inspect.getsource(bayram_main.run))
+    passed = [
+        keyword.value
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr == "from_services"
+        for keyword in node.keywords
+        if keyword.arg == "welcome_credits"
+    ]
+    assert len(passed) == 1
+    value = passed[0]
+    assert isinstance(value, ast.Call)
+    assert isinstance(value.func, ast.Name)
+    assert value.func.id == "welcome_credits_port"
 
 
 @pytest.mark.usefixtures("isolated_dotenv")
