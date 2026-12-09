@@ -1908,6 +1908,9 @@ export interface BroadcastsTranslations {
       readonly imageCached: string;
       readonly imageNotCached: string;
       readonly noImage: string;
+      readonly video: string;
+      readonly videoCached: string;
+      readonly videoNotCached: string;
       readonly button: string;
       readonly noButton: string;
       readonly none: string;
@@ -2055,6 +2058,10 @@ export interface BroadcastsTranslations {
       readonly markupHint: string;
       readonly imageLabel: string;
       readonly imageHint: string;
+      readonly videoLabel: string;
+      readonly videoHint: string;
+      /** Why one attachment field is disabled: the other one is filled. */
+      readonly videoExclusiveHint: string;
       readonly buttonLabelLabel: string;
       readonly buttonHint: string;
       readonly buttonUrlLabel: string;
@@ -2064,6 +2071,7 @@ export interface BroadcastsTranslations {
       readonly previewAria: string;
       readonly previewEmpty: string;
       readonly previewImage: string;
+      readonly previewVideo: string;
       readonly previewSpoiler: string;
       readonly previewUnparsed: string;
       readonly incomplete: string;
@@ -2083,6 +2091,8 @@ export interface BroadcastsTranslations {
         readonly badUrl: string;
         readonly buttonPair: string;
         readonly badStorageKey: string;
+        readonly bothMedia: string;
+        readonly badVideoKey: string;
       };
       readonly testSend: {
         readonly action: string;

@@ -12,8 +12,8 @@ import { describe, expect, it } from "vitest";
 
 import { MAX_BROADCAST_BODY_CHARS, MAX_BROADCAST_CAPTION_CHARS } from "@/api/constants";
 
-import { codePointLength, isMediaStorageKey, scanBody } from "./bodyMarkup";
-import { EMPTY_BODY, bodyIssues, type BodyDraft } from "./wizardState";
+import { codePointLength, isMediaStorageKey, isVideoStorageKey, scanBody } from "./bodyMarkup";
+import { EMPTY_BODY, bodyInputOf, bodyIssues, bodyLimitOf, type BodyDraft } from "./wizardState";
 
 function bodyOf(overrides: Partial<BodyDraft>): BodyDraft {
   return { ...EMPTY_BODY, ...overrides };
@@ -157,5 +157,52 @@ describe("bodyIssues — the same ceilings, chosen the same way", () => {
     expect(codesOf(bodyOf({ text: "hi", mediaStorageKey: "../etc/passwd" }))).toContain(
       "badStorageKey",
     );
+  });
+});
+
+describe("bodyIssues — a video (BROADCAST_SPEC §2.4)", () => {
+  const VIDEO_KEY = "broadcasts/2026/12/promo.mp4";
+
+  it("accepts a video key alone, in any case of extension", () => {
+    expect(codesOf(bodyOf({ text: "hi", videoStorageKey: VIDEO_KEY }))).toEqual([]);
+    expect(codesOf(bodyOf({ text: "hi", videoStorageKey: "broadcasts/PROMO.MP4" }))).toEqual([]);
+  });
+
+  it("refuses an image and a video together", () => {
+    expect(
+      codesOf(
+        bodyOf({
+          text: "hi",
+          mediaStorageKey: "broadcasts/2026/promo.jpg",
+          videoStorageKey: VIDEO_KEY,
+        }),
+      ),
+    ).toContain("bothMedia");
+  });
+
+  it("refuses a video key that is not an .mp4 storage key", () => {
+    for (const key of ["../x.mp4", "/a.mp4", "a/b.mov", "a/b.jpg", "broadcasts/promo"]) {
+      expect(isVideoStorageKey(key), key).toBe(false);
+      expect(codesOf(bodyOf({ text: "hi", videoStorageKey: key })), key).toContain("badVideoKey");
+    }
+    expect(isVideoStorageKey(VIDEO_KEY)).toBe(true);
+  });
+
+  it("drops the ceiling to a caption's with a video, exactly as with an image", () => {
+    const text = "a".repeat(MAX_BROADCAST_CAPTION_CHARS + 1);
+    const withVideo = bodyOf({ text, videoStorageKey: VIDEO_KEY });
+    expect(bodyLimitOf(withVideo)).toBe(MAX_BROADCAST_CAPTION_CHARS);
+    const tooLong = bodyIssues(withVideo).find((issue) => issue.code === "tooLong");
+    expect(tooLong?.limit).toBe(MAX_BROADCAST_CAPTION_CHARS);
+    expect(
+      codesOf(bodyOf({ text: "a".repeat(MAX_BROADCAST_CAPTION_CHARS), videoStorageKey: VIDEO_KEY })),
+    ).toEqual([]);
+  });
+
+  it("sends the trimmed video key, and null for an empty box", () => {
+    expect(bodyInputOf("ru", bodyOf({ text: "hi", videoStorageKey: ` ${VIDEO_KEY} ` }))).toEqual(
+      expect.objectContaining({ videoStorageKey: VIDEO_KEY, mediaStorageKey: null }),
+    );
+    expect(bodyInputOf("ru", bodyOf({ text: "hi" })).videoStorageKey).toBeNull();
   });
 });

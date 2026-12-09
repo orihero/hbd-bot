@@ -51,7 +51,9 @@ Two newer pages sit beside the eleven: [`deployment/12-checkoutuz.md`](deploymen
 (the checkout.uz rail) and [`deployment/13-webapi.md`](deployment/13-webapi.md) — the web + Mini
 App API (`bayram-webapi`, the fifth process): its env file, the secrets it may and may not hold,
 its boot refusals, Caddy and Cloudflare Tunnel ingress, probes and the signed `/m/` media route.
-Written from the tree; nothing on it is on the host yet.
+Written from the tree; nothing on it is on the host yet. A third,
+[`deployment/14-promo-free-credit.md`](deployment/14-promo-free-credit.md), is the runbook for
+giving every reachable account one free credit (`credits grant-campaign`) ahead of a broadcast.
 
 ### `decisions/`
 

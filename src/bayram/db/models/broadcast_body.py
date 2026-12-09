@@ -25,9 +25,18 @@ multiplies it by the size of an audience: uploading the same photograph per reci
 difference between a campaign that costs bytes once and one that costs bytes forty thousand
 times.
 
+**A video is the second attachment shape, stored exactly the same way.**
+:attr:`BroadcastBodyRow.video_storage_key` and :attr:`BroadcastBodyRow.video_file_id` are the
+image pair's twins, sent with ``sendVideo`` rather than ``sendPhoto`` (``BROADCAST_SPEC §2.4``).
+Separate columns rather than a ``kind`` beside ``media_*``, for the deploy window: a worker
+one release behind ignores columns it does not know, whereas it would push an ``.mp4`` stored
+under ``media_storage_key`` through ``sendPhoto`` and fail every recipient.
+``ck_broadcast_bodies_one_attachment`` keeps a body to one of the two, which is also what lets
+the worker key its per-chunk caches by language alone.
+
 **The caption ceiling is a CHECK, not a convention.** Telegram accepts 4 096 characters in a
-message and 1 024 in a photo caption. A body over that ceiling with an image attached is a
-``TelegramBadRequest`` for EVERY recipient — a dead campaign, discovered one message at a
+message and 1 024 in a photo or video caption. A body over that ceiling with an attachment is
+a ``TelegramBadRequest`` for EVERY recipient — a dead campaign, discovered one message at a
 time — so the database refuses the pair rather than the send discovering it. The same
 argument the HTML validation makes at compose time (§3.3), one layer lower and unbypassable.
 
@@ -58,6 +67,7 @@ __all__ = [
     "BUTTON_URL_LENGTH",
     "MEDIA_STORAGE_KEY_LENGTH",
     "MEDIA_FILE_ID_LENGTH",
+    "TELEGRAM_BOT_UPLOAD_BYTES",
 ]
 
 #: Telegram's own limit on a text message, and the same number ``bot.delivery``'s
@@ -78,6 +88,10 @@ BUTTON_URL_LENGTH: Final[int] = 512
 MEDIA_STORAGE_KEY_LENGTH: Final[int] = 512
 #: Telegram's opaque handle for a file it already holds. ``assets.TG_FILE_ID_LENGTH``.
 MEDIA_FILE_ID_LENGTH: Final[int] = 128
+#: The largest file a bot may upload through the public Bot API — 50 MB. Not enforceable in a
+#: column (the bytes live in the object store), so the panel checks it against the stored
+#: object's size at compose time and the upload tool before it writes (``BROADCAST_SPEC §2.4``).
+TELEGRAM_BOT_UPLOAD_BYTES: Final[int] = 50 * 1024 * 1024
 
 
 class BroadcastBodyRow(TimestampMixin, Base):
@@ -121,6 +135,22 @@ class BroadcastBodyRow(TimestampMixin, Base):
             "media_file_id IS NULL OR media_storage_key IS NOT NULL",
             name="media_pair",
         ),
+        # The video's twins of the two above: a video body is a caption too, and a cached
+        # video id without its stored original is just as meaningless.
+        sa.CheckConstraint(
+            f"video_storage_key IS NULL OR length(text) <= {BROADCAST_CAPTION_LENGTH}",
+            name="video_caption_length",
+        ),
+        sa.CheckConstraint(
+            "video_file_id IS NULL OR video_storage_key IS NOT NULL",
+            name="video_pair",
+        ),
+        # One attachment per body: Telegram sends a photo or a video, never both in one
+        # message, and the worker's per-language caches assume exactly one.
+        sa.CheckConstraint(
+            "media_storage_key IS NULL OR video_storage_key IS NULL",
+            name="one_attachment",
+        ),
     )
 
     id: Mapped[UUID] = mapped_column(sa.Uuid, primary_key=True, default=uuid4)
@@ -146,6 +176,16 @@ class BroadcastBodyRow(TimestampMixin, Base):
     #: first successful send and reused by every send after. NULL until then, and NULL forever
     #: on a text-only campaign.
     media_file_id: Mapped[str | None] = mapped_column(
+        sa.String(MEDIA_FILE_ID_LENGTH), nullable=True
+    )
+    #: The optional video (an ``.mp4``), in OUR object store. NULL unless this body carries one;
+    #: never set together with :attr:`media_storage_key` — ``ck_broadcast_bodies_one_attachment``.
+    video_storage_key: Mapped[str | None] = mapped_column(
+        sa.String(MEDIA_STORAGE_KEY_LENGTH), nullable=True
+    )
+    #: Telegram's handle for that video once it has taken it — :attr:`media_file_id`'s twin,
+    #: written by the worker after the first send that came back as a video.
+    video_file_id: Mapped[str | None] = mapped_column(
         sa.String(MEDIA_FILE_ID_LENGTH), nullable=True
     )
     #: The optional inline button. Both columns or neither —

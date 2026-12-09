@@ -41,11 +41,19 @@ mask alone. A campaign's recipient list is a membership disclosure — "these ar
 decided were lapsed subscribers" — and it is the one list in this API that can be paged
 through in bulk, so the id is absent from the bytes rather than withheld by a renderer.
 
-**Two fields exist on the row and deliberately never reach this wire.**
-``broadcast_bodies.media_file_id`` is minted by Telegram on the first send and is worker-
-owned; accepting one on the way in would let the panel address a file this deployment never
-uploaded, and publishing one on the way out would put a live handle to our own bot's storage
-into a browser. ``broadcast_recipients.telegram_user_id`` is the masking rule above.
+**A body's attachment is an image OR a video, never both** (``BROADCAST_SPEC §2.4``). The
+video key must name an ``.mp4``: Telegram's ``sendVideo`` documents MPEG-4 only, and a
+``.mov`` comes back as a ``document`` whose ``file_id`` the worker cannot cache as a video, so
+every recipient would pay the full upload. The 50 MB bot-upload ceiling is NOT checked here —
+it needs the object store's answer, which is I/O a pydantic model cannot do — so the create and
+revise handlers in ``bayram.admin.routers.broadcasts`` stat the file before anything is written.
+
+**Three fields exist on the row and deliberately never reach this wire.**
+``broadcast_bodies.media_file_id`` and its twin ``video_file_id`` are minted by Telegram on
+the first send and are worker-owned; accepting one on the way in would let the panel address
+a file this deployment never uploaded, and publishing one on the way out would put a live
+handle to our own bot's storage into a browser. ``broadcast_recipients.telegram_user_id``
+is the masking rule above.
 
 **The audience is frozen at creation, so the shapes below are not the blueprint's.**
 §3.3 put ``expectedAudienceSize`` on the schedule request, where it guarded a re-count
@@ -201,6 +209,11 @@ _TOO_LONG: Final[str] = "the message is longer than Telegram accepts"
 _BAD_URL: Final[str] = "the button URL is not an absolute http(s) URL"
 _BUTTON_PAIR: Final[str] = "a button needs both a label and a URL, or neither"
 _BAD_STORAGE_KEY: Final[str] = "the media key is not a storage key this deployment wrote"
+_BAD_VIDEO_KEY: Final[str] = "the video key is not an .mp4 storage key this deployment wrote"
+_BOTH_MEDIA: Final[str] = "a message carries an image or a video, not both"
+#: What a video key must end in, case-insensitively. ``.mov`` is refused on purpose: see the
+#: module docstring.
+_VIDEO_EXTENSIONS: Final[tuple[str, ...]] = (".mp4",)
 _BLANK_TITLE: Final[str] = "a campaign needs a title"
 _NO_BODIES: Final[str] = "a campaign needs at least one body"
 _TOO_MANY_BODIES: Final[str] = "a campaign has at most one body per language"
@@ -398,7 +411,7 @@ def _is_storage_key(raw: str) -> bool:
 # requests
 # ---------------------------------------------------------------------------
 class BroadcastBodyInput(ApiModel):
-    """One language's message: text, an optional image, an optional button. Nothing else.
+    """One language's message: text, an optional image OR video, an optional button.
 
     The text is stored **verbatim**. Every check below reads it and none of them rewrites it:
     the operator's copy is the artefact they review before the send and the one an auditor
@@ -420,6 +433,12 @@ class BroadcastBodyInput(ApiModel):
     ] = None
     button_label: Annotated[str | None, Field(default=None, max_length=BUTTON_LABEL_LENGTH)] = None
     button_url: Annotated[str | None, Field(default=None, max_length=BUTTON_URL_LENGTH)] = None
+    #: The operator's ``.mp4`` in the same object store, sent with ``sendVideo``. Never with
+    #: :attr:`media_storage_key` — :meth:`_one_attachment`. No ``video_file_id`` counterpart,
+    #: for the reason ``media_file_id`` has none.
+    video_storage_key: Annotated[
+        str | None, Field(default=None, max_length=MEDIA_STORAGE_KEY_LENGTH)
+    ] = None
 
     @field_validator("text")
     @classmethod
@@ -449,11 +468,29 @@ class BroadcastBodyInput(ApiModel):
             raise ValueError(_BAD_STORAGE_KEY)
         return key
 
+    @field_validator("video_storage_key")
+    @classmethod
+    def _valid_video_key(cls, key: str | None) -> str | None:
+        if key is not None and not (
+            _is_storage_key(key) and key.lower().endswith(_VIDEO_EXTENSIONS)
+        ):
+            raise ValueError(_BAD_VIDEO_KEY)
+        return key
+
+    @model_validator(mode="after")
+    def _one_attachment(self) -> BroadcastBodyInput:
+        """``ck_broadcast_bodies_one_attachment``, one layer up: Telegram sends a photo or a
+        video, and a body naming both would have one of them silently dropped."""
+        if self.media_storage_key is not None and self.video_storage_key is not None:
+            raise ValueError(_BOTH_MEDIA)
+        return self
+
     @model_validator(mode="after")
     def _fits_telegram(self) -> BroadcastBodyInput:
-        """The two ceilings, chosen by whether an image is attached.
+        """The two ceilings, chosen by whether an image or a video is attached.
 
-        A photo caption is a quarter of a message, and ``ck_broadcast_bodies_caption_length``
+        A photo or video caption is a quarter of a message, and
+        ``ck_broadcast_bodies_caption_length`` (``…_video_caption_length`` for a video)
         enforces the same 1 024 on the stored text. Enforcing it here as well is what makes an
         over-long caption a 422 naming the body rather than an ``IntegrityError`` raised
         half-way through a transaction that has already counted an audience.
@@ -462,9 +499,8 @@ class BroadcastBodyInput(ApiModel):
         the rendered one is Telegram's, and it is the larger of the two for any text carrying
         an ``&``, a ``<`` or a tag.
         """
-        limit = (
-            BROADCAST_BODY_LENGTH if self.media_storage_key is None else BROADCAST_CAPTION_LENGTH
-        )
+        has_attachment = self.media_storage_key is not None or self.video_storage_key is not None
+        limit = BROADCAST_CAPTION_LENGTH if has_attachment else BROADCAST_BODY_LENGTH
         if len(self.text) > limit or len(render_body_html(self.text)) > limit:
             raise ValueError(_TOO_LONG)
         return self
@@ -656,6 +692,13 @@ class BroadcastBodyView(ApiModel):
     is_media_cached: bool
     button_label: str | None
     button_url: str | None
+    #: The video twins of the three image fields above (``BROADCAST_SPEC §2.4``). A body has
+    #: at most one of the two attachments. ``isVideoCached`` is the operator's gate before a
+    #: send: a video Telegram did not return as a video is never cached, and every recipient
+    #: would pay the upload.
+    has_video: bool
+    video_storage_key: str | None
+    is_video_cached: bool
 
 
 class BroadcastProgressView(ApiModel):
@@ -878,6 +921,9 @@ def to_body_view(record: BroadcastBodyRecord) -> BroadcastBodyView:
         is_media_cached=record.has_media_file_id,
         button_label=record.button_label,
         button_url=record.button_url,
+        has_video=record.video_storage_key is not None,
+        video_storage_key=record.video_storage_key,
+        is_video_cached=record.has_video_file_id,
     )
 
 

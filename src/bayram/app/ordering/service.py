@@ -44,7 +44,16 @@ from bayram.app.ordering.gates import (
     second_line,
 )
 from bayram.app.ordering.ids import order_id_for
-from bayram.contracts import Brief, Err, Language, Order, OrderState, PaymentProvider, Result
+from bayram.contracts import (
+    Brief,
+    Err,
+    Language,
+    Order,
+    OrderState,
+    PaymentProvider,
+    Result,
+    SaleChannel,
+)
 from bayram.errors import BayramError
 from bayram.logging import current_correlation_id, get_logger, new_correlation_id
 
@@ -184,8 +193,20 @@ type ConfirmOutcome = (
 )
 
 
-def build_order(account: Account, draft: WizardDraft, brief: Brief, *, now: datetime) -> Order:
-    """The order a confirm press stands for, in ``DRAFT``, its id derived from the draft."""
+def build_order(
+    account: Account,
+    draft: WizardDraft,
+    brief: Brief,
+    *,
+    now: datetime,
+    channel: SaleChannel = SaleChannel.BOT,
+) -> Order:
+    """The order a confirm press stands for, in ``DRAFT``, its id derived from the draft.
+
+    ``channel`` is the surface the press was made on. The bot's default matters to the
+    repository: only a BOT order marks its buyer as having a bot chat (and so as a broadcast
+    recipient), so a web or Mini App order must say which it is.
+    """
     return Order(
         id=order_id_for(account.telegram_user_id, draft),
         telegram_user_id=account.telegram_user_id,
@@ -194,6 +215,7 @@ def build_order(account: Account, draft: WizardDraft, brief: Brief, *, now: date
         correlation_id=current_correlation_id() or new_correlation_id(),
         created_at=now,
         updated_at=now,
+        channel=channel,
     )
 
 
@@ -225,14 +247,22 @@ class OrderingService:
     wired_rails: tuple[str, ...] = ()
 
     async def confirm(
-        self, account: Account, draft: WizardDraft, progress_target: ProgressTarget
+        self,
+        account: Account,
+        draft: WizardDraft,
+        progress_target: ProgressTarget,
+        *,
+        channel: SaleChannel = SaleChannel.BOT,
     ) -> ConfirmOutcome:
-        """Run the whole sequence (see the module docstring) and say how it ended."""
+        """Run the whole sequence (see the module docstring) and say how it ended.
+
+        ``channel`` is recorded on the order (:func:`build_order`); the bot leaves the default.
+        """
         checked = check_draft(draft)
         if isinstance(checked, DraftIncomplete | DraftNeedsLyric):
             return checked
         brief = checked.brief
-        order = build_order(account, draft, brief, now=self.clock())
+        order = build_order(account, draft, brief, now=self.clock(), channel=channel)
 
         refusal = await entitlement_refusal(
             self.meter, order, sells=self.sells, settings=self.settings, clock=self.clock
