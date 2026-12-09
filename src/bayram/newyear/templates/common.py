@@ -350,7 +350,7 @@ def plate_segment(
     *,
     duration: float,
     start: float = 0.0,
-    clip_s: float = 5.9,
+    clip_s: float | None = None,
     move: Move = PUSH_IN,
     snow: bool = True,
     seed: int = 1,
@@ -359,11 +359,13 @@ def plate_segment(
     """``stem.mp4`` (a Flow clip) when it exists, else ``stem.jpg``/``.png`` brought to life.
 
     A clip shorter than ``duration`` is slowed (never below 0.6x) and then held; so a still
-    can be upgraded to a clip later by dropping the file in and rebuilding.
+    can be upgraded to a clip later by dropping the file in and rebuilding. ``clip_s`` is the
+    usable length of the clip; by default its measured length.
     """
     clip = plates / f"{stem}.mp4"
     if clip.exists():
-        speed = max(0.6, min(1.0, (clip_s - start) / duration))
+        usable = clip_s if clip_s is not None else media_seconds(clip)
+        speed = max(0.6, min(1.0, (usable - start) / duration))
         return normalize_clip(
             clip, out, start=start, duration=duration, speed=speed, overlay=caption
         )
@@ -378,6 +380,19 @@ def plate_segment(
         out,
     )
     return out
+
+
+def media_seconds(path: Path) -> float:
+    """The container duration of ``path`` (ffprobe)."""
+    result = subprocess.run(
+        ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0",
+         str(path)],
+        capture_output=True, text=True, check=False, timeout=30,
+    )  # fmt: skip
+    try:
+        return float(result.stdout.strip())
+    except ValueError as exc:
+        raise RenderError(f"cannot read the duration of {path.name}") from exc
 
 
 # --------------------------------------------------------------------------- audio processing
