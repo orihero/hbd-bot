@@ -88,6 +88,34 @@ describe("createBayramApi", () => {
     expect(result.ok).toBe(true);
   });
 
+  it("reads the account's own balance", async () => {
+    const spy = stubFetch({ songs: 1, planSongsLeft: 0, canSpend: true });
+    const result = await api().getBalance();
+    const [path, init] = spy.mock.calls[0] ?? [];
+    expect(path).toBe("/api/balance");
+    expect(init?.method ?? "GET").toBe("GET");
+    expect(result).toEqual({ ok: true, data: { songs: 1, planSongsLeft: 0, canSpend: true } });
+  });
+
+  it("spends a song from the balance for a draft, with the CSRF header", async () => {
+    const orderId = "6a1e2c9d-3b4f-4a8e-8c7d-1f2e3d4c5b6a";
+    const spy = stubFetch({ orderId, songPath: `/qoshiq/${orderId}`, isReplay: false });
+    const result = await api().spendCredit(DRAFT_ID);
+    const [path, init] = spy.mock.calls[0] ?? [];
+    expect(path).toBe("/api/checkout/credit");
+    expect(init?.method).toBe("POST");
+    expect(bodyOf(init)).toEqual({ draftId: DRAFT_ID });
+    expect((init?.headers as Record<string, string>)[WEB_CSRF_HEADER_NAME]).toBe("csrf-1");
+    expect(result.ok).toBe(true);
+  });
+
+  it("refuses a spend answer that names no song page", async () => {
+    stubFetch({ orderId: "not-a-uuid", songPath: "/o/x", isReplay: false });
+    const result = await api().spendCredit(DRAFT_ID);
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.code).toBe("SCHEMA_DRIFT");
+  });
+
   it("encodes path parameters and the library cursor", async () => {
     const spy = stubFetch(payment());
     await api().getPayment("a/b");

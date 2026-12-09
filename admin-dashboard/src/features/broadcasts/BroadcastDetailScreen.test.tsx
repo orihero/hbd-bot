@@ -336,6 +336,40 @@ describe("BroadcastDetailScreen — the recipient ledger", () => {
     ).toBeInTheDocument();
   });
 
+  it("says whether each language's video is already uploaded, and lowers the ceiling", async () => {
+    const [body] = makeDetail().bodies;
+    if (body === undefined) throw new Error("the fixture carries one body");
+    getBroadcast.mockResolvedValue({
+      ok: true,
+      data: makeDetail(makeBroadcast(), {
+        bodies: [
+          {
+            ...body,
+            hasVideo: true,
+            videoStorageKey: "broadcasts/2026/12/promo.mp4",
+            isVideoCached: true,
+          },
+          {
+            ...body,
+            language: "uz_latn",
+            hasVideo: true,
+            videoStorageKey: "broadcasts/2026/12/promo.mp4",
+            isVideoCached: false,
+          },
+        ],
+      }),
+    });
+    renderScreen();
+
+    expect(
+      await screen.findByText(
+        "Video attached — already uploaded once — the next send costs no upload",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/^Video attached — not uploaded yet/)).toBeInTheDocument();
+    expect(screen.getAllByText(/of 1,024 characters/)).toHaveLength(2);
+  });
+
   it("renders an erased recipient as erased rather than as an empty cell", async () => {
     listBroadcastRecipients.mockResolvedValue({
       ok: true,

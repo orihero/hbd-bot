@@ -223,6 +223,41 @@ describe("BroadcastWizardScreen — the whole path from a filter to a send", () 
     expect(createBroadcast).not.toHaveBeenCalled();
   });
 
+  it("attaches a video beside the image field, one or the other, and sends its key", async () => {
+    const user = userEvent.setup();
+    const videoKey = "broadcasts/2026/12/promo.mp4";
+    renderScreen();
+    await toMessageStep(user);
+    await user.type(screen.getByLabelText("Campaign title"), "December promo");
+    fireEvent.change(screen.getByLabelText("Message in Russian"), {
+      target: { value: "Бесплатная песня — для вас!" },
+    });
+
+    fireEvent.change(screen.getByLabelText("Video (optional)"), {
+      target: { value: videoKey },
+    });
+
+    // One attachment per message: the image field is closed while the video holds a key.
+    expect(screen.getByLabelText("Image (optional)")).toBeDisabled();
+    expect(
+      screen.getAllByText(/A message carries an image or a video, not both\. Clear the other/),
+    ).not.toHaveLength(0);
+    expect(screen.getAllByText(`Video attached: ${videoKey}`)).not.toHaveLength(0);
+
+    await user.click(screen.getByRole("button", { name: "Next: Review and send" }));
+    await screen.findByTestId("reason-code");
+    // The review step reuses the same preview, so the video is stated there too.
+    expect(screen.getAllByText(`Video attached: ${videoKey}`)).not.toHaveLength(0);
+    await authorise(user);
+
+    await waitFor(() => {
+      expect(createBroadcast).toHaveBeenCalledTimes(1);
+    });
+    const create = createBroadcast.mock.calls[0]?.[0] as BroadcastCreateRequest;
+    expect(create.bodies[0]?.videoStorageKey).toBe(videoKey);
+    expect(create.bodies[0]?.mediaStorageKey).toBeNull();
+  });
+
   it("measures the body the way the server does — the rendered string, not the typed one", async () => {
     const user = userEvent.setup();
     renderScreen();

@@ -483,7 +483,7 @@ def broadcast_list_item(row: BroadcastRow, *, body_count: int) -> BroadcastListI
 
 
 def broadcast_body_view(row: BroadcastBodyRow) -> BroadcastBodyView:
-    """Build one language's body. The cached ``media_file_id`` crosses as a boolean only."""
+    """Build one language's body. The cached Telegram file ids cross as booleans only."""
     return BroadcastBodyView(
         id=row.id,
         broadcast_id=row.broadcast_id,
@@ -491,6 +491,8 @@ def broadcast_body_view(row: BroadcastBodyRow) -> BroadcastBodyView:
         text=row.text,
         media_storage_key=row.media_storage_key,
         has_media_file_id=row.media_file_id is not None,
+        video_storage_key=row.video_storage_key,
+        has_video_file_id=row.video_file_id is not None,
         button_label=row.button_label,
         button_url=row.button_url,
         created_at=row.created_at,

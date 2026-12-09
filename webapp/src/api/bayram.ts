@@ -6,6 +6,7 @@
  */
 import type { ApiClient, ApiResult } from "./client";
 import {
+  type Balance,
   type Catalog,
   type CheckoutStarted,
   type Draft,
@@ -17,6 +18,8 @@ import {
   type PreparedShare,
   type Session,
   type ShareLink,
+  type SongStarted,
+  balanceSchema,
   catalogSchema,
   checkoutSchema,
   draftSchema,
@@ -28,6 +31,7 @@ import {
   preparedShareSchema,
   sessionSchema,
   shareStateSchema,
+  songStartedSchema,
 } from "./schemas";
 
 /** `bayram.webapi.routers.checkout.IDEMPOTENCY_HEADER`. */
@@ -54,6 +58,13 @@ export interface BayramApi {
   patchDraft(id: string, version: number, answers: DraftAnswers): Promise<ApiResult<Draft>>;
   writeLyrics(id: string, version: number, turnstileToken: string | null): Promise<ApiResult<Draft>>;
   checkout(draftId: string, idempotencyKey: string): Promise<ApiResult<CheckoutStarted>>;
+  /** The signed-in account's own balance (401 when signed out). */
+  getBalance(): Promise<ApiResult<Balance>>;
+  /**
+   * Start the draft's song from the balance instead of paying. Idempotent per draft: a second
+   * press, another tab or a retry answers the same order. Not `useCredit`: that reads as a hook.
+   */
+  spendCredit(draftId: string): Promise<ApiResult<SongStarted>>;
   getPayment(ref: string): Promise<ApiResult<Payment>>;
   listOrders(before?: string): Promise<ApiResult<OrdersPage>>;
   getOrder(id: string): Promise<ApiResult<Order>>;
@@ -138,6 +149,16 @@ export function createBayramApi({ request }: ApiClient): BayramApi {
         body: { draftId, product: "single" },
         headers: { [IDEMPOTENCY_HEADER]: idempotencyKey },
         schema: checkoutSchema,
+      }),
+    getBalance: () =>
+      request({ endpoint: "GET /api/balance", path: "/api/balance", schema: balanceSchema }),
+    spendCredit: (draftId) =>
+      request({
+        endpoint: "POST /api/checkout/credit",
+        path: "/api/checkout/credit",
+        method: "POST",
+        body: { draftId },
+        schema: songStartedSchema,
       }),
     getPayment: (ref) =>
       request({

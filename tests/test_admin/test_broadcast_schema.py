@@ -69,6 +69,10 @@ _TELEGRAM_USER_ID: Final[int] = 987654321
 
 #: An object-store key of the shape the panel's uploader writes.
 _MEDIA_KEY: Final[str] = "broadcasts/2026/09/poster.jpg"
+#: The video twin, as ``bayram.tools.broadcast_media`` mints it (BROADCAST_SPEC §2.4).
+_VIDEO_KEY: Final[str] = "broadcasts/2026/12/promo.mp4"
+#: The Mini App deep link the December promo's button opens.
+_MINI_APP_URL: Final[str] = "https://t.me/bayram_uzbot/app?startapp=ref_promo202612"
 
 #: A file id only Telegram can mint. Planted on a row so the assertion that it never reaches
 #: the wire is made against bytes rather than against a field list.
@@ -150,6 +154,8 @@ def _body_row(**overrides: object) -> BroadcastBodyRow:
         "text": "Tom & Jerry <b>tonight</b>",
         "media_storage_key": None,
         "media_file_id": None,
+        "video_storage_key": None,
+        "video_file_id": None,
         "button_label": None,
         "button_url": None,
         "created_at": _NOW,
@@ -442,6 +448,7 @@ def test_the_text_is_stored_byte_for_byte_as_it_was_typed() -> None:
         pytest.param("https://example.com/promo?a=1#top", id="https-with-query"),
         pytest.param("http://example.com/", id="http"),
         pytest.param("https://t.me/bayram_uzbot", id="a-telegram-link"),
+        pytest.param(_MINI_APP_URL, id="the-mini-app-startapp-link"),
     ],
 )
 def test_a_real_absolute_url_is_accepted(url: str) -> None:
@@ -506,6 +513,59 @@ def test_a_media_file_id_cannot_be_supplied_on_the_wire() -> None:
     """It is minted by Telegram and written by the worker. A client that could send one could
     address a file this deployment never uploaded."""
     assert "extra" in _refusal(BroadcastBodyInput, _body(mediaFileId=_FILE_ID)).lower()
+
+
+def test_a_video_key_alone_is_accepted() -> None:
+    body = BroadcastBodyInput.model_validate(
+        _body(videoStorageKey=_VIDEO_KEY, buttonLabel="Ochish", buttonUrl=_MINI_APP_URL)
+    )
+
+    assert body.video_storage_key == _VIDEO_KEY
+    assert body.media_storage_key is None
+    assert body.button_url == _MINI_APP_URL
+
+
+def test_an_uppercase_mp4_extension_is_still_an_mp4() -> None:
+    key = "broadcasts/2026/12/PROMO.MP4"
+
+    assert BroadcastBodyInput.model_validate(_body(videoStorageKey=key)).video_storage_key == key
+
+
+def test_an_image_and_a_video_together_are_refused() -> None:
+    assert _refusal(
+        BroadcastBodyInput, _body(mediaStorageKey=_MEDIA_KEY, videoStorageKey=_VIDEO_KEY)
+    ) == ("Value error, a message carries an image or a video, not both")
+
+
+@pytest.mark.parametrize(
+    "key",
+    [
+        pytest.param("../x.mp4", id="traversal"),
+        pytest.param("/a.mp4", id="absolute"),
+        pytest.param("a/b.mov", id="a-mov"),
+        pytest.param("a/b.jpg", id="an-image"),
+        pytest.param("broadcasts/promo .mp4", id="a-space"),
+        pytest.param("broadcasts/promo", id="no-extension"),
+    ],
+)
+def test_a_video_key_that_is_not_an_mp4_storage_key_is_refused(key: str) -> None:
+    assert _refusal(BroadcastBodyInput, _body(videoStorageKey=key)) == (
+        "Value error, the video key is not an .mp4 storage key this deployment wrote"
+    )
+
+
+def test_a_body_with_a_video_is_held_to_the_caption_ceiling() -> None:
+    at_the_ceiling = _body(text="x" * BROADCAST_CAPTION_LENGTH, videoStorageKey=_VIDEO_KEY)
+    over_it = _body(text="x" * (BROADCAST_CAPTION_LENGTH + 1), videoStorageKey=_VIDEO_KEY)
+
+    assert BroadcastBodyInput.model_validate(at_the_ceiling).video_storage_key == _VIDEO_KEY
+    assert _refusal(BroadcastBodyInput, over_it) == (
+        "Value error, the message is longer than Telegram accepts"
+    )
+
+
+def test_a_video_file_id_cannot_be_supplied_on_the_wire() -> None:
+    assert "extra" in _refusal(BroadcastBodyInput, _body(videoFileId=_FILE_ID)).lower()
 
 
 # ---------------------------------------------------------------------------
@@ -720,6 +780,25 @@ def test_the_body_projection_publishes_the_rendered_message_and_never_the_file_i
     assert view.has_media is True
     assert view.is_media_cached is True
     assert _FILE_ID not in _wire(view)
+
+
+def test_the_body_projection_publishes_the_video_as_booleans_and_never_its_file_id() -> None:
+    view = to_body_view(_body_record(video_storage_key=_VIDEO_KEY, video_file_id=_FILE_ID))
+    wire = json.loads(_wire(view))
+
+    assert view.has_video is True
+    assert view.is_video_cached is True
+    assert view.has_media is False
+    assert wire["videoStorageKey"] == _VIDEO_KEY
+    assert wire["isVideoCached"] is True
+    assert _FILE_ID not in _wire(view)
+
+
+def test_an_uncached_video_reports_itself_uncached() -> None:
+    view = to_body_view(_body_record(video_storage_key=_VIDEO_KEY))
+
+    assert view.has_video is True
+    assert view.is_video_cached is False
 
 
 def test_the_detail_view_carries_the_bodies_and_the_stored_filter() -> None:

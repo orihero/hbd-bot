@@ -50,6 +50,7 @@ from bayram.contracts import (
     OrderState,
     PaymentAuthorization,
     Result,
+    SaleChannel,
     VoiceGender,
     err,
     ok,
@@ -494,3 +495,33 @@ def test_the_ordering_package_imports_without_aiogram_or_the_bot() -> None:
         [sys.executable, "-c", _PROBE], capture_output=True, text=True, check=True
     ).stdout.strip()
     assert out == ""
+
+
+# ---------------------------------------------------------------------------
+# The surface the order was placed on
+# ---------------------------------------------------------------------------
+def test_an_order_is_a_bot_order_unless_the_surface_says_otherwise() -> None:
+    draft = _draft()
+    brief = gates.check_draft(draft)
+    assert isinstance(brief, DraftReady)
+
+    assert build_order(_ACCOUNT, draft, brief.brief, now=_NOW).channel is SaleChannel.BOT
+    miniapp = build_order(_ACCOUNT, draft, brief.brief, now=_NOW, channel=SaleChannel.MINIAPP)
+    assert miniapp.channel is SaleChannel.MINIAPP
+    # The id is the draft's alone: the surface never changes which order a draft stands for.
+    assert miniapp.id == ids.order_id_for(7, draft)
+
+
+async def test_confirm_records_the_surface_on_the_queued_order(settings: Settings) -> None:
+    log: list[str] = []
+    queue = _Queue(log)
+    progress = _Progress(log, address=_ADDRESS)
+    service = _service(settings, log, queue=queue)
+
+    outcome = await service.confirm(_ACCOUNT, _draft(), progress, channel=SaleChannel.WEB)
+    default = await service.confirm(_ACCOUNT, _draft(), progress)
+
+    assert isinstance(outcome, Queued)
+    assert outcome.order.channel is SaleChannel.WEB
+    assert isinstance(default, Queued)
+    assert default.order.channel is SaleChannel.BOT

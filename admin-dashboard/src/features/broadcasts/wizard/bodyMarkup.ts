@@ -38,7 +38,8 @@ import { TELEGRAM_BODY_TAGS, isTelegramButtonUrl, type TelegramBodyTag } from "@
 /**
  * The closed set of refusals, one per rule the server states in words.
  *
- * `tooLong`, `buttonPair`, `badUrl`, `badStorageKey` and `empty` are the model validators;
+ * `tooLong`, `buttonPair`, `badUrl`, `badStorageKey`, `bothMedia`, `badVideoKey` and `empty` are
+ * the model validators;
  * everything else comes out of the markup scan. Each maps to one sentence in the catalogue, so an
  * operator reads the rule rather than the parser.
  */
@@ -57,6 +58,8 @@ export const BODY_ISSUE_CODES = [
   "badUrl",
   "buttonPair",
   "badStorageKey",
+  "bothMedia",
+  "badVideoKey",
 ] as const;
 export type BodyIssueCode = (typeof BODY_ISSUE_CODES)[number];
 
@@ -324,4 +327,14 @@ export function isMediaStorageKey(raw: string): boolean {
   return raw
     .split("/")
     .every((segment) => segment !== "" && segment !== PARENT_SEGMENT && KEY_ALLOWED.test(segment));
+}
+
+/**
+ * A storage key that names an `.mp4`, in any case — `_valid_video_key` (BROADCAST_SPEC §2.4).
+ *
+ * `.mov` is refused on purpose: Telegram answers a `.mov` as a document rather than a video, so
+ * its id is never cached and every recipient would pay the upload.
+ */
+export function isVideoStorageKey(raw: string): boolean {
+  return isMediaStorageKey(raw) && raw.toLowerCase().endsWith(".mp4");
 }

@@ -728,6 +728,61 @@ The switch is per rail because the three rails fail independently: one cabinet c
 
 **Known weaknesses.** (1) A buyer whose Mini App is hidden by Telegram loses the surface with no warning to us; the triggers above are only noticed if someone watches for them. (2) Rahmat is a single point of failure on the new surfaces: a Rahmat outage stops web and Mini App sales, while the bot still sells through Payme and checkout.uz. (3) The rail callbacks still live in the Payme gateway, which refuses to boot without a Payme merchant key, so Rahmat depends on Payme config staying alive (WEB_AND_MINI_APP_BUILD_PLAN §4.2 item 4, deferred).
 
+
+### D31 — The web API may now spend a balance, but only by asking the worker to run the bot's own Confirm
+
+*(Decided by the owner 2026-12-07 for the free-credit campaign, D32. Built on `feat/promo-free-credit`.)*
+
+**Decision.** A signed-in website or Mini App account with a song on its balance can start a song from it. `GET /api/balance` returns `{songs, planSongsLeft, canSpend}` for the caller only. `POST /api/checkout/credit` checks the session, the draft's owner, that the draft is complete with approved lyrics, and a read-only balance check. It then moves the draft to its last step, enqueues the worker job `start_web_song` under the fixed id `webspend:<order_id>`, and waits for the answer (`bayram.app.ordering.queued`). The worker re-reads the draft through its owner and runs the **same** `OrderingService.confirm` the bot's Confirm button runs, with `sells=True`, so a zero balance is refused even while `BAYRAM_CREDITS_ENFORCED` is off. It writes the order with the session's channel (`web` or `miniapp`) and queues the library render. The single debit is still taken by the render job (`credits.charge`, keyed on the order id), which refunds it on a terminal failure.
+
+**What changed against the `RedirectOnly` invariant.** Under D30 the web API could not write a credit or a plan: its fulfiller (`RedirectOnly`) refuses every call. That stays true. The web process still writes no ledger row and no order. It gained only the right to *ask* the worker to spend, through the code path the bot already uses. The invariant narrows from "the web cannot cause a debit" to "the web cannot write the ledger, and a debit happens only inside the render job, as it does for the bot". `RedirectOnly` itself is unchanged and still guards the Rahmat rail.
+
+**Reasoning.** The campaign's credit is worthless if the broadcast's button opens a Mini App that can only sell. Re-implementing ordering in the web API would create a second debit path to keep in step with the bot; asking the worker keeps one. The web API is the public process, unauthenticated at the edge, so keeping ledger writes out of it keeps the attack surface where D30 put it.
+
+**Idempotency guarantee.** One draft gives at most one order and one debit. The order id is the UUID5 over the whole draft (`order_id_for`). It is reused as the order row's key, the render job id, the spend job id (`webspend:<order_id>`) and the ledger's already-paid check. A double tap, two tabs, a retry after a timeout and a Rahmat payment on the same draft all name the same order. ARQ refuses a second enqueue under a live id, so a retry joins the first job. A refusal's result is deleted on read, so a press after a top-up is not answered by an old `no_balance`. A FAILED result that ARQ stored for an expired job is deleted, and the press is enqueued afresh, once. Nothing is debited before the render, so a start that fails costs nothing and needs no compensation.
+
+**Fallback.** Remove the spend card. The SPA shows it only when `canSpend` is true, and `canSpend` is false whenever the web API has no song starter wired. Credits are then spent in the bot, where the campaign broadcast is read anyway. There is no migration to reverse.
+
+**Switch trigger**, any one of:
+- a ledger debit is found without a matching order, or two debits for one order id (`verify_balances` or runbook 14's §8 queries);
+- spend presses return 503 `still_starting` for a sustained period after a broadcast, or the queue depth in runbook 14 §10 keeps rising (the render backlog starving the shared queue; see weakness 1);
+- the web API is found able to put any job it was not built to enqueue on the worker's queue.
+
+**Cost.** One worker job, two routes and the checkout card. No migration and no new setting: the wait (`DEFAULT_SONG_WAIT_S`, 45 s) and the queue lifetime (`WEB_SONG_JOB_EXPIRES_S`, 900 s) are module constants.
+
+**Confidence.** HIGH on single debit. It rests on the order id the bot already relies on, and it is tested end to end on a real ledger: after a charge, a delivery uses up the credit, and a terminal failure refunds it. MEDIUM on availability under campaign load, for the reason in weakness 1.
+
+**Reversibility.** CHEAP. Turn the card off as above. Orders already started finish or refund on the existing render path.
+
+**Known weaknesses.** (1) The spend job shares the single ARQ queue and `worker_concurrency` with the music renders. Right after a broadcast to everyone, a press can wait behind a render backlog past the 45 s wait. That case has its own answer: 503 `still_starting` with `Retry-After: 5`, and the screen says the song is in the queue and to press again, with the button still usable. Nothing has been taken. The job stays queued for up to 900 s, a second press joins the same job (one job id, one order id per draft), and if nobody presses again the job still starts the song when it reaches the front. A plain 503 `service_unavailable` now means only that Redis or the worker is down. The real fix is a separate control-plane queue and worker for `start_web_song`, `write_web_lyrics` and `prepare_share_message`. Until that exists, send the broadcast in one go at the default pace and watch the queue depth (runbook 14 §10); raise `worker_concurrency` only if the providers' rate limits have room. (2) One account with one credit pressing on two different drafts at the same moment can pass both read-only checks. The second render's `credits.charge` refuses it only when `BAYRAM_CREDITS_ENFORCED=true`; with it off, that render is a free song. The bot has the same gap. (3) The button says "use 1 song from my balance", not "free", because the API does not tell a promo credit from a bought one.
+
+
+### D32 — The 2026-12 free-credit campaign: one song credit to every reachable account, announced by a marketing broadcast sent without a consent record
+
+*(Decided by the owner 2026-12-07, explicitly and in writing. It answers, for this one campaign, the open question that BROADCAST_SPEC §6.3 and §7 Q10 left for a human.)*
+
+**Decision.** Every reachable account gets **one free song credit** (campaign `promo-2026-12`, `python -m bayram.tools.credits grant-campaign`, deployment runbook 14). "Reachable" is the broadcast's own definition: the account pressed Start in the bot, is not barred by an operator, and has not blocked the bot. The grant list is the broadcast's PENDING audience, and a test holds the two equal. Each grant has `reason = promo_grant` and the key `grant:campaign:<campaign>:<telegram_user_id>`, so a re-run grants nobody twice. Then a **`marketing` broadcast** goes to that same audience: a 17-second video of the Mini App, with a button that opens the Mini App (`startapp=ref_promo202612`), where the credit can be spent (D31). **The owner explicitly accepted sending this marketing broadcast to every reachable user with no consent flag, no opt-out command and no revocation line.** It was a conscious owner decision and is recorded as one; the system did not clear it. There is still no consent record (BROADCAST_SPEC §6.3).
+
+**Reasoning.** The bot's audience is people who already pressed Start, and most of them never paid; the user funnel shows the paywall is where they stop. A free song removes that step once, and a video of the Mini App shows where to spend it. A credit nobody hears about does nothing, so the grant and the broadcast are one decision. Building consent first would put the campaign behind a consent table, a `/stop` handler, a localised revocation line in every body and a lawful-basis answer (LR-42/D-4), all for a single message whose content is a gift.
+
+**The risk accepted, stated plainly.** (1) Legal: LR-42 asks for separate, affirmative, revocable consent for marketing use, and D-4's lawful basis for marketing messages is unresolved. This message goes out without either. (2) Platform: Telegram can treat unsolicited bulk promotion as spam. Recipients can report the bot, and enough reports can get it limited or banned. Every block is recorded (`record_bot_blocked`) and narrows the next campaign, but that customer is also lost for every later service message. (3) Money: each grant is a liability of one render at provider cost. A spent promo credit also raises the Finances "derived revenue" estimate (delivered songs × price) with no receipt behind it; recorded revenue is unaffected. A grant cannot be revoked, because no reversal path exists. (4) Accounts erased with `/forget` stay reachable and are granted too, which keeps the grant list identical to the audience.
+
+**Fallback.** Build opt-out before the next marketing broadcast. That means a consent or suppression record, a `/stop` (or equivalent) handler that writes it, a send-time predicate that reads it, and a revocation line the create validator requires in every `marketing` body; BROADCAST_SPEC §6.3 lists exactly these. Until it exists, every further `marketing` campaign needs its own explicit owner decision recorded here. This one does not carry over.
+
+**Switch trigger** (any one makes opt-out the blocker for the next marketing send):
+- the block rate on this campaign (recipients settled as blocked, against messages sent) is clearly above that of earlier campaigns, or Telegram warns, limits or flags the bot for spam;
+- a customer or a regulator complains about unsolicited messages or asks to stop receiving them;
+- legal answers LR-42/D-4 with "consent required" for marketing messages;
+- a second `marketing` campaign is proposed.
+
+**Cost.** One credit per reachable account, costing one render when spent, and one video upload per language per send chunk. The build: migration 0046 (video on broadcast bodies), the `grant-campaign` CLI with runbook 14, and the web spend path (D31).
+
+**Confidence.** HIGH that the grant reaches exactly the broadcast's audience, once, and that the ledger stays consistent (tested on SQLite and Postgres). LOW on how recipients and Telegram will react to an unsolicited marketing message. That is the risk accepted, not a gap in the analysis.
+
+**Reversibility.** IRREVERSIBLE for the message once sent and for credits once granted. CHEAP to stop: a broadcast can be cancelled before it finishes, and the opt-out work above is additive.
+
+**Known weaknesses.** (1) Someone whose bot chat starts while the broadcast is still EXPANDING can get the message without the credit if the re-apply runs too early. Runbook 14 §7 orders the re-apply after the broadcast reaches READY. (2) Rate limits on the lyric LLM and the music providers decide how many promo songs can render per day, and a burst of spends queues behind them (D31 weakness 1). (3) Nothing measures the campaign's conversion beyond the `ref_promo202612` attribution and the `promo_grant` spend query.
+
 ---
 
 ## 5. Fastest path to a paying bot
