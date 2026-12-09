@@ -47,10 +47,12 @@ from bayram.newyear.templates.common import (
     gold_endcard,
     last_frame,
     mix_order_audio,
+    music,
     plate_segment,
     process_audio,
     synth,
     synth_noise,
+    voice,
 )
 from bayram.newyear.typeset import FONT_DISPLAY, FONT_SERIF, FittedText, fit_text, font, text_mask
 from bayram.newyear.video import FPS, encode_frames
@@ -242,12 +244,12 @@ class Chaqqon:
         sfx = _sfx(master.parent / "sfx")
         ec = tl.total - tl.endcard
         cues = [
-            Cue(plates / "music.mp3", 0.0, 0.28),
+            music(plates / "music.mp3", 0.0),
             Cue(sfx["crash"], 0.05, 0.9),
-            *(Cue(lines[k], tl.at[k]) for k in ("voy", "intro", "search", "found", "after")),
+            *(voice(lines[k], tl.at[k]) for k in ("voy", "intro", "search", "found", "after")),
             Cue(sfx["boing"], tl.at["search"] + 0.2, 0.6),
             Cue(sfx["drum"], tl.name_at - 1.2, 0.8),
-            Cue(lines["close"], tl.at["close"]),
+            voice(lines["close"], tl.at["close"]),
             Cue(sfx["cymbal"], ec + 0.1, 0.5),
         ]
         built.append(build_bed(cues, master / "bed.wav", duration=tl.total))
@@ -295,7 +297,7 @@ class Chaqqon:
         )  # fmt: skip
         cues = [Cue(sfx["stamp"], tl.name_at - 0.05, 1.0), Cue(sfx["cymbal"], tl.name_at + 0.7)]
         if name_clip is not None:
-            cues.append(Cue(name_clip, tl.name_at + 0.1))
+            cues.append(voice(name_clip, tl.name_at + 0.1))
         audio = mix_order_audio(master / "bed.wav", cues, work / "audio.m4a", duration=tl.total)
         segments = [
             master / "hook.mp4",

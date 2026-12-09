@@ -44,8 +44,10 @@ from bayram.newyear.templates.common import (
     gold_endcard,
     last_frame,
     mix_order_audio,
+    music,
     normalize_clip,
     synth,
+    voice,
 )
 from bayram.newyear.typeset import FONT_DISPLAY, FONT_SERIF, FittedText, fit_text, font, text_mask
 from bayram.newyear.video import FPS, encode_frames
@@ -244,10 +246,10 @@ class Qorqiz:
 
         sfx = _sfx(master.parent / "sfx")
         cues = [
-            Cue(plates / "music.mp3", 1.6, 0.32),
+            music(plates / "music.mp3", 1.6),
             *(Cue(sfx["knock"], at, 0.9) for at in (0.15, 0.45, 0.75)),
             Cue(sfx["crackle"], 0.9, 0.8),
-            *(Cue(lines[k], tl.at[k]) for k in ("intro", "search", "here", "wish", "close")),
+            *(voice(lines[k], tl.at[k]) for k in ("intro", "search", "here", "wish", "close")),
             Cue(sfx["shimmer"], tl.name_at - 0.6, 0.8),
             Cue(sfx["chime"], tl.total - tl.endcard + 0.1, 0.6),
         ]
@@ -296,7 +298,10 @@ class Qorqiz:
             ),
             endcard,
         )  # fmt: skip
-        cues = [Cue(spoken or sfx["chime"], tl.name_at), Cue(master / "found.wav", found_at)]
+        cues = [
+            (voice(spoken, tl.name_at) if spoken else Cue(sfx["chime"], tl.name_at)),
+            voice(master / "found.wav", found_at),
+        ]
         audio = mix_order_audio(master / "bed.wav", cues, work / "audio.m4a", duration=tl.total)
         segments = [
             master / "hook.mp4",

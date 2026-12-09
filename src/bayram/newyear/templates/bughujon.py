@@ -46,9 +46,11 @@ from bayram.newyear.templates.common import (
     gold_endcard,
     last_frame,
     mix_order_audio,
+    music,
     plate_segment,
     synth,
     synth_noise,
+    voice,
 )
 from bayram.newyear.typeset import FONT_SERIF, FittedText, fit_text, text_mask
 from bayram.newyear.video import FPS, encode_frames
@@ -237,11 +239,11 @@ class Bughujon:
         sfx = _sfx(master.parent / "sfx")
         ws = tl.window_start
         cues = [
-            Cue(plates / "music.mp3", 0.0, 0.3),
+            music(plates / "music.mp3", 0.0),
             Cue(sfx["poof"], 0.05, 0.9),
             Cue(sfx["bells"], HOOK_S + tl.takeoff - 0.8, 0.7),
             Cue(sfx["whoosh"], HOOK_S + tl.takeoff + 0.1, 0.8),
-            *(Cue(lines[k], tl.at[k]) for k in ("intro", "wobble", "ask", "wish", "close")),
+            *(voice(lines[k], tl.at[k]) for k in ("intro", "wobble", "ask", "wish", "close")),
             Cue(sfx["shimmer"], ws + 0.1, 0.9),
             Cue(sfx["shimmer"], ws + 1.0, 0.7),
             *(Cue(sfx["pop"], tl.name_at + 2.0 + 0.45 * k, 0.5) for k in range(5)),
@@ -285,9 +287,9 @@ class Bughujon:
             ),
             endcard,
         )  # fmt: skip
-        cues = [Cue(master / "found.wav", tl.name_at + spoken_s + 0.3)]
+        cues = [voice(master / "found.wav", tl.name_at + spoken_s + 0.3)]
         if spoken is not None:
-            cues.append(Cue(spoken, tl.name_at))
+            cues.append(voice(spoken, tl.name_at))
         audio = mix_order_audio(master / "bed.wav", cues, work / "audio.m4a", duration=tl.total)
         segments = [
             master / "hook.mp4",

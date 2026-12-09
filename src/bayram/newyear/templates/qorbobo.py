@@ -46,8 +46,10 @@ from bayram.newyear.templates.common import (
     gold_endcard,
     last_frame,
     mix_order_audio,
+    music,
     normalize_clip,
     synth,
+    voice,
 )
 from bayram.newyear.typeset import FONT_SERIF, FittedText, fit_text, text_mask
 from bayram.newyear.video import FPS, encode_frames
@@ -254,12 +256,12 @@ class Qorbobo:
         sfx = _sfx(master.parent / "sfx")
         book_close_at = tl.window_start + tl.window
         cues = [
-            Cue(plates / "music.mp3", 0.0, 0.30),
+            music(plates / "music.mp3", 0.0),
             Cue(sfx["bell"], 0.25, 0.8),
-            Cue(lines["intro"], 0.35),
-            Cue(lines["book"], tl.name_at - 0.35 - durations["book"]),
+            voice(lines["intro"], 0.35),
+            voice(lines["book"], tl.name_at - 0.35 - durations["book"]),
             Cue(sfx["shimmer"], tl.name_at - 0.3, 0.9),
-            Cue(lines["outro"], book_close_at + 0.6),
+            voice(lines["outro"], book_close_at + 0.6),
             Cue(sfx["bell"], book_close_at + 1.2, 0.5),
         ]
         built.append(build_bed(cues, master / "bed.wav", duration=tl.total))
@@ -315,9 +317,9 @@ class Qorbobo:
         audio = mix_order_audio(
             master / "bed.wav",
             [
-                Cue(name_clip, tl.name_at),
+                voice(name_clip, tl.name_at),
                 Cue(sfx["thump"], tl.window_start + seal_at, 0.9),
-                Cue(master / "found.wav", found_at),
+                voice(master / "found.wav", found_at),
             ],
             work / "audio.m4a",
             duration=tl.total,

@@ -211,25 +211,102 @@ def gold_endcard(
 # --------------------------------------------------------------------------- audio
 
 
+#: Loudness targets (LUFS). Speech sits well above the music, which dips under every line.
+VOICE_LUFS: Final[float] = -16.0
+MUSIC_LUFS: Final[float] = -23.0
+#: How far the music falls while someone speaks (0.4 = to 40 %, about -8 dB), and how far the
+#: finished bed falls under the per-order name and lines (its music is already low there).
+MUSIC_DUCK: Final[float] = 0.4
+BED_DUCK: Final[float] = 0.55
+DUCK_ATTACK_S: Final[float] = 0.15
+DUCK_RELEASE_S: Final[float] = 0.35
+
+
 @dataclass(frozen=True, slots=True)
 class Cue:
-    """A sound placed at ``at`` seconds, at ``gain``."""
+    """A sound placed at ``at`` seconds, at ``gain``.
+
+    ``kind`` decides the level: a ``voice`` is brought to :data:`VOICE_LUFS` and a ``music``
+    track to :data:`MUSIC_LUFS` (``gain`` then multiplies that); ``music`` and ``bed`` dip
+    under every ``voice`` in the same mix. An ``fx`` plays at ``gain`` as it is.
+    """
 
     path: Path
     at: float
     gain: float = 1.0
+    kind: str = "fx"
+
+
+def voice(path: Path, at: float, gain: float = 1.0) -> Cue:
+    return Cue(path, at, gain, "voice")
+
+
+def music(path: Path, at: float = 0.0, gain: float = 1.0) -> Cue:
+    return Cue(path, at, gain, "music")
+
+
+_LOUDNESS: dict[tuple[str, float], float] = {}
+
+
+def loudness(path: Path) -> float:
+    """Integrated loudness of ``path`` in LUFS (ffmpeg ebur128), cached per file version."""
+    key = (str(path), path.stat().st_mtime)
+    if key not in _LOUDNESS:
+        result = subprocess.run(
+            ["ffmpeg", "-hide_banner", "-nostats", "-i", str(path), "-af", "ebur128",
+             "-f", "null", "-"],
+            capture_output=True, text=True, check=False, timeout=120,
+        )  # fmt: skip
+        values = [
+            line.split()[1] for line in result.stderr.splitlines() if line.strip().startswith("I:")
+        ]
+        try:
+            _LOUDNESS[key] = float(values[-1])
+        except (IndexError, ValueError) as exc:
+            raise RenderError(f"cannot measure the loudness of {path.name}") from exc
+    return _LOUDNESS[key]
+
+
+def _level(cue: Cue) -> float:
+    target = {"voice": VOICE_LUFS, "music": MUSIC_LUFS}.get(cue.kind)
+    if target is None:
+        return cue.gain
+    measured = loudness(cue.path)
+    if measured < -70:  # silence: leave it
+        return cue.gain
+    return cue.gain * 10 ** ((target - measured) / 20)
+
+
+def _duck_expr(spans: Sequence[tuple[float, float]], depth: float) -> str:
+    """A ``volume`` expression: 1 outside ``spans``, ``1 - depth`` inside, with short ramps."""
+    if not spans:
+        return "1"
+    a, r = DUCK_ATTACK_S, DUCK_RELEASE_S
+    ramps = [
+        f"clip(min((t-{start - a:.3f})/{a},({end + r:.3f}-t)/{r}),0,1)" for start, end in spans
+    ]
+    inside = ramps[0]
+    for ramp in ramps[1:]:
+        inside = f"max({inside},{ramp})"
+    return f"1-{depth}*{inside}"
 
 
 def _mix(inputs: Sequence[Cue], out: Path, *, duration: float, codec: Sequence[str]) -> Path:
     argv = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y"]
     for cue in inputs:
         argv += ["-i", str(cue.path)]
+    spans = [(c.at, c.at + media_seconds(c.path)) for c in inputs if c.kind == "voice"]
     parts = []
     for index, cue in enumerate(inputs):
         delay = max(0, int(cue.at * 1000))
+        duck = ""
+        if cue.kind in ("music", "bed") and spans:
+            depth = MUSIC_DUCK if cue.kind == "music" else BED_DUCK
+            # The expression runs on the delayed stream, so it sees mix time.
+            duck = f",volume='{_duck_expr(spans, depth)}':eval=frame"
         parts.append(
             f"[{index}:a]aresample={AUDIO_RATE},aformat=channel_layouts=stereo,"
-            f"volume={cue.gain},adelay={delay}|{delay}[a{index}]"
+            f"volume={_level(cue):.4f},adelay={delay}|{delay}{duck}[a{index}]"
         )
     labels = "".join(f"[a{index}]" for index in range(len(inputs)))
     graph = ";".join(parts) + (
@@ -250,7 +327,10 @@ def build_bed(cues: Sequence[Cue], out: Path, *, duration: float) -> Path:
 def mix_order_audio(bed: Path, cues: Sequence[Cue], out: Path, *, duration: float) -> Path:
     """Per order: the bed plus the name (and whatever follows it), encoded once to AAC."""
     return _mix(
-        [Cue(bed, 0.0), *cues], out, duration=duration, codec=["-c:a", "aac", "-b:a", "160k"]
+        [Cue(bed, 0.0, kind="bed"), *cues],
+        out,
+        duration=duration,
+        codec=["-c:a", "aac", "-b:a", "160k"],
     )
 
 

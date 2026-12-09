@@ -48,10 +48,12 @@ from bayram.newyear.templates.common import (
     gold_endcard,
     last_frame,
     mix_order_audio,
+    music,
     plate_segment,
     process_audio,
     synth,
     synth_noise,
+    voice,
 )
 from bayram.newyear.typeset import FONT_DISPLAY, FONT_SERIF, FittedText, fit_text, font, text_mask
 from bayram.newyear.video import FPS, encode_frames
@@ -266,11 +268,11 @@ class Mahalla:
         sfx = _sfx(master.parent / "sfx")
         ws = tl.window_start
         cues = [
-            Cue(plates / "music.mp3", 0.0, 0.26),
+            music(plates / "music.mp3", 0.0),
             Cue(sfx["crackle"], HOOK_S - 0.2, 0.8),
             Cue(sfx["tap"], HOOK_S + 0.1, 0.8),
             Cue(sfx["tap"], HOOK_S + 0.3, 0.8),
-            *(Cue(lines[k], tl.at[k]) for k in ("attn", "news", "tension", "wish", "close")),
+            *(voice(lines[k], tl.at[k]) for k in ("attn", "news", "tension", "wish", "close")),
             Cue(sfx["drum"], ws - 1.3, 0.8),
             Cue(sfx["marker"], tl.name_at - 0.25, 0.6),
             Cue(sfx["crackle"], tl.total - tl.endcard + 0.2, 0.6),
@@ -317,9 +319,9 @@ class Mahalla:
             ),
             endcard,
         )  # fmt: skip
-        cues = [Cue(master / "found.wav", found_at), Cue(sfx["applause"], found_at + 0.9, 0.7)]
+        cues = [voice(master / "found.wav", found_at), Cue(sfx["applause"], found_at + 0.9, 0.7)]
         if name_clip is not None:
-            cues.append(Cue(name_clip, tl.name_at))
+            cues.append(voice(name_clip, tl.name_at))
         audio = mix_order_audio(master / "bed.wav", cues, work / "audio.m4a", duration=tl.total)
         segments = [
             master / "hook.mp4",
