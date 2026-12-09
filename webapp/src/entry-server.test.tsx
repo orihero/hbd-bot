@@ -179,7 +179,7 @@ describe("prerender (SEO_AND_LLM_SEO_RESEARCH §5.1)", () => {
     ["prerender/index.html", "uz", "Qoʻshiq buyurtma berish — ismiga tabrik qoʻshigʻi · Bayram", "https://bayrambot.uz/"],
     ["prerender/ru/index.html", "ru", "Именная песня на заказ — в подарок, на узбекском · Bayram", "https://bayrambot.uz/ru/"],
     ["prerender/en/index.html", "en", "Personalized song gift with their name · Bayram", "https://bayrambot.uz/en/"],
-    ["prerender/uz-cyrl/index.html", "uz-Cyrl", "Исмига қўшиқ — буюртма қилинг · Bayram", "https://bayrambot.uz/uz-cyrl/"],
+    ["prerender/uz-cyrl/index.html", "uz-Cyrl", "Исмига кушик — буюртма қилинг · Bayram", "https://bayrambot.uz/uz-cyrl/"],
   ])("%s: <html lang>, title, description, canonical and OG tags", (file, lang, title, canonical) => {
     const html = page(file);
     expect(html).toContain(`<html lang="${lang}">`);
@@ -541,13 +541,13 @@ describe("occasion hubs (SEO_AND_LLM_SEO_RESEARCH §6.1)", () => {
     ],
     [
       "/uz-cyrl/tugilgan-kun",
-      "Туғилган кун табриги — исми билан қўшиқ · Bayram",
+      "Тугилган кун табриги — исми билан қўшиқ · Bayram",
       ["Неварамга", "Қизимга", "Ўғлимга", "Туғилган кун табриги аёл кишига ва эркак кишига"],
     ],
     [
       "/ru/pesnya-na-den-rozhdeniya",
       "Песня на день рождения на заказ — с именем · Bayram",
-      ["Брату (от сестры)", "Бабушке", "Внучке от бабушки и дедушки", "Девушке или парню", "Именное музыкальное поздравление с днём рождения — по имени", "Песня с днём рождения на узбекском языке"],
+      ["Брату (от сестры)", "Бабушке", "Внучке от бабушки и дедушки", "Девушке или парню", "Именное музыкальное поздравление с днём рождения", "На каком языке будет песня"],
     ],
     [
       "/en/birthday-song",
@@ -591,7 +591,7 @@ describe("occasion hubs (SEO_AND_LLM_SEO_RESEARCH §6.1)", () => {
   it.each([
     [
       "/toy",
-      "Toʻyga qoʻshiq — kelin kuyov uchun, ismi bilan · Bayram",
+      "Toʻyga qoʻshiq — kelin-kuyov uchun, ismi bilan · Bayram",
       ["Kelin-kuyov kirib kelishi uchun qoʻshiq", "Toʻyga tabrik — soʻz bilan emas, qoʻshiq bilan", "Kelin-kuyov kirib kelishiga qoʻyib bersa boʻladimi?"],
     ],
     [
@@ -602,7 +602,7 @@ describe("occasion hubs (SEO_AND_LLM_SEO_RESEARCH §6.1)", () => {
     [
       "/en/wedding-song",
       "Wedding song gift — for the couple, with a name · Bayram",
-      ["A wedding song for your brother or sister, from you", "An anniversary song for your parents"],
+      ["A wedding song for your brother or sister", "An anniversary song for your parents"],
     ],
   ])("%s carries the KEYWORD_RESEARCH_2026-12 §3.14–§3.16 title and sections", (path, title, headings) => {
     const html = page(fileFor(path));
@@ -682,14 +682,15 @@ describe("occasion hubs (SEO_AND_LLM_SEO_RESEARCH §6.1)", () => {
       expect(quoted.length).toBeLessThanOrEqual(1);
       expect(text.replace(/«[^»]*»/g, "")).not.toMatch(typedLatin);
     }
-    // Uzbek Cyrillic: the owner has not approved a misspelt title (§3.3), so the Russian-keyboard
-    // spellings appear only in the description and the first paragraph; title, H1, headings and
-    // FAQ are spelt correctly.
+    // Uzbek Cyrillic: the Russian-keyboard spellings appear in the description and the first
+    // paragraph, and (DECISIONS.md D33) in the <title> of /uz-cyrl/ and /uz-cyrl/tugilgan-kun;
+    // the H1, headings and FAQ are spelt correctly, and no page is split by spelling.
     const typedCyrillic = /(тугилган|кушик)/iu;
-    for (const config of Object.values(HUBS)) {
+    const typedTitles = new Set<string>(["birthday"]);
+    for (const [id, config] of Object.entries(HUBS)) {
       const copy = config.copy.uz_cyrl;
       if (copy === undefined) continue;
-      const allowed = [copy.description, copy.intro[0]];
+      const allowed = [copy.description, copy.intro[0], ...(typedTitles.has(id) ? [copy.title] : [])];
       for (const text of copyStrings(copy).filter((candidate) => !allowed.includes(candidate))) {
         expect(text).not.toMatch(typedCyrillic);
       }
@@ -699,7 +700,11 @@ describe("occasion hubs (SEO_AND_LLM_SEO_RESEARCH §6.1)", () => {
     for (const text of homeStrings("uz_cyrl").filter((candidate) => candidate !== firstParagraph)) {
       expect(text).not.toMatch(typedCyrillic);
     }
-    expect(page("prerender/uz-cyrl/index.html")).not.toMatch(/<(title|h1|h2)[^>]*>[^<]*(тугилган|кушик)/iu);
+    for (const file of ["prerender/uz-cyrl/index.html", "prerender/uz-cyrl/tugilgan-kun/index.html"]) {
+      const html = page(file);
+      expect(/<title>([^<]+)<\/title>/.exec(html)?.[1]).toMatch(typedCyrillic);
+      expect(html).not.toMatch(/<(h1|h2|h3)[^>]*>[^<]*(тугилган|кушик)/iu);
+    }
   });
 
   it("types no price into the copy and writes Uzbek in the site's letters", () => {
@@ -750,7 +755,7 @@ describe("wave-2 pages (KEYWORD_RESEARCH_2026-12 §4)", () => {
     const text = mainText(html);
     for (const heading of [
       "Как заказать песню на узбекском, если вы пишете по-русски",
-      "Кому дарят песню на узбекском",
+      "Кому её дарят",
       "ИИ-песня на узбекском: что получится",
     ]) {
       expect(text).toContain(heading);
@@ -764,6 +769,10 @@ describe("wave-2 pages (KEYWORD_RESEARCH_2026-12 §4)", () => {
     for (const file of ["prerender/ru/pesnya-na-den-rozhdeniya/index.html", "prerender/ru/index.html"]) {
       expect(page(file)).toMatch(/<p class="[^"]*more[^"]*"><a href="\/ru\/pesnya-na-uzbekskom"/);
     }
+    // The birthday hub hands the phrase over: no H2 there repeats the W3 H1 (§6.2).
+    expect(page("prerender/ru/pesnya-na-den-rozhdeniya/index.html")).not.toMatch(
+      /<h2[^>]*>Песня с днём рождения на узбекском языке/,
+    );
     // No translation is promised: the product shows none.
     expect(text).toContain("Перевода рядом с текстом нет.");
   });

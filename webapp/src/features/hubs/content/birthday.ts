@@ -105,11 +105,15 @@ export const BIRTHDAY: Partial<Record<Language, HubCopy>> = {
         items: [
           {
             title: "Onaga",
-            body: "«Oyijon, tugʻilgan kuningiz muborak! Sizga sogʻlik, uzoq umr va xotirjam kunlar tilayman.» «Uyimizning issiqligi — sizning mehringiz. Shu mehr hech qachon kamaymasin.» «Har bir yutugʻim ortida sizning sabr-toqatingiz turadi — rahmat.» «Bugun sizga eng chiroyli soʻzlarni aytgim keladi: siz borsiz — biz baxtlimiz.»",
+            // /onamga owns the mother greetings (KEYWORD_RESEARCH_2026-12 §6.2 "Mother").
+            body: "«Oyijon, tugʻilgan kuningiz muborak! Sizga sogʻlik, uzoq umr va xotirjam kunlar tilayman.»",
+            link: "mum",
           },
           {
             title: "Dadaga",
-            body: "«Dadajon, tugʻilgan kuningiz muborak! Siz bizning tayanchimizsiz.» «Sizga mustahkam sogʻlik va har kuni yaxshi kayfiyat tilayman.» «Bolaligimdagi har bir saboqingiz uchun rahmat — endi ularni oʻz farzandlarimga oʻrgataman.» «Siz borsiz — oilamiz mustahkam.»",
+            // /dadamga owns the father greetings (KEYWORD_RESEARCH_2026-12 §6.2 "Father").
+            body: "«Dadajon, tugʻilgan kuningiz muborak! Siz bizning tayanchimizsiz.»",
+            link: "dad",
           },
           {
             title: "Opa-singil va aka-ukaga",
@@ -188,7 +192,9 @@ export const BIRTHDAY: Partial<Record<Language, HubCopy>> = {
   uz_cyrl: {
     navLabel: "Туғилган кун қўшиғи",
     teaser: "Исми куйланган табрик — онага, дугонага, фарзандга",
-    title: "Туғилган кун табриги — исми билан қўшиқ · Bayram",
+    // DECISIONS.md D33: the title carries `тугилган` as people type it (KEYWORD_RESEARCH_2026-12
+    // §3.10, §1 #17); the H1, headings and FAQ stay correctly spelt.
+    title: "Тугилган кун табриги — исми билан қўшиқ · Bayram",
     description:
       "«Тугилган кун табриги» излаяпсизми? Яқинингиз исми куйланган қўшиқ юборинг: онага, қизга, ўғилга, неварага. Матн бепул, ёзиб олиш {price} сўм.",
     serviceName: "Туғилган кун қўшиғи исми билан",
@@ -207,7 +213,7 @@ export const BIRTHDAY: Partial<Record<Language, HubCopy>> = {
           {
             title: "Онамга",
             // Teaser + link: /uz-cyrl/onamga owns `онажоним…` (KEYWORD_RESEARCH_2026-12 §6.2).
-            body: "Онага энг яхши совға — унга раҳмат айтадиган қўшиқ. Онага атанган табрик сўзлари — алоҳида саҳифада.",
+            body: "Онага энг яхши совға — унга раҳмат айтадиган қўшиқ. Онага аталган табрик сўзлари — алоҳида саҳифада.",
             link: "mum",
           },
           {
@@ -393,13 +399,13 @@ export const BIRTHDAY: Partial<Record<Language, HubCopy>> = {
         ],
       },
       {
-        heading: "Именное музыкальное поздравление с днём рождения — по имени",
+        heading: "Именное музыкальное поздравление с днём рождения",
         paragraphs: [
           "Поздравление с днём рождения по имени чаще всего ищут в видео: готовые ролики, где имя вставлено в общий для всех текст или прочитано диктором. Именное поздравление от Bayram устроено иначе: имя поют в песне, написанной для одного человека, — вместе с его привычками, словечками и вашими пожеланиями. Такое музыкальное поздравление отправляют в Telegram или скачивают в MP3.",
         ],
       },
       {
-        heading: "Песня с днём рождения на узбекском языке",
+        heading: "На каком языке будет песня",
         // Shrunk to two sentences and a link now that /ru/pesnya-na-uzbekskom owns the phrase
         // (KEYWORD_RESEARCH_2026-12 §6.2 "Uzbek-language RU page").
         paragraphs: [

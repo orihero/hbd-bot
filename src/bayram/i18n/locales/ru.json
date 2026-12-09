@@ -143,7 +143,7 @@
   "web.landing.telegram.body": "@{bot} — та же песня, прямо в чате.",
   "web.landing.telegram.cta": "Открыть в Telegram",
   "web.seo.home.title": "Именная песня на заказ — в подарок, на узбекском · Bayram",
-  "web.seo.home.description": "Именная песня на заказ с именем близкого человека — в подарок на свадьбу, юбилей или просто так. Текст — бесплатно, запись — {price} сум.",
+  "web.seo.home.description": "Именная песня на заказ для близкого человека — в подарок на свадьбу, юбилей или просто так. Текст — бесплатно, запись — {price} сум.",
   "web.seo.home.service_name": "Персональная песня с именем на заказ",
   "web.seo.robot_alt": "Робот Bayram и надпись @bayram_uzbot",
   "web.not_found.title": "Такой страницы нет",

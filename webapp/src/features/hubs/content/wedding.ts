@@ -21,9 +21,9 @@ export const WEDDING: Partial<Record<Language, HubCopy>> = {
   uz_latn: {
     navLabel: "Toʻyga qoʻshiq",
     teaser: "Kelin-kuyovga atalgan, ismi kuylangan sovgʻa",
-    title: "Toʻyga qoʻshiq — kelin kuyov uchun, ismi bilan · Bayram",
+    title: "Toʻyga qoʻshiq — kelin-kuyov uchun, ismi bilan · Bayram",
     description:
-      "Kelin kuyov uchun qoʻshiq — ismi kuylangan toʻy sovgʻasi: doʻstlardan, opa-singildan, ota-onadan. Matnni bepul koʻrasiz, yozib olish {price} soʻm.",
+      "Kelin-kuyov uchun qoʻshiq — ismi kuylangan toʻy sovgʻasi: doʻstlardan, opa-singildan, ota-onadan. Matnni bepul koʻrasiz, yozib olish {price} soʻm.",
     serviceName: "Toʻy uchun shaxsiy qoʻshiq",
     eyebrow: "Toʻy sovgʻasi",
     h1: "Toʻyga qoʻshiq — kelin-kuyov ismi bilan",
@@ -152,7 +152,7 @@ export const WEDDING: Partial<Record<Language, HubCopy>> = {
         ],
       },
       {
-        heading: "Кто дарит такую песню",
+        heading: "Кому и от кого дарят песню на свадьбу",
         items: [
           {
             title: "Дочери от мамы",
@@ -260,9 +260,9 @@ export const WEDDING: Partial<Record<Language, HubCopy>> = {
         ],
       },
       {
-        heading: "A wedding song for your brother or sister, from you",
+        heading: "A wedding song for your brother or sister",
         paragraphs: [
-          "At an Uzbek wedding — a toʻy — the family gives the couple something personal. A song from a brother or sister, with the name sung and the childhood you shared in the lyrics, is a gift nobody else can give. Put their name in the name field and a few memories in the note.",
+          "At an Uzbek wedding — a toʻy — the family gives the couple something personal. A song from you, with their name sung and your shared childhood in the lyrics, is a gift nobody else can give. Put their name in the name field and a few memories in the note.",
         ],
       },
       {

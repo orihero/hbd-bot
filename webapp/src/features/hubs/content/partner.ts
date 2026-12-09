@@ -79,7 +79,7 @@ export const SWEETHEART: Partial<Record<Language, HubCopy>> = {
       {
         heading: "Sevgilimga sovgʻa: nega qoʻshiq",
         paragraphs: [
-          "Qoʻshiq Telegramga keladi: uni uchrashuvda telefondan qoʻyib berasiz, xabar qilib yuborasiz yoki MP3 qilib saqlab qoʻyasiz. Uzoqda boʻlsangiz ham, sovgʻa oʻsha kuniyoq yetib boradi.",
+          "Qoʻshiq Telegramga keladi: uni uchrashuvda telefondan qoʻyib berasiz, xabar qilib yuborasiz yoki MP3 qilib saqlab qoʻyasiz. Uzoqda boʻlsangiz ham, qoʻshiqni Telegram orqali yuborishingiz mumkin.",
           "Eng yaxshi qoʻshiqlar aniq tafsilotlardan chiqadi: «ertalab choyni doim menga birinchi quyadi», «metroda tanishganmiz», «mushugimizni hammadan ortiq yaxshi koʻradi». Ikki-uchta shunday gap umumiy tilaklardan koʻra koʻproq ish beradi.",
         ],
       },
@@ -216,7 +216,7 @@ export const WIFE: Partial<Record<Language, HubCopy>> = {
     teaser: "Песня-подарок жене с её именем",
     title: "Песня жене на день рождения — от мужа, с именем · Bayram",
     description:
-      "Песня жене на день рождения от мужа — с её именем и вашими словами: на день рождения, годовщину или 8 Марта. Текст бесплатно, запись {price} сум.",
+      "Песня жене от мужа — с её именем и вашими словами: на день рождения, годовщину или 8 Марта. Текст бесплатно, запись {price} сум.",
     serviceName: "Песня жене в подарок от мужа",
     eyebrow: "Подарок жене",
     h1: "Песня жене на день рождения — с её именем",

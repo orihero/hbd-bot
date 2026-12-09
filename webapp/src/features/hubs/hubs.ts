@@ -243,7 +243,7 @@ export function updatedLine(language: Language, isoDate: string): string {
     case "uz_latn":
       return `Yangilangan: ${date.year}-yil ${date.day}-${date.month}`;
     case "uz_cyrl":
-      return `Янгиланган: ${date.year} йил ${date.day} ${date.month}`;
+      return `Янгиланган: ${date.year}-йил ${date.day}-${date.month}`;
     case "ru":
       return `Обновлено ${date.day} ${date.month} ${date.year} г.`;
     case "en":

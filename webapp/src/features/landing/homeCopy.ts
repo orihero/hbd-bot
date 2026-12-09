@@ -53,8 +53,9 @@ export const HOME_COPY: Readonly<Record<Language, HomeCopy>> = {
     ],
   },
 
-  // §3.3: the home owns the bare `исмига кушик` (§6.2). The owner has not approved a misspelt
-  // title, so the typed spelling appears only in the description and the first paragraph.
+  // §3.3: the home owns the bare `исмига кушик` (§6.2). DECISIONS.md D33: the <title>
+  // (`web.seo.home.title`) uses that typed spelling; the description and the first paragraph
+  // quote it once, and the headings and FAQ below stay correctly spelt.
   uz_cyrl: {
     sections: [
       {
@@ -69,7 +70,7 @@ export const HOME_COPY: Readonly<Record<Language, HomeCopy>> = {
         // (KEYWORD_RESEARCH_2026-12 §1 #19, §3.3, §4 W1). Remove or shrink it in January.
         heading: "Янги йил табриги 2027 — исми билан қўшиқ",
         paragraphs: [
-          "Бу йил Янги йил табригини одатдаги расм ёки шеър билан эмас, яқинингиз исми куйланган қўшиқ билан юборинг. Исмни ва у ҳақда бир-икки оғиз гап ёзасиз, изоҳга эса «Янги йил» деб қўшасиз — қўшиқ қайси кун учун эканини шундан билади. Матнни ёзиб олишдан олдин бепул ўқийсиз.",
+          "Бу йил Янги йил табригини одатдаги расм ёки шеър билан эмас, яқинингиз исми куйланган қўшиқ билан юборинг. Исмни ва у ҳақда бир-икки оғиз гап ёзасиз, изоҳга эса «Янги йил» деб қўшасиз — қўшиқ қайси кун учун эканини шундан биламиз. Матнни ёзиб олишдан олдин бепул ўқийсиз.",
           "Табрик сўзлари керак бўлса, қуйидагилардан бирини изоҳга ёзинг — қўшиқ матни шу сўзлар асосида ёзилади.",
         ],
         items: [
@@ -84,7 +85,7 @@ export const HOME_COPY: Readonly<Record<Language, HomeCopy>> = {
           },
           {
             title: "Акажонимга",
-            body: "«Акажон, Янги йилингиз билан! Ҳар доим ёнимда бўлганингиз учун раҳмат — 2027 йил сизга омад олиб келсин.»",
+            body: "«Акажон, Янги йилингиз билан! Ҳар доим ёнимда бўлганингиз учун раҳмат — 2027-йил сизга омад олиб келсин.»",
           },
           {
             title: "Қудамга",

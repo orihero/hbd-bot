@@ -137,15 +137,16 @@ export const MUM: Partial<Record<Language, HubCopy>> = {
 
   // KEYWORD_RESEARCH_2026-12 §4 W11: the Cyrillic mirror of /onamga. It owns `онажоним тугилган
   // кунингиз билан` (taken over from /uz-cyrl/tugilgan-kun, §6.2 "Mother, uz-Cyrl"). The typed
-  // spelling appears only in the description and the first paragraph (§3.3 fallback: the owner
-  // has not approved a misspelt title); everything else is spelt correctly, in the сиз form.
+  // spelling appears only in the description and the first paragraph; everything else, the title
+  // included, is spelt correctly, in the сиз form. DECISIONS.md D33 would allow the typed
+  // spelling in the title, but it was applied only to /uz-cyrl/ and /uz-cyrl/tugilgan-kun.
   uz_cyrl: {
     navLabel: "Онамга қўшиқ",
     teaser: "Онага раҳмат айтадиган, исми куйланган қўшиқ",
     title: "Онамга қўшиқ — онажоним, туғилган кунингиз билан · Bayram",
     description:
       "«Онажоним тугилган кунингиз билан» — онангиз исми куйланган қўшиқ: туғилган кун, 8 Март ёки шунчаки раҳмат учун. Матн бепул, ёзиб олиш {price} сўм.",
-    serviceName: "Онага атанган шахсий қўшиқ",
+    serviceName: "Онага аталган шахсий қўшиқ",
     eyebrow: "Онага совға",
     h1: "Онамга қўшиқ — туғилган кун ва 8 Март учун",
     lead: "Болалигингизда онангиз сизга алла айтган. Энди навбат сизда.",

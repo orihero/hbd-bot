@@ -75,7 +75,7 @@ export const DAD: Partial<Record<Language, HubCopy>> = {
           },
           {
             title: "Tilak bildirish uchun",
-            body: "«Sizga mustahkam sogʻlik, uzoq umr va xotirjam kunlar tilayman.» «Nevaralaringizning quvonchini koʻrib yuring.» «Tugʻilgan kuning bilan, dadajon — kulging uyimizdan arimasin!»",
+            body: "«Sizga mustahkam sogʻlik, uzoq umr va xotirjam kunlar tilayman.» «Nevaralaringizning quvonchini koʻrib yuring.» «Tugʻilgan kuningiz bilan, dadajon — kulgingiz uyimizdan arimasin!»",
           },
         ],
       },
@@ -135,11 +135,11 @@ export const DAD: Partial<Record<Language, HubCopy>> = {
         items: [
           {
             title: "От дочери",
-            body: "Дочери часто ищут песню папе «до слёз». Трогают не громкие слова, а настоящие детали: как он учил кататься на велосипеде, что говорил перед экзаменом, как ждал вас у школы. Хороши акустическая баллада или узбекская эстрада, женский голос.",
+            body: "Песня от дочери может тронуть папу до слёз — и трогают в ней не громкие слова, а настоящие детали: как он учил кататься на велосипеде, что говорил перед экзаменом, как ждал вас у школы. Хороши акустическая баллада или узбекская эстрада, женский голос.",
           },
           {
             title: "От сына",
-            body: "Сыновья редко говорят отцу тёплые слова — песня скажет их за вас. Напишите, чему он вас научил и чем вы с ним гордитесь; выберите мужской голос и ретро-эстраду.",
+            body: "Сыновья редко говорят отцу тёплые слова — песня скажет их за вас. Напишите, чему он вас научил и за что вы им гордитесь; выберите мужской голос и ретро-эстраду.",
           },
           {
             title: "От всей семьи",
