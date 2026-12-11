@@ -409,17 +409,17 @@ def _clocks_read_by_a_sweep() -> set[str]:
         for element in clause.get_children(column_collections=False):
             read.update(_columns_of(element))
         read.update(_columns_of(clause))
-    # ``newyear_cards.expires_at`` (revision 0046, NEW_YEAR_CARDS_SPEC §3.2) is swept by the
+    # ``newyear_cards.expires_at`` (revision 0048, NEW_YEAR_CARDS_SPEC §3.2) is swept by the
     # worker's card pass (``bayram.runtime.retention_job.sweep_newyear_cards``), not by
     # ``purge_expired``: a card row may only be deleted after its files are, so the pass is
     # file-first and lives beside the storage deletes. Its predicate is read from the SAME
     # function that pass runs, so this stays derived rather than hand-kept.
     read.update(_columns_of(expired_cards_predicate(NOW)))
-    # The name-video tables (revision 0047, NEW_YEAR_NAME_VIDEO_SPEC §3.2), on the same
+    # The name-video tables (revision 0049, NEW_YEAR_NAME_VIDEO_SPEC §3.2), on the same
     # file-first argument: ``bayram.runtime.retention_job.sweep_name_videos`` runs these two.
     read.update(_columns_of(expired_videos_predicate(NOW)))
     read.update(_columns_of(expired_media_predicate(NOW)))
-    # The paid-extra offers (revision 0048, NEW_YEAR_NAME_VIDEO_SPEC §10.7), swept in the same
+    # The paid-extra offers (revision 0050, NEW_YEAR_NAME_VIDEO_SPEC §10.7), swept in the same
     # worker pass (``bayram.db.name_video_purchases.sweep_purchases``).
     read.update(_columns_of(lapsed_offers_predicate(NOW)))
     return {name for name in read if name.endswith("expires_at")}

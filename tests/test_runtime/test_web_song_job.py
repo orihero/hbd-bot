@@ -35,6 +35,8 @@ from bayram.app.ordering.queued import (
     decode_outcome,
     encode_request,
 )
+from bayram.commerce.reader import CommerceSettingsReader
+from bayram.commerce.settings import CommerceSettings, commerce_defaults
 from bayram.config import Settings
 from bayram.contracts import (
     Genre,
@@ -464,3 +466,57 @@ async def test_a_failed_render_gives_the_credit_back(container: AppContainer) ->
 
     assert summary.get("is_delivered") is not True
     assert await _songs(container) == 1
+
+
+# ---------------------------------------------------------------------------
+# Live commerce settings (DECISIONS.md D34)
+# ---------------------------------------------------------------------------
+class _Reader:
+    """A ``CommerceSettingsReader`` stand-in: one snapshot, and a count of the reads."""
+
+    def __init__(self, snapshot: CommerceSettings) -> None:
+        self.snapshot = snapshot
+        self.reads = 0
+
+    async def current(self) -> CommerceSettings:
+        self.reads += 1
+        return self.snapshot
+
+
+def _live(container: AppContainer, **changes: Any) -> tuple[AppContainer, _Reader]:
+    snapshot = dataclasses.replace(commerce_defaults(container.settings), version=1, **changes)
+    reader = _Reader(snapshot)
+    return dataclasses.replace(container, commerce=reader), reader  # type: ignore[arg-type]
+
+
+async def test_the_build_wires_one_live_reader(container: AppContainer) -> None:
+    assert isinstance(container.commerce, CommerceSettingsReader)
+    assert container.services().commerce is container.commerce
+
+
+async def test_the_paywall_gate_reads_the_live_settings_once(container: AppContainer) -> None:
+    live, reader = _live(container, song_price_minor=2_000_000)
+    draft_id = await _stored(live)
+    queue = _Queue()
+
+    reason, _ = await _run(live, queue, _payload(draft_id))
+
+    assert reason == SongStartReason.NO_BALANCE.value
+    assert reader.reads == 1
+    assert queue.jobs == []
+
+
+async def test_a_song_off_for_sale_still_renders_a_credit_already_held(
+    container: AppContainer,
+) -> None:
+    """The sale switch stops SELLING; it never takes away a song somebody already holds."""
+    live, reader = _live(container, song_sale_enabled=False)
+    await _grant(live)
+    draft_id = await _stored(live)
+    queue = _Queue()
+
+    reason, _ = await _run(live, queue, _payload(draft_id))
+
+    assert reason == SongStartReason.STARTED.value
+    assert reader.reads == 1
+    assert len(queue.jobs) == 1

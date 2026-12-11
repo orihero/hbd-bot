@@ -64,7 +64,7 @@ from bayram.bot.handlers.common import Event, error_text, present, show_step
 from bayram.bot.i18n import translate
 from bayram.bot.keyboards import checkout_keyboard
 from bayram.bot.middleware import resolve_language
-from bayram.bot.pricing import CheckoutOffer
+from bayram.bot.pricing import CheckoutOffer, Pricing
 from bayram.bot.screens import Screen
 from bayram.bot.states import WizardStep
 from bayram.contracts import Err, Language, Result
@@ -123,7 +123,12 @@ async def show_balance(event: Event, state: FSMContext, deps: BotDeps) -> None:
     language = await resolve_language(state)
     user = event.from_user
     balance = None if user is None else await _read(deps, user.id)
-    offer = build_offer(balance, deps, enabled_rails=await _enabled_rails(deps))
+    offer = build_offer(
+        balance,
+        deps,
+        enabled_rails=await _enabled_rails(deps),
+        pricing=await deps.live_pricing(),
+    )
     markup = None
     if offer is not None and offer.is_paywalled and offer.rails:
         # No rail may sell (every one switched off) means no keyboard at all rather than a
@@ -154,13 +159,15 @@ async def show_confirm(event: Event, state: FSMContext, deps: BotDeps, draft: Wi
     # Read the owner's rail switches BEFORE ``show_step``, once, so the screen is drawn from
     # values and not from ports (see :class:`~bayram.bot.pricing.CheckoutOffer`).
     enabled_rails = await _enabled_rails(deps)
+    # The operator's live price and sale switch, read ONCE for this screen like the rails.
+    pricing = await deps.live_pricing()
     await show_step(
         event,
         state,
         draft,
         WizardStep.CONFIRM,
         credits_note=_confirm_note(balance, deps, draft.ui_language),
-        offer=build_offer(balance, deps, enabled_rails=enabled_rails),
+        offer=build_offer(balance, deps, enabled_rails=enabled_rails, pricing=pricing),
     )
 
 
@@ -169,6 +176,7 @@ def build_offer(
     deps: BotDeps,
     *,
     enabled_rails: tuple[str, ...] | None = None,
+    pricing: Pricing | None = None,
 ) -> CheckoutOffer | None:
     """What this account may buy, or ``None`` for "draw the screen this bot drew yesterday".
 
@@ -212,10 +220,17 @@ def build_offer(
     wired rail"; the offer's ``rails`` are the wired rails in wired order filtered by it, or
     ``("stub",)`` on a deployment that wires none. An EMPTY result is a real answer — every
     rail switched off — and the paywall then draws no price button (``DECISIONS.md D28``).
+
+    ``pricing`` is the LIVE catalogue, read by the caller with ``BotDeps.live_pricing`` for
+    the same reason the rails are: this function stays synchronous. ``None`` falls back to
+    ``deps.pricing``, and the two agree there — ``live_pricing`` answers ``None`` only on a
+    deployment that does not sell, where ``deps.pricing`` is not offered either. A song the
+    operator switched off for sale draws no button (``DECISIONS.md D34``).
     """
-    pricing = deps.pricing if deps.purchases is not None else None
+    catalogue = deps.pricing if pricing is None else pricing
+    offered = catalogue if deps.purchases is not None else None
     return catalog_build_offer(
-        balance, pricing, wired_rails=deps.checkout_rails, enabled_rails=enabled_rails
+        balance, offered, wired_rails=deps.checkout_rails, enabled_rails=enabled_rails
     )
 
 

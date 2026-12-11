@@ -7,8 +7,9 @@ can change:
 * **occasions** are ``OFFERED_OCCASIONS``, so a retired one (the legacy
   ``Occasion.TEACHERS_DAY``) is never offered; genres and voices are the bot's own lists
   (``bayram.app.catalog.choices``);
-* **the price is soʻm, from ``DomainSettings``** — the same ``Pricing`` the bot quotes, the
-  single song only. No Stars price, no plan on the web (owner decisions §0);
+* **the price is soʻm, from ``DomainSettings`` overlaid with the operator's live commerce
+  settings** (DECISIONS.md D34) — the same ``Pricing`` the bot quotes, the single song only,
+  with ``forSale`` for its sale switch. No Stars price, no plan on the web (owner decisions §0);
 * **the rail is Rahmat, alone** (DECISIONS.md D30);
 * **``features``** says which seasonal surfaces the SPA may show in its always-visible chrome
   (header link, landing section, Mini App tile): ``newyearCards`` when the cards are wired and
@@ -40,6 +41,7 @@ __all__ = [
     "build_catalog_router",
     "catalog_body",
     "features_body",
+    "live_web_pricing",
 ]
 
 CATALOG_ROUTE: Final[str] = "/api/catalog"
@@ -57,10 +59,27 @@ def features_body(container: WebApiContainer) -> dict[str, bool]:
     }
 
 
-def catalog_body(container: WebApiContainer) -> dict[str, Any]:
-    """The catalog as JSON. Pure over the container's settings."""
+async def live_web_pricing(container: WebApiContainer) -> Pricing:
+    """The web's catalogue RIGHT NOW: this process's env overlaid with the operator's settings.
+
+    One read through the container's TTL-cached reader (DECISIONS.md D34), which never raises
+    — an unreadable store is its last good snapshot, then env, never a price of 0. No reader
+    wired (a hand-built container) is env alone, as before.
+    """
     settings = container.settings
-    pricing = Pricing.from_settings(settings)
+    if container.commerce is None:
+        return Pricing.from_settings(settings)
+    return Pricing.from_commerce(settings, await container.commerce.current())
+
+
+async def catalog_body(container: WebApiContainer) -> dict[str, Any]:
+    """The catalog as JSON, priced from ONE live read (:func:`live_web_pricing`).
+
+    ``price.forSale`` is the operator's sale switch for the song: false means the SPA shows
+    the price and no pay button (spending a credit already held still works).
+    """
+    settings = container.settings
+    pricing = await live_web_pricing(container)
     languages = [language.value for language in SUPPORTED_LANGUAGES]
     return {
         "occasions": [occasion.value for occasion in OFFERED_OCCASIONS],
@@ -72,6 +91,7 @@ def catalog_body(container: WebApiContainer) -> dict[str, Any]:
             "amountMinor": pricing.single_amount_minor,
             "amount": pricing.single_amount,
             "currency": pricing.currency,
+            "forSale": pricing.is_single_sold,
         },
         "rails": [WEB_RAIL],
         "limits": {
@@ -93,6 +113,6 @@ def build_catalog_router() -> APIRouter:
     @router.get(CATALOG_ROUTE)
     async def get_catalog(request: Request) -> dict[str, Any]:
         container: WebApiContainer = request.app.state.container
-        return catalog_body(container)
+        return await catalog_body(container)
 
     return router

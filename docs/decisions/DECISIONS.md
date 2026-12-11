@@ -809,6 +809,36 @@ The H1, every heading, the FAQ (which the FAQPage JSON-LD quotes word for word) 
 
 **Known weaknesses.** (1) A careful Uzbek reader sees a misspelt title in the results and in the browser tab. (2) Nothing alarms on the trigger. Someone must look at GSC's query report for these two pages.
 
+### D34 — Prices, sale switches and a new-user welcome gift are owner-editable in the panel, stored in Postgres and read through a 10-second cache
+
+*(Requested by the owner 2026-12-09. Built on `feat/runtime-settings`.)*
+
+**Decision.** The owner can change, from the admin panel and without a restart, the song's price, whether the song is on sale, and a **welcome gift** of N free song credits for new users (off by default; N from 1 to 5). Keys for the postcard (price, on sale) and the New Year name video (on, price in credits) exist and are editable now; their branches read them when they merge.
+
+1. **Storage: Postgres, not Redis.** One append-only table, `commerce_settings_versions` (migration 0047). Each save inserts the next version; the newest is in force; `UNIQUE(version)` turns two owners saving from the same base into a 409, not a lost write. Money settings must survive `FLUSHDB` and eviction (ADMIN_PANEL_PLAN §8.2), which the music and rail switches, as Redis keys, do not.
+2. **Env fallback, key by key.** A version stores only the keys an operator has set. An absent key keeps using the reading process's env value, so this release changes nothing until somebody saves. A stored value that is the wrong type or out of bounds falls back to env for that key and logs an ERROR. Write bounds: prices 1 000 to 1 000 000 soʻm in whole soʻm; credits 0 to 5; daily cap 1 to 10 000. A price can therefore never resolve to 0.
+3. **Propagation: a 10-second TTL per process.** The bot, worker and webapi each hold one `CommerceSettingsReader`. A cache hit costs nothing. On a database error a process keeps its last good snapshot, or with none its env values, and never falls back to free. The admin process reads fresh on every request. There is no pub/sub: a change reaches every process within about 10 seconds, and the panel says so.
+4. **One point of sale.** The live price is read when the customer presses pay (`CheckoutService.start`) and becomes the payment intent's amount. Rahmat, Payme and checkout.uz already charge and settle by the intent, so no rail code changes. An intent already open keeps its amount until it expires. The render gate's amount only authorises a credit, not money, and stays on env.
+5. **The postcard and name-video switches are AND-gated with boot-time wiring.** An override can switch a wired feature off, never turn on a feature the host did not wire (`overlay_settings`). A name-video price above 0 keeps name videos off until paid name videos ship (NEW_YEAR_NAME_VIDEO_SPEC §2.4), and the panel warns about it.
+6. **Welcome gift rules.** One ledger grant per Telegram account for ever, key `grant:welcome:{telegram_user_id}`, reason `welcome_grant` (promotional liability, never revenue). It is claimed on the bot's first language choice, on web sign-in and on Mini App sign-in, all through one function. Only accounts whose `users` row was created after the switch was last turned on qualify; blocked accounts and accounts with any ledger history are excluded; a soft per-UTC-day cap (default 300) bounds it. `/forget` keeps the idempotency key, so erasing an account cannot replay the gift; toggling the switch or changing N never re-gifts anyone.
+7. **Who may change it.** Reading is every role. Saving is the owner only, with a step-up (`commerce.write` on the subject `commerce`), a reason code, a base version and one `CONFIG_COMMIT` audit row naming the changed keys and the version. `CONFIG_WRITE` is not used: its FRESH cell (max age 0) cannot be satisfied by the panel's two-request step-up flow.
+
+**Risk accepted.** The owner asked for the welcome gift on 2026-12-09, knowing that one person can open several Telegram accounts and collect it on each. That multi-account abuse risk is accepted. It is bounded by the per-day cap, N ≤ 5, and the "new accounts only" rule, and it is not eliminated. The gift ships **off**, so it costs nothing until the owner switches it on in the panel.
+
+**Reasoning.** Prices changed by editing three env files by hand and restarting (webapi.env is mirrored by hand), and the panel's Finances card was blank whenever the mirror was missing. A database row closes both: one source of truth, readable by every process, auditable, and versioned so "what did a song cost on 3 March?" has an answer.
+
+**Fallback.** Downgrade migration 0047: every process returns to its env values within 10 seconds, with the welcome gift off. To stop only the gift, switch it off in the panel; no gift is ever taken back.
+
+**Switch trigger.** Move to push invalidation (pub/sub) if a 10-second window between a price change and every process seeing it becomes a support problem. Tighten the welcome gift (phone verification, a lower cap) if `welcome_grant` rows per day approach the cap on days with no campaign, or if welcome credits are spent by accounts that never order again at a rate the owner considers abuse.
+
+**Cost.** One small table, one indexed read per process every 10 seconds, one ledger grant per new account while the gift is on.
+
+**Confidence.** HIGH on storage, bounds, fallback and audit (tested on SQLite and Postgres). MEDIUM on the welcome gift's abuse resistance: throwaway Telegram accounts remain the residual risk, bounded by the daily cap.
+
+**Reversibility.** CHEAP. Revert any key to its env default in the panel, or downgrade 0047. Credits already given stay given.
+
+**Known weaknesses.** (1) For up to 10 s after a save, processes can quote different prices; money stays correct because the intent's amount is charged and shown on the last screen before payment. (2) Until an operator saves a price, each process still uses its own env, so web and bot can disagree as they could before. (3) The SEO-prerendered price stays at the build's value until the next release. (4) Concurrent welcome claims can overshoot the daily cap by the number in flight. (5) The settings history has no retention clock; it holds no personal data.
+
 ---
 
 ## 5. Fastest path to a paying bot

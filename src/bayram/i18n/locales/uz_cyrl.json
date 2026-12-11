@@ -239,6 +239,10 @@
   "web.checkout.incomplete": "Аввал сўзларни тасдиқланг.",
   "web.checkout.preview_locked": "Тўловдан сўнг эшитасиз",
   "web.checkout.no_draft": "Қоралама топилмади. Қўшиқни бошидан бошлаймиз.",
+  "web.welcome_gift": {
+    "one": "🎁 Танишув совғаси: балансингизда {count} та бепул қўшиқ бор. Биринчисини яратинг!",
+    "other": "🎁 Танишув совғаси: балансингизда {count} та бепул қўшиқ бор. Биринчисини яратинг!"
+  },
   "web.checkout.balance.line": "Балансингизда: {count} та қўшиқ",
   "web.checkout.balance.use": "🎁 Балансдан 1 та қўшиқни ишлатиш",
   "web.checkout.balance.starting": "Қўшиқ бошланмоқда…",
@@ -314,6 +318,7 @@
   "web.common.help": "Ёрдам",
   "web.common.price": "{price} сўм",
   "web.common.one_song": "Битта қўшиқ",
+  "web.common.off_sale": "Ҳозирча қўшиқ сотилмаяпти. Балансингизда қўшиқ бўлса, ундан фойдаланишингиз мумкин.",
 
   "web.share_sheet.title": "Очиқ ҳавола",
   "web.share_sheet.toggle": "Очиқ ҳавола яратиш",

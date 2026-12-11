@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from typing import Final
+from typing import TYPE_CHECKING, Final
 
 from bayram.app.erasure import ErasureArm
 from bayram.app.services import AppServices
@@ -42,6 +42,12 @@ from bayram.namevideo.service import VideoPorts
 from bayram.pipeline.ports import ContentWriter
 from bayram.support import SupportTicketStore
 from bayram.user_profiles import UserProfileStore
+
+if TYPE_CHECKING:
+    # Annotation-only: ``bayram.commerce.reader`` loads the DB stack, and the handlers that
+    # import this module are imported by tests that wire neither port.
+    from bayram.commerce.ports import WelcomeCreditClaimer
+    from bayram.commerce.reader import CommerceSettingsReader
 
 __all__ = ["BotDeps", "DEPS_KEY"]
 
@@ -336,6 +342,16 @@ class BotDeps:
     namevideo_ports: VideoPorts | None = None
     namevideo_policy: NameVideoPolicy | None = None
     namevideo_offer: OfferReader | None = None
+    #: The operator's LIVE commerce settings — the song price and its sale switch, edited in
+    #: the admin panel (``DECISIONS.md D34``) — behind a per-process TTL cache. Read once per
+    #: press through :meth:`live_pricing`; never cached on this frozen container, which is why
+    #: ``pricing`` above is now only the boot-time fallback. ``None`` (every ``BotDeps`` built
+    #: outside ``bayram.main``) prices from ``pricing`` exactly as before. TRAILING and
+    #: DEFAULTED.
+    commerce: CommerceSettingsReader | None = None
+    #: Grants the new-user welcome credits on the first language choice (``DECISIONS.md D34``).
+    #: ``None`` means no welcome gift is ever claimed from the bot. TRAILING and DEFAULTED.
+    welcome_credits: WelcomeCreditClaimer | None = None
 
     @classmethod
     def from_services(
@@ -358,6 +374,7 @@ class BotDeps:
         newyear_policy: NewYearCardPolicy | None = None,
         namevideo_queue: VideoQueue | None = None,
         namevideo_policy: NameVideoPolicy | None = None,
+        welcome_credits: WelcomeCreditClaimer | None = None,
     ) -> BotDeps:
         """The bot's dependencies: the domain half from ``services``, the Telegram half given.
 
@@ -429,6 +446,8 @@ class BotDeps:
             namevideo_ports=namevideo_ports,
             namevideo_policy=namevideo_policy if namevideo_ports is not None else None,
             namevideo_offer=offer if namevideo_ports is not None else None,
+            commerce=services.commerce,
+            welcome_credits=welcome_credits,
         )
 
     @property
@@ -487,7 +506,17 @@ class BotDeps:
             intents=self.intents,
             checkout_rails=self.checkout_rails,
             rail_enabled=self.rail_enabled_reader,
+            commerce=self.commerce,
         )
+
+    async def live_pricing(self) -> Pricing | None:
+        """What a checkout quotes RIGHT NOW, or ``None`` when this deployment does not sell.
+
+        ``AppServices.live_pricing`` over these deps: the boot-time ``pricing`` when no
+        commerce reader is wired, otherwise the env catalogue overlaid with the operator's
+        live settings. Never raises — the reader serves the last good snapshot, then env.
+        """
+        return await self.app_services.live_pricing()
 
     async def enabled_rails(self) -> tuple[str, ...]:
         """The wired rails the owner's switch currently allows, in wired order.

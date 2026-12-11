@@ -80,6 +80,8 @@ from bayram.cards.policy import NewYearCardPolicy, resolve_newyear_card_policy
 from bayram.cards.queue import ArqCardQueue
 from bayram.cards.service import CardPorts
 from bayram.cards.text import DenylistModerator
+from bayram.commerce.reader import CommerceSettingsReader
+from bayram.commerce.settings import commerce_defaults
 from bayram.contracts import PaymentProvider, Storage
 from bayram.db.base import utc_now
 from bayram.db.credits import SqlCreditLedger
@@ -201,6 +203,11 @@ class WebApiContainer:
     #: ``POST /api/checkout/credit``: this process never writes a credit and never persists an
     #: order itself. ``None``: that route answers 503.
     song_starter: SongStarter | None = None
+    # -- live commerce settings (DECISIONS.md D34) --
+    #: The operator's price and sale switch behind this process's TTL cache, read once per
+    #: ``GET /api/catalog`` and ``POST /api/checkout``. Built ONCE at boot, defaulted to this
+    #: process's env. ``None`` (a hand-built container) prices from env exactly as before.
+    commerce: CommerceSettingsReader | None = None
 
     @property
     def limiter(self) -> WebLimiter | None:
@@ -413,4 +420,5 @@ async def build_webapi_container(
         song_starter=QueuedSongStarter(
             queue, job_for=lambda job_id: Job(job_id, queue), wait_s=DEFAULT_SONG_WAIT_S
         ),
+        commerce=CommerceSettingsReader(session_factory, commerce_defaults(settings)),
     )

@@ -245,11 +245,16 @@ async def _start(ctx: Mapping[str, Any], payload: object) -> dict[str, Any]:
         queue=_LibraryQueue(ArqOrderSubmitter(redis, container.repository)),
         payment=container.payment,
         clock=utc_now,
+        # The RENDER gate's quote, deliberately still the env price: it authorises a CREDIT
+        # debit against the no-op provider, never money, so the operator's live price has
+        # nothing to change here (DECISIONS.md D34).
         amount_minor=settings.single_song_price_minor,
         currency=settings.kit_currency,
         meter=container.credits,
         sells=True,
-        pricing=Pricing.from_settings(settings),
+        # The live catalogue, read once for this job (DECISIONS.md D34). It feeds only the
+        # paywall second line, which reads the balance alone.
+        pricing=await _live_pricing(container),
         wired_rails=_WIRED_RAILS,
     )
     outcome = await service.confirm(
@@ -265,6 +270,16 @@ async def _start(ctx: Mapping[str, Any], payload: object) -> dict[str, Any]:
         if outcome.order.id != request.order_id:  # pragma: no cover - same draft, same UUID5
             return _answer(SongStartReason.UNAVAILABLE, request, detail="order_id_drift")
     return _answer(reason, request)
+
+
+async def _live_pricing(container: AppContainer) -> Pricing:
+    """The worker's live catalogue: env overlaid with the operator's settings, or env alone.
+
+    Never ``None``: this job sells by construction (``sells=True``). The reader never raises.
+    """
+    if container.commerce is None:
+        return Pricing.from_settings(container.settings)
+    return Pricing.from_commerce(container.settings, await container.commerce.current())
 
 
 if start_web_song.__name__ != WEB_SONG_JOB_NAME:  # pragma: no cover - import-time guard

@@ -252,8 +252,8 @@ describe("IntentDossierScreen — a paid New Year name video", () => {
 
 describe("IntentDossierScreen — Payme's calls", () => {
   it("says Payme never called when the payment is younger than the journal's retention", async () => {
-    // Relative to the real clock: the fixture's fixed 2026-09-10 aged past the 90-day journal
-    // on 2026-12-09 and turned this into the PURGED case below.
+    // Relative to NOW, not the fixture's fixed date: that date aged past the 90-day
+    // journal on 2026-12-09 and turned this case into the PURGED one.
     getIntentDossier.mockResolvedValue({
       ok: true,
       data: makeDossier({

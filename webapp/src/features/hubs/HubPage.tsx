@@ -46,6 +46,9 @@ export function HubPage({ route, onStart }: PublicPageProps) {
   const { language } = route;
   const chrome = HUB_CHROME[language];
   const price = catalog?.price.amount ?? BAKED_PRICE;
+  // D34: the owner can take the song off sale. The card then says so instead of quoting a
+  // price and a card rail that checkout would refuse; a balance can still be spent.
+  const forSale = catalog?.price.forSale !== false;
   const genres = catalog?.genres ?? FALLBACK_GENRES;
   const bot = botStartUrl(catalog?.client.telegramBotUsername ?? DEFAULT_BOT_USERNAME, route.path, language);
   const fill = (text: string) => withPrice(text, price);
@@ -151,9 +154,15 @@ export function HubPage({ route, onStart }: PublicPageProps) {
           </div>
           <div className={landing["price"]}>
             <span className={landing["priceLabel"]}>{t("web.common.one_song")}</span>
-            <strong className={landing["priceAmount"]}>{t("web.common.price", { price })}</strong>
-            <p className={landing["priceHonesty"]}>{t("web.landing.price.honesty")}</p>
-            <span className={landing["priceRail"]}>{t("web.landing.price.rail")}</span>
+            {forSale ? (
+              <>
+                <strong className={landing["priceAmount"]}>{t("web.common.price", { price })}</strong>
+                <p className={landing["priceHonesty"]}>{t("web.landing.price.honesty")}</p>
+                <span className={landing["priceRail"]}>{t("web.landing.price.rail")}</span>
+              </>
+            ) : (
+              <p className={landing["priceHonesty"]}>{t("web.common.off_sale")}</p>
+            )}
             <button type="button" className={landing["priceCta"]} onClick={startBlank}>
               {t("web.landing.cta")}
             </button>

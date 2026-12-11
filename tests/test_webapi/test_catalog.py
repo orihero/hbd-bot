@@ -33,6 +33,7 @@ async def test_the_price_is_the_configured_single_song_in_som_on_rahmat_only(
         "amountMinor": settings.single_song_price_minor,
         "amount": body["price"]["amount"],
         "currency": "UZS",
+        "forSale": True,
     }
     assert body["price"]["amount"].replace(" ", "").isdigit()
     assert body["rails"] == ["rhmt"]

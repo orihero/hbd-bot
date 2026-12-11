@@ -70,7 +70,7 @@ from bayram.bot.screens import (
     onboarding_language_screen,
 )
 from bayram.bot.states import Onboarding, Wizard
-from bayram.contracts import Err, Language
+from bayram.contracts import Err, Language, SaleChannel
 from bayram.logging import get_logger
 from bayram.user_profiles import normalise_phone
 
@@ -308,7 +308,39 @@ async def handle_language_chosen(
         default_language=deps.settings.default_ui_language,
     )
     if user is not None:
+        await _offer_welcome_gift(callback, deps, telegram_user_id=user.id, language=language)
         await fetch_and_store_avatar(bot, telegram_user_id=user.id, profiles=deps.profiles)
+
+
+async def _offer_welcome_gift(
+    callback: CallbackQuery, deps: BotDeps, *, telegram_user_id: int, language: Language
+) -> None:
+    """Claim the welcome credits (DECISIONS.md D34) and say so, in the language just chosen.
+
+    Here and not in ``/start``: this is the first answer EVERY bot newcomer gives (``/start``
+    and its deep links route anyone without a chosen language to this screen), and only now is
+    the language of the note known. The claim decides on its own whether this account is new;
+    calling it on a second language pick is harmless, because the ledger key is one per account.
+
+    Runs AFTER the menu is drawn, so the customer's first screen never waits on it, and it can
+    only ever ADD a message: ``Ok(0)`` (switch off, not new, capped, already given) is silent
+    and an ``Err`` is logged and swallowed. The claimer never raises by contract; the broad
+    ``except`` is the second wall, because a failed gift must never leave a customer on a dead
+    first screen.
+    """
+    claimer = deps.welcome_credits
+    if claimer is None:
+        return
+    try:
+        claimed = await claimer.claim(telegram_user_id, channel=SaleChannel.BOT)
+    except Exception:  # a gift must never break onboarding
+        _LOG.exception("the welcome-credit claim raised", extra={"event": "welcome.claim_raised"})
+        return
+    if isinstance(claimed, Err):
+        _LOG.error("the welcome-credit claim failed", extra=claimed.error.to_log_dict())
+        return
+    if claimed.value > 0:
+        await say(callback, translate("onboarding.welcome_gift", language, count=claimed.value))
 
 
 async def _reprompt_language(event: Event, state: FSMContext) -> None:

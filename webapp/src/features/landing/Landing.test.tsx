@@ -1,7 +1,7 @@
 import { fireEvent, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import { fakeApi, renderWithApp } from "@/test/fakes";
+import { CATALOG, fakeApi, ok, renderWithApp } from "@/test/fakes";
 
 import { Landing } from "./Landing";
 
@@ -24,6 +24,14 @@ describe("Landing (W-1)", () => {
     renderWithApp(<Landing />, fakeApi({ getCatalog: () => new Promise(() => undefined) }));
     expect(screen.getByText("15 000 soʻm")).toBeInTheDocument();
     expect(screen.queryByText("—")).not.toBeInTheDocument();
+  });
+
+  it("says the song is not on sale, with no price or card rail, when the owner turned it off (D34)", async () => {
+    const offSale = { ...CATALOG, price: { ...CATALOG.price, forSale: false } };
+    renderWithApp(<Landing />, fakeApi({ getCatalog: () => ok(offSale) }));
+    expect(await screen.findByText(/Hozircha qoʻshiq sotilmayapti/)).toBeInTheDocument();
+    expect(screen.queryByText("15 000 soʻm")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Rahmat orqali/)).not.toBeInTheDocument();
   });
 
   it("hands the try-it answers to the wizard, trimmed", () => {

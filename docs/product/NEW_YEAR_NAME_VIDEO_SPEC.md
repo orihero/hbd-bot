@@ -2377,5 +2377,5 @@ bilan", LIVE since rc10), which `matchRoute` would have shadowed. The name video
 **`/yangi-yil-tabriklari`** (`PATHS.namevideo`, the bot's `NAMEVIDEO_MINIAPP_PATH`, the paid return
 `?p=<id>`). `/ismli-video` still redirects there. The server's `bayram.webapi.site.APP_ROUTE_PATHS` lists
 it with `/tabriknomalar` and `/ismli-video` as noindex app screens. Every `/yangi-yil` above that names
-the name-video page means `/yangi-yil-tabriklari` now. Migrations were renumbered 0047–0049, because rc14
-owns 0046 (`add_broadcast_body_video`).
+the name-video page means `/yangi-yil-tabriklari` now. Migrations were renumbered **0048–0050**: rc14 owns 0046
+(`add_broadcast_body_video`) and rc15 (feat/runtime-settings, D34) owns 0047 (`add_commerce_settings_versions`).

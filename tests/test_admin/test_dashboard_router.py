@@ -26,6 +26,7 @@ none of the seven response bodies, at any of the four roles.
 
 from __future__ import annotations
 
+import json
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from typing import Any, Final
@@ -41,6 +42,7 @@ from bayram.admin.deps import RequirePermission, require_permission
 from bayram.admin.routers.dashboard import (
     CAPABILITIES_PATH,
     FAILURES_PATH,
+    FINANCE_PATH,
     LATENCY_PATH,
     NAME_ANALYTICS_PATH,
     NAME_STRATEGIES_PATH,
@@ -49,6 +51,7 @@ from bayram.admin.routers.dashboard import (
     build_dashboard_router,
 )
 from bayram.admin.security.permissions import ROLE_PERMISSIONS, Permission
+from bayram.commerce.published import COMMERCE_ENV_DEFAULTS_KEY
 from bayram.contracts import (
     Genre,
     Language,
@@ -58,7 +61,8 @@ from bayram.contracts import (
     Script,
     VoiceGender,
 )
-from bayram.db.enums import AdminRole, GenerationKind
+from bayram.db.commerce_settings import append_version
+from bayram.db.enums import AdminRole, AuditReasonCode, GenerationKind
 from bayram.db.models.brief import BriefRow
 from bayram.db.models.generation_attempt import GenerationAttemptRow
 from bayram.db.models.order import OrderRow
@@ -1079,3 +1083,72 @@ async def test_the_pulse_carries_the_same_capability_block_as_its_own_route(
         "isVendorBalance",
         "isActivityHistory",
     }
+
+
+# ---------------------------------------------------------------------------
+# Finance: the derived-revenue unit price (D34)
+# ---------------------------------------------------------------------------
+#: The mirrored ``BAYRAM_ADMIN_SINGLE_SONG_PRICE_MINOR`` — deliberately different from both
+#: the override and the published value, so each test proves which one won.
+_MIRRORED_PRICE: Final[int] = 700_000
+_PUBLISHED_PRICE: Final[int] = 1_500_000
+_OVERRIDE_PRICE: Final[int] = 2_000_000
+
+
+async def _derived_revenue(*, published: int | None, override: int | None) -> dict[str, Any]:
+    """The finance response's ``derivedRevenue`` for one delivered song."""
+    redis = FakeRedis()
+    if published is not None:
+        await redis.set(COMMERCE_ENV_DEFAULTS_KEY, json.dumps({"song_price_minor": published}))
+    settings = make_settings(
+        admin_single_song_price_minor=_MIRRORED_PRICE, admin_kit_currency="UZS"
+    )
+    async with open_container(settings, redis, MemoryRateLimits()) as container:
+        async with container.session_factory.begin() as session:
+            user = await seed_user(session)
+            await seed_order(session, user=user, delivered_at=DAY_ONE)
+            if override is not None:
+                await append_version(
+                    session,
+                    base_version=0,
+                    values={"song_price_minor": override},
+                    changed_keys=("song_price_minor",),
+                    actor_id=None,
+                    actor_username="owner-account",
+                    reason_code=AuditReasonCode.ROUTINE_OPS,
+                    reason_ref=None,
+                    now=DAY_ONE,
+                )
+        async with open_client(container) as client:
+            await signed_in(container, client)
+            body = (await client.get(FINANCE_PATH)).json()
+    derived: dict[str, Any] = body["derivedRevenue"]
+    return derived
+
+
+async def test_derived_revenue_uses_the_saved_price_over_the_mirror() -> None:
+    # Act
+    derived = await _derived_revenue(published=_PUBLISHED_PRICE, override=_OVERRIDE_PRICE)
+
+    # Assert — the owner's saved price wins over both env sources.
+    assert derived["unitPriceMinor"] == _OVERRIDE_PRICE
+    assert derived["amountMinor"] == _OVERRIDE_PRICE
+    assert derived["currency"] == "UZS"
+    assert derived["unavailableReason"] is None
+
+
+async def test_derived_revenue_uses_the_bots_published_price_over_the_mirror() -> None:
+    # Act
+    derived = await _derived_revenue(published=_PUBLISHED_PRICE, override=None)
+
+    # Assert
+    assert derived["unitPriceMinor"] == _PUBLISHED_PRICE
+
+
+async def test_derived_revenue_falls_back_to_the_mirror() -> None:
+    # Act
+    derived = await _derived_revenue(published=None, override=None)
+
+    # Assert
+    assert derived["unitPriceMinor"] == _MIRRORED_PRICE
+    assert derived["amountMinor"] == _MIRRORED_PRICE

@@ -62,7 +62,6 @@ from fastapi import APIRouter, Request
 from pydantic import Field
 
 from bayram.app.catalog.catalog import RENDER_COST
-from bayram.app.catalog.pricing import Pricing
 from bayram.app.checkout.keys import InvalidIdempotencyKeyError, web_idempotency_key
 from bayram.app.checkout.service import (
     ChargeRefused,
@@ -88,6 +87,7 @@ from bayram.webapi.checkout_rail import WEB_RAIL, open_intent_key_for_draft
 from bayram.webapi.container import WebApiContainer
 from bayram.webapi.errors import WebApiErrorCode, WebApiProblemError
 from bayram.webapi.identity import Caller, guard_write, resolve_caller
+from bayram.webapi.routers.catalog import live_web_pricing
 from bayram.webapi.routers.drafts import ApiBody, load_owned_draft, save_document, version_conflict
 
 __all__ = [
@@ -155,6 +155,9 @@ def _answer(outcome: CheckoutOutcome) -> dict[str, Any]:
             "willStartSong": outcome.has_resume_marker,
         }
     if isinstance(outcome, CheckoutUnavailable):
+        if outcome.reason == "not_for_sale":
+            # The operator switched the song off for sale (DECISIONS.md D34). Nothing charged.
+            raise _problem(WebApiErrorCode.NOT_FOR_SALE, "the song is not for sale right now")
         raise _problem(
             WebApiErrorCode.CHECKOUT_UNAVAILABLE,
             "the web checkout is unavailable right now",
@@ -410,7 +413,10 @@ def build_checkout_router() -> APIRouter:
         if reused is not None:
             idem_key = reused
 
-        pricing = Pricing.from_settings(container.settings)
+        # The LIVE price, read once at the press (DECISIONS.md D34): the intent is opened at it
+        # and Rahmat charges the intent. A reused intent keeps the amount it was opened at,
+        # and ``_answer`` quotes the intent's amount, so the SPA shows what will be collected.
+        pricing = await live_web_pricing(container)
         service = rail.service(draft.ui_language, pricing)
         outcome = await service.start(
             Account(telegram_user_id=telegram_user_id, ui_language=draft.ui_language),

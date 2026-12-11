@@ -1,6 +1,6 @@
 """``newyear_cards`` — one personalised New Year card render (NEW_YEAR_CARDS_SPEC §3.1).
 
-Revision 0047. A row is the whole life of one card: the request (owner, style, locale, the
+Revision 0048. A row is the whole life of one card: the request (owner, style, locale, the
 names), the render (status, failure code), the produced media (storage keys, digests, sizes),
 the Telegram delivery (``file_id``s, the last delivery error) and the purge clock.
 
@@ -40,7 +40,7 @@ __all__ = [
     "NewYearCardRow",
 ]
 
-#: Hand-named, and spelled identically in revision 0047.
+#: Hand-named, and spelled identically in revision 0048.
 IN_FLIGHT_INDEX: Final[str] = "ux_newyear_cards_owner_in_flight"
 #: A bare predicate both engines accept in a partial index.
 IN_FLIGHT_PREDICATE: Final[str] = "status IN ('queued', 'rendering')"

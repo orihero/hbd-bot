@@ -54,6 +54,9 @@ export function Landing({ onStart }: LandingProps) {
   const genres = catalog?.genres ?? FALLBACK_GENRES;
   const bot = catalog?.client.telegramBotUsername ?? DEFAULT_BOT_USERNAME;
   const price = catalog?.price.amount ?? BAKED_PRICE;
+  // D34: the owner can take the song off sale. The card then says so instead of quoting a
+  // price and a card rail that checkout would refuse; a balance can still be spent.
+  const forSale = catalog?.price.forSale !== false;
 
   const fill = (text: string) => withPrice(text, price);
   /** A hub an item or a section points at, if it has a page in this language. */
@@ -124,11 +127,17 @@ export function Landing({ onStart }: LandingProps) {
         </div>
         <div className={styles["price"]}>
           <span className={styles["priceLabel"]}>{t("web.common.one_song")}</span>
-          <strong className={styles["priceAmount"]}>
-            {t("web.common.price", { price })}
-          </strong>
-          <p className={styles["priceHonesty"]}>{t("web.landing.price.honesty")}</p>
-          <span className={styles["priceRail"]}>{t("web.landing.price.rail")}</span>
+          {forSale ? (
+            <>
+              <strong className={styles["priceAmount"]}>
+                {t("web.common.price", { price })}
+              </strong>
+              <p className={styles["priceHonesty"]}>{t("web.landing.price.honesty")}</p>
+              <span className={styles["priceRail"]}>{t("web.landing.price.rail")}</span>
+            </>
+          ) : (
+            <p className={styles["priceHonesty"]}>{t("web.common.off_sale")}</p>
+          )}
           <button type="button" className={styles["priceCta"]} onClick={() => start(null)}>
             {t("web.landing.cta")}
           </button>

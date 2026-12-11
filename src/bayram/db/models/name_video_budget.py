@@ -1,7 +1,7 @@
 """``name_video_budgets`` — the free daily name-video cap, one row per owner
 (NEW_YEAR_NAME_VIDEO_SPEC §3.1).
 
-The shape and the reasons of ``newyear_card_budgets`` (revision 0047): one row per owner,
+The shape and the reasons of ``newyear_card_budgets`` (revision 0048): one row per owner,
 rolled over in place by the claim's ``CASE`` over the stored day, charge-first. **Not erased by
 ``/forget``** (an abuse control, not a record about a person); rows older than two days are
 deleted by the retention pass.

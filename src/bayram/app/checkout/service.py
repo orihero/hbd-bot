@@ -77,9 +77,11 @@ class CheckoutUnavailable:
     selling). ``rail_not_wired`` — a named-rail button pressed after a restart that dropped
     that rail; a bare provider would ignore ``preferred_provider`` and open a payment on a
     rail the customer never chose, so it is refused before anything is charged.
+    ``not_for_sale`` — the operator switched the single song off for sale in the admin panel
+    (``Pricing.is_single_sold``, DECISIONS.md D34); a surface words it as ``cannot_sell``.
     """
 
-    reason: Literal["cannot_sell", "rail_not_wired"]
+    reason: Literal["cannot_sell", "rail_not_wired", "not_for_sale"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -176,12 +178,21 @@ class CheckoutService:
     #: The rails this deployment wired (``bayram.checkout_rails.wired_rails``).
     wired_rails: tuple[str, ...] = ()
 
-    def unavailable(self, rail: str | None) -> CheckoutUnavailable | None:
-        """Why nothing may be charged here, or ``None``. Pure; awaits nothing."""
+    def unavailable(
+        self, rail: str | None, product: Product | None = None
+    ) -> CheckoutUnavailable | None:
+        """Why nothing may be charged here, or ``None``. Pure; awaits nothing.
+
+        ``product`` is checked against the sale switch only when given: ``None`` asks about
+        the deployment and the rail alone, which is what a caller that has not decided the
+        product yet can ask.
+        """
         if self.purchases is None or self.pricing is None:
             return CheckoutUnavailable("cannot_sell")
         if rail is not None and rail not in self.wired_rails:
             return CheckoutUnavailable("rail_not_wired")
+        if product is Product.SINGLE and not self.pricing.is_single_sold:
+            return CheckoutUnavailable("not_for_sale")
         return None
 
     async def start(
@@ -212,7 +223,7 @@ class CheckoutService:
         renders a web or Mini App order into the buyer's library from that draft
         (WEB_AND_MINI_APP_BUILD_PLAN §4.2 item 3). The bot passes neither.
         """
-        refusal = self.unavailable(rail)
+        refusal = self.unavailable(rail, product)
         if refusal is not None:
             return refusal
         if product is Product.NAMEVIDEO:
@@ -223,6 +234,9 @@ class CheckoutService:
         assert store is not None and pricing is not None
         user_id = account.telegram_user_id
         resume = None if draft is None else resumable_order_id(user_id, draft)
+        # The ONE point a price becomes money: ``pricing`` is the live catalogue the caller
+        # read at press time (``AppServices.live_pricing``), and the rail opens the intent at
+        # this amount and charges the INTENT from then on (DECISIONS.md D34).
         amount = effective_price(pricing, product)
         charged = await self.checkout.charge(
             PurchaseRequest(
@@ -247,7 +261,12 @@ class CheckoutService:
             return PaymentStarted(
                 purchase=purchase,
                 checkout_url=purchase.checkout_url,
-                amount_minor=amount,
+                # The INTENT's amount, never ``amount`` above. ``open_intent`` is
+                # insert-or-ignore on the idempotency key, so a replayed press after an
+                # operator changed the price gets the ORIGINAL intent back at the amount it was
+                # opened at — and that is what the rail's page will collect. Quoting the fresh
+                # price here would put one number on the link screen and charge another.
+                amount_minor=purchase.amount_minor,
                 has_resume_marker=resume is not None,
             )
         if not purchase.is_paid:

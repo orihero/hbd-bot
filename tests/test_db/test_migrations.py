@@ -1134,9 +1134,9 @@ def test_migration_applies_and_reverses_against_postgres(
 
 
 # ---------------------------------------------------------------------------
-# New Year cards (revision 0047, NEW_YEAR_CARDS_SPEC §3.1)
+# New Year cards (revision 0048, NEW_YEAR_CARDS_SPEC §3.1)
 # ---------------------------------------------------------------------------
-_NEWYEAR_REVISION: Final[str] = "0047"
+_NEWYEAR_REVISION: Final[str] = "0048"
 _NEWYEAR_TABLES: Final[frozenset[str]] = frozenset({"newyear_cards", "newyear_card_budgets"})
 
 
@@ -1185,9 +1185,9 @@ def test_the_newyear_revision_is_additive_and_reversible(
 
 
 # ---------------------------------------------------------------------------
-# New Year name videos (revision 0048, NEW_YEAR_NAME_VIDEO_SPEC §3.1)
+# New Year name videos (revision 0049, NEW_YEAR_NAME_VIDEO_SPEC §3.1)
 # ---------------------------------------------------------------------------
-_NAMEVIDEO_REVISION: Final[str] = "0048"
+_NAMEVIDEO_REVISION: Final[str] = "0049"
 _NAMEVIDEO_TABLES: Final[frozenset[str]] = frozenset(
     {"name_video_media", "name_videos", "name_video_budgets"}
 )
@@ -1237,9 +1237,9 @@ def test_the_name_video_revision_is_additive_and_reversible(
 
 
 # ---------------------------------------------------------------------------
-# Paid extra name videos (revision 0049, NEW_YEAR_NAME_VIDEO_SPEC §10.2)
+# Paid extra name videos (revision 0050, NEW_YEAR_NAME_VIDEO_SPEC §10.2)
 # ---------------------------------------------------------------------------
-_PURCHASES_REVISION: Final[str] = "0049"
+_PURCHASES_REVISION: Final[str] = "0050"
 _PURCHASES_TABLE: Final[str] = "name_video_purchases"
 
 

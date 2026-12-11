@@ -239,6 +239,10 @@
   "web.checkout.incomplete": "Approve the lyrics first.",
   "web.checkout.preview_locked": "You'll hear it after payment",
   "web.checkout.no_draft": "No draft found. Let's start the song from the beginning.",
+  "web.welcome_gift": {
+    "one": "🎁 A welcome gift: {count} free song is on your balance. Make your first one!",
+    "other": "🎁 A welcome gift: {count} free songs are on your balance. Make your first one!"
+  },
   "web.checkout.balance.line": "Songs on your balance: {count}",
   "web.checkout.balance.use": "🎁 Use 1 song from my balance",
   "web.checkout.balance.starting": "Starting your song…",
@@ -314,6 +318,7 @@
   "web.common.help": "Help",
   "web.common.price": "{price} UZS",
   "web.common.one_song": "One song",
+  "web.common.off_sale": "Songs are not on sale right now. If you have songs on your balance, you can still use them.",
 
   "web.share_sheet.title": "Public link",
   "web.share_sheet.toggle": "Create a public link",

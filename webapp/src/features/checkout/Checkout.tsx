@@ -13,6 +13,7 @@ import { PrimaryBar } from "@/components/PrimaryBar";
 import { SignInButton } from "@/components/SignInButton";
 import ui from "@/components/ui.module.css";
 import { useBackAction } from "@/components/useBackAction";
+import { WelcomeGiftBanner } from "@/components/WelcomeGiftBanner";
 import { highlightName } from "@/features/wizard/LyricsStep";
 import { DEFAULT_BOT_USERNAME } from "@/seo/registry";
 
@@ -42,6 +43,11 @@ export function summaryLine(t: (key: string) => string, draft: Draft): string {
  * (`canSpend`); the press is idempotent per draft, so a double tap or a retry lands on the same
  * song page. With nothing to spend, the screen is exactly the card checkout. A start still
  * waiting in the worker's queue (`still_starting`) says so and leaves the button pressable.
+ *
+ * When the operator has taken the song off sale (`catalog.price.forSale === false`,
+ * DECISIONS.md D34) there is no card rail and no pay button: the unavailable notice stands in
+ * their place, and a balance can still be spent. A welcome gift a sign-in just granted is
+ * announced once above everything else.
  */
 export function Checkout() {
   const { t, api, catalog, session, signOut, platform } = useApp();
@@ -90,6 +96,8 @@ export function Checkout() {
   const draft = load.kind === "ready" ? load.draft : null;
   const name = draft?.answers.recipientName ?? null;
   const price = catalog?.price.amount ?? null;
+  // Absent (an older server, or the catalog not loaded yet) reads as on sale.
+  const forSale = catalog?.price.forSale !== false;
 
   const pay = async () => {
     if (draft === null || !signedIn || paying || spending) return;
@@ -125,6 +133,7 @@ export function Checkout() {
         setError(t("web.checkout.paused"));
         break;
       case "checkout_unavailable":
+      case "not_for_sale":
         setError(t("web.checkout.unavailable"));
         break;
       case "checkout_failed":
@@ -225,6 +234,7 @@ export function Checkout() {
       <Header trailing={t("web.checkout.secure")} />
       <main id="main" className={styles["page"]}>
         <div className={styles["main"]}>
+          <WelcomeGiftBanner />
           <Link to={PATHS.wizardStep(4)} className={styles["back"]}>
             {t("web.checkout.back")}
           </Link>
@@ -310,24 +320,34 @@ export function Checkout() {
                   >
                     {spending ? t("web.checkout.balance.starting") : t("web.checkout.balance.use")}
                   </button>
-                  <span className={styles["orPay"]}>{t("web.checkout.balance.or_pay")}</span>
+                  {forSale ? (
+                    <span className={styles["orPay"]}>{t("web.checkout.balance.or_pay")}</span>
+                  ) : null}
                 </div>
               ) : null}
-              <div className={styles["rail"]}>
-                <span className={styles["railIcon"]} aria-hidden="true">
-                  💳
-                </span>
-                <div className={styles["railText"]}>
-                  <strong>{t("web.checkout.rail.title").replace(/^💳\s*/u, "")}</strong>
-                  <span className={ui["muted"]}>{t("web.checkout.rail.hint")}</span>
-                </div>
-              </div>
-              <div className={styles["total"]}>
-                <span>{t("web.checkout.total")}</span>
-                <strong className={styles["totalAmount"]}>
-                  {price === null ? "—" : t("web.common.price", { price })}
-                </strong>
-              </div>
+              {forSale ? (
+                <>
+                  <div className={styles["rail"]}>
+                    <span className={styles["railIcon"]} aria-hidden="true">
+                      💳
+                    </span>
+                    <div className={styles["railText"]}>
+                      <strong>{t("web.checkout.rail.title").replace(/^💳\s*/u, "")}</strong>
+                      <span className={ui["muted"]}>{t("web.checkout.rail.hint")}</span>
+                    </div>
+                  </div>
+                  <div className={styles["total"]}>
+                    <span>{t("web.checkout.total")}</span>
+                    <strong className={styles["totalAmount"]}>
+                      {price === null ? "—" : t("web.common.price", { price })}
+                    </strong>
+                  </div>
+                </>
+              ) : (
+                <p className={ui["notice"]} role="alert">
+                  {t("web.checkout.unavailable")}
+                </p>
+              )}
               {error === null ? null : (
                 <p className={ui["notice"]} role="alert">
                   {error}
@@ -369,17 +389,19 @@ export function Checkout() {
           </aside>
         )}
       </main>
-      <PrimaryBar
-        label={
-          paying
-            ? t("web.checkout.opening")
-            : t("web.checkout.cta", { amount: price ?? "—" })
-        }
-        onPress={() => void pay()}
-        disabled={!signedIn || !ready || price === null || spending}
-        busy={paying}
-        hint={t("web.checkout.reassurance")}
-      />
+      {forSale ? (
+        <PrimaryBar
+          label={
+            paying
+              ? t("web.checkout.opening")
+              : t("web.checkout.cta", { amount: price ?? "—" })
+          }
+          onPress={() => void pay()}
+          disabled={!signedIn || !ready || price === null || spending}
+          busy={paying}
+          hint={t("web.checkout.reassurance")}
+        />
+      ) : null}
     </>
   );
 }

@@ -1,6 +1,6 @@
 """``name_video_media`` — the files of one rendered name video (NEW_YEAR_NAME_VIDEO_SPEC §3.1).
 
-Revision 0048. One row per RENDER: the three storage keys (``namevideos/<id>/…``), their
+Revision 0049. One row per RENDER: the three storage keys (``namevideos/<id>/…``), their
 digests and sizes, the probe facts and the Telegram ``file_id`` once the bot has sent it.
 
 **Shared, sometimes.** A render made from a name alone (no photo, the name spoken, the engine
@@ -27,7 +27,7 @@ from bayram.db.base import SHA256_LENGTH, Base, TimestampMixin, UtcDateTime
 
 __all__ = ["CACHE_KEY_INDEX", "NameVideoMediaRow"]
 
-#: Hand-named, and spelled identically in revision 0048.
+#: Hand-named, and spelled identically in revision 0049.
 CACHE_KEY_INDEX: Final[str] = "ux_name_video_media_cache_key"
 _TEMPLATE_ID_LENGTH: Final[int] = 32
 _VERSION_LENGTH: Final[int] = 16

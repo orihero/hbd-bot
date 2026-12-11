@@ -41,6 +41,11 @@ export const catalogSchema = z.object({
     /** Already grouped for display ("15 000"). */
     amount: z.string(),
     currency: z.string(),
+    /**
+     * `false` when the operator has taken the song off sale in the panel (DECISIONS.md D34):
+     * no pay button, a balance can still be spent. Absent from an older server reads as `true`.
+     */
+    forSale: z.boolean().optional(),
   }),
   rails: z.array(z.string()),
   limits: z.object({
@@ -71,6 +76,11 @@ export const sessionSchema = z.object({
   csrfToken: z.string().nullable(),
   telegramBotUsername: z.string().nullable(),
   claimedDrafts: z.number().int().optional(),
+  /**
+   * Sign-in answers only: the welcome credits THIS sign-in granted (DECISIONS.md D34). Above 0
+   * exactly once per account, so the banner it opens is one-time by construction. Absent = 0.
+   */
+  welcomeCredits: z.number().int().nonnegative().optional(),
 });
 export type Session = z.infer<typeof sessionSchema>;
 

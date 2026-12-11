@@ -53,10 +53,13 @@ from bayram.cards.policy import resolve_newyear_card_policy
 from bayram.cards.queue import ArqCardQueue
 from bayram.checkout import STUB_PROVIDER_NAME
 from bayram.checkout_rails import publish_wired_rails, wired_rails
+from bayram.commerce.published import publish_env_defaults
+from bayram.commerce.settings import CommerceSettings, commerce_defaults
 from bayram.config import FOREIGN_SECRET_ENV_VARS, Settings, env_file, load_settings
 from bayram.db.channel_attributions import SqlChannelAttributions
 from bayram.db.support_tickets import SqlSupportTickets
 from bayram.db.web_erasure import web_erasure_arms
+from bayram.db.welcome_credits import SqlWelcomeCredits
 from bayram.errors import BayramError, ConfigError
 from bayram.free_song_guard import (
     refuse_a_free_rail,
@@ -415,6 +418,19 @@ async def resolve_return_urls(settings: Settings, bot: Bot) -> Settings:
     return settings.model_copy(update=dict.fromkeys(needs, link))
 
 
+def welcome_credits_port(
+    container: AppContainer, defaults: CommerceSettings
+) -> SqlWelcomeCredits | None:
+    """The bot's welcome-credit claimer (DECISIONS.md D34), or ``None`` without a database.
+
+    A function of its own so a test can pin the wiring: dropping it from :func:`run` would
+    stop every welcome gift silently, and no screen test would notice.
+    """
+    if container.session_factory is None:
+        return None
+    return SqlWelcomeCredits(container.session_factory, defaults=defaults)
+
+
 async def run(settings: Settings, *, data_root: Path | None = None) -> None:
     """Build everything, poll until interrupted, then release it all."""
     # Before anything is built: statements about configuration alone, each of which
@@ -450,6 +466,12 @@ async def run(settings: Settings, *, data_root: Path | None = None) -> None:
     # and never raises: a missing value only greys the panel's switches as "unknown".
     services = container.services(rail_enabled=rail_switch)
     await publish_wired_rails(pool, services.checkout_rails)
+    # The same, for the commerce settings (DECISIONS.md D34): what each key falls back to in
+    # THIS process's env, so the panel can show "default from bot env" beside an override.
+    # Advisory and never raises. ``services.commerce`` is the container's ONE reader for this
+    # process — the paywall, ``/balance`` and the checkout press all read through it.
+    commerce_env = commerce_defaults(settings)
+    await publish_env_defaults(pool, commerce_env)
     storage = _fsm_storage(settings)
     submitter, closeable = await build_submitter(settings, container, bot, storage, pool=pool)
     chat_recorder = ChatRecorder(container.session_factory) if container.session_factory else None
@@ -537,6 +559,10 @@ async def run(settings: Settings, *, data_root: Path | None = None) -> None:
         newyear_policy=newyear_policy,
         namevideo_queue=namevideo_queue,
         namevideo_policy=namevideo_policy,
+        # The new-user welcome credits, claimed on the first language choice (DECISIONS.md
+        # D34). Reads the switch FRESH in its own transaction — it writes money-equivalent
+        # value — so it takes the env defaults, not the cached reader. ``None`` without a DB.
+        welcome_credits=welcome_credits_port(container, commerce_env),
     )
     # The lock that makes a state filter a real gate. Built from the same Redis as the
     # storage, so it holds across every process that could handle this chat.

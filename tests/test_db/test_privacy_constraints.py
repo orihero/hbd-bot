@@ -184,11 +184,11 @@ def test_every_table_holding_personal_data_carries_an_expiry_column() -> None:
         "share_links",
         "web_drafts",
         "web_sessions",
-        # New Year cards (revision 0047, NEW_YEAR_CARDS_SPEC §3.2): the recipient's and the
+        # New Year cards (revision 0048, NEW_YEAR_CARDS_SPEC §3.2): the recipient's and the
         # sender's names on ``expires_at`` (done + retention, failed + 1 day, erased = now),
         # swept file-first by the worker's card pass; ``/forget`` anonymises in place.
         "newyear_cards",
-        # New Year name videos (revision 0048, NEW_YEAR_NAME_VIDEO_SPEC §3.2): the recipient's
+        # New Year name videos (revision 0049, NEW_YEAR_NAME_VIDEO_SPEC §3.2): the recipient's
         # name, the cache key and (until render start) a photo, on ``expires_at``; the media
         # rows carry the files the name is drawn on.
         "name_videos",

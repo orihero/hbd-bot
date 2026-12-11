@@ -1,6 +1,6 @@
 """``name_videos`` — one New Year name-video REQUEST (NEW_YEAR_NAME_VIDEO_SPEC §3.1).
 
-Revision 0048. A row is who asked (owner, channel, UI language), for what (template, version,
+Revision 0049. A row is who asked (owner, channel, UI language), for what (template, version,
 video language, the recipient's name as the engine draws it, the cache key), the render status
 and, once ``done``, the media row it points at (``name_video_media``, possibly shared).
 
@@ -34,7 +34,7 @@ __all__ = [
     "NameVideoRow",
 ]
 
-#: Hand-named, and spelled identically in revision 0048.
+#: Hand-named, and spelled identically in revision 0049.
 IN_FLIGHT_INDEX: Final[str] = "ux_name_videos_owner_in_flight"
 IN_FLIGHT_PREDICATE: Final[str] = "status IN ('queued', 'rendering')"
 #: ``bayram.namevideo.photo_intake.MAX_PHOTO_BYTES``, restated as a literal for the CHECK.

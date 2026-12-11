@@ -530,6 +530,72 @@ stamps an allowance period and so never stops being due (config.py:516-524).
 
 ---
 
+## Prices, sale switches and the welcome gift (D34)
+
+`[TREE 2026-12-09]`. Since migration 0047 the song's price, whether it is on sale, and the
+new-user welcome gift are changed in the panel, under **Sales & promotions** (`/config`, first
+entry in the secondary navigation). No env edit and no restart. The postcard and New Year
+name-video cards are marked *Prepared*: their values are saved now but nothing reads them until
+those branches ship.
+
+**Before the first save, nothing changes.** Every key still comes from each process's own env
+(`BAYRAM_SINGLE_SONG_PRICE_MINOR` in the bot, worker and the hand-mirrored webapi env file). The
+first saved price makes all of them agree, so save it once after the release that brings 0047,
+even at today's value.
+
+The release itself needs nothing extra. `bayram-release` runs `alembic upgrade head`, which adds
+`commerce_settings_versions`. The single app role owns the table, so no `GRANT` is needed.
+
+**To change a price, switch a product off, or turn on the gift:**
+
+1. Sign in as an **owner**. Every other role sees the screen read-only.
+2. Edit the value. Prices are typed in whole soʻm, from 1 000 to 1 000 000. *Revert* returns a key
+   to its env default.
+3. Press **Save**, pick a reason code, and re-enter your password when the step-up dialog asks.
+   One `CONFIG_COMMIT` audit row records the changed keys and the new version.
+4. Wait about **10 seconds**. Each of bot, worker and webapi caches the settings for 10 s. Check
+   the web price with `curl -s https://<apex>/api/catalog | jq .price` (`amountMinor`,
+   `forSale`), and in the bot with `/balance` from a test account with no credits.
+5. If someone else saved first, the screen answers 409, reloads, and you redo the edit.
+
+**What an operator must know about money:**
+
+- The price is read when the customer presses pay and becomes the payment intent's amount. Rahmat,
+  Payme and checkout.uz charge the intent. **A payment link opened before the change still
+  collects the old price until it expires.** That is correct, not a bug.
+- *Song on sale = off* removes the price buttons everywhere (the bot shows its existing
+  "payment unavailable" line, the web shows its own). Credits already bought still render.
+- The SEO pages carry a price baked in at build time. It stays stale until the next release
+  rebuilds the site.
+- If the database cannot be read, a process keeps its last good settings, or with none its env
+  values. It never quotes 0. Look for the `commerce.read_failed` event.
+
+**The welcome gift** gives N song credits (1–5) once per Telegram account, for ever. Only accounts
+first seen *after the switch was last turned on* qualify. Blocked accounts and accounts with any
+credit history are excluded. A soft cap (default 300) bounds the gifts per UTC day. It is claimed
+on the bot's first language choice, on web sign-in and on Mini App sign-in. Throwaway Telegram
+accounts can still collect it up to the cap. That risk is why the switch ships **off**, and
+turning it on is the owner's acceptance of it.
+
+- Watch the `welcome.claim` events (status per claim), `welcome.capped` (the cap was hit) and
+  `welcome.claim_failed` (a sign-in whose gift failed; the sign-in itself succeeded).
+- Count today's gifts. The panel shows the same number beside the switch:
+
+  ```sql
+  SELECT count(*), coalesce(sum(delta), 0) AS credits
+  FROM credit_ledger
+  WHERE reason = 'welcome_grant' AND created_at >= date_trunc('day', now() AT TIME ZONE 'UTC');
+  ```
+
+- Finance treats these as promotional liability (`reason = 'welcome_grant'`), never revenue.
+
+**To stop or roll back:** switch the gift off, or revert any key, in the panel (the 10 s rule
+applies). Gifts already given are never taken back. As a last resort, `alembic downgrade 0046`
+drops the table, and every process returns to its env values within one cache period without a
+restart.
+
+---
+
 ## The scheduled jobs
 
 > **THERE IS NO TIMER AND NO CRONTAB FOR ANYTHING IN THIS STACK. Every schedule in this

@@ -24,6 +24,7 @@ from bayram.db.models.broadcast_recipient import BroadcastRecipientRow
 from bayram.db.models.channel_attribution import ChannelAttributionRow
 from bayram.db.models.chat_message import ChatMessageRow
 from bayram.db.models.checkoutuz_payment import CheckoutUzPaymentRow
+from bayram.db.models.commerce_settings_version import CommerceSettingsVersionRow
 from bayram.db.models.credit_account import CreditAccountRow
 from bayram.db.models.credit_ledger import CreditLedgerRow
 from bayram.db.models.generation_attempt import GenerationAttemptRow
@@ -100,4 +101,5 @@ __all__ = [
     "NameVideoRow",
     "NameVideoBudgetRow",
     "NameVideoPurchaseRow",
+    "CommerceSettingsVersionRow",
 ]

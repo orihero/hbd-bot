@@ -52,6 +52,9 @@ export interface AppServices {
   /** `null` until the first `GET /api/auth/session` answers. */
   readonly session: Session | null;
   readonly acceptSession: (session: Session) => void;
+  /** Welcome credits a sign-in just granted (DECISIONS.md D34); 0 when none or dismissed. */
+  readonly welcomeGift: number;
+  readonly dismissWelcomeGift: () => void;
   readonly signOut: () => Promise<void>;
   /** Leave for Telegram's sign-in page; come back to `returnPath`. `false` if unavailable. */
   readonly startSignIn: (returnPath: string) => Promise<boolean>;
@@ -92,8 +95,12 @@ export function AppProvider({
   language: forcedLanguage,
 }: AppProviderProps) {
   const csrf = useRef<string | null>(null);
+  const [welcomeGift, setWelcomeGift] = useState(0);
   // Cookie + CSRF on the website, an initData-minted bearer in the Mini App (api/surface.ts).
-  const surface = useMemo(() => createApiSurface(platform, () => csrf.current), [platform]);
+  const surface = useMemo(
+    () => createApiSurface(platform, () => csrf.current, setWelcomeGift),
+    [platform],
+  );
   const api = injected ?? surface.api;
   const eventSource = injectedEventSource ?? surface.eventSource;
   const [preferred, setPreferred] = useState<Language>(forcedLanguage ?? storedLanguage);
@@ -107,7 +114,12 @@ export function AppProvider({
   const acceptSession = useCallback((next: Session) => {
     csrf.current = next.csrfToken;
     setSession(next);
+    // Only a sign-in answer carries it, and only the one sign-in that granted the gift.
+    const granted = next.welcomeCredits ?? 0;
+    if (granted > 0) setWelcomeGift(granted);
   }, []);
+
+  const dismissWelcomeGift = useCallback(() => setWelcomeGift(0), []);
 
   useEffect(() => {
     let live = true;
@@ -186,6 +198,8 @@ export function AppProvider({
       catalog,
       session,
       acceptSession,
+      welcomeGift,
+      dismissWelcomeGift,
       signOut,
       startSignIn,
       eventSource,
@@ -200,6 +214,8 @@ export function AppProvider({
       catalog,
       session,
       acceptSession,
+      welcomeGift,
+      dismissWelcomeGift,
       signOut,
       startSignIn,
       eventSource,

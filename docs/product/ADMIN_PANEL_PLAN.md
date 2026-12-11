@@ -1414,6 +1414,29 @@ the `ConfigError` contract §8.2 relies on.
   staging it requires an OWNER step-up and writes a `CONFIG_COMMIT` audit row naming the level. The
   UI renders the refusal reason inline.
 
+### 8.8 What was built first: commerce settings (DECISIONS.md D34, 2026-12-09)
+
+The general overlay in §8.1–§8.5 is still unbuilt. The first runtime settings that shipped are
+narrower: the money settings of DECISIONS.md D34. They are the song price and sale switch, the
+prepared postcard and name-video keys, and the new-user welcome gift. They are owned by
+`bayram.commerce`, not by a `Settings` overlay, and differ from §8.2 deliberately:
+
+- **Storage** follows §8.2: Postgres, in one append-only table `commerce_settings_versions`
+  (migration 0047). There is no `settings_overrides` table and no Redis version counter.
+- **Propagation is a 10 s TTL poll per process, with no pub/sub.** §8.2 requires the poll as the
+  guaranteed backstop anyway, and for nine keys the poll alone is enough. On a read failure a
+  process keeps its last good snapshot, then env. It never resolves a price to 0.
+- **Validation** is per key, with write bounds (§8.5's spirit). A bad stored value falls back to
+  env for that key only.
+- **Permission** is a new `COMMERCE_WRITE` (owner, step-up with the normal grace window), not the
+  `CONFIG_WRITE` FRESH cell, which no two-request SPA flow can satisfy. Reads are open to every
+  role.
+- **Screen**: *Sales & promotions* at `/config`, the slot `navItems` reserved for Config. When
+  the general overlay is built, it should live beside this screen, not replace it.
+
+The operator procedure is in the deployment operations runbook, section "Prices, sale switches
+and the welcome gift (D34)".
+
 ---
 
 ## 9. Operational actions

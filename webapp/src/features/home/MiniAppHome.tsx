@@ -10,6 +10,7 @@ import { SiteFooter } from "@/components/SiteFooter";
 import { GlowText } from "@/components/GlowText";
 import ui from "@/components/ui.module.css";
 import { useBackAction } from "@/components/useBackAction";
+import { WelcomeGiftBanner } from "@/components/WelcomeGiftBanner";
 import type { LandingStart } from "@/features/landing/Landing";
 import { statusOf } from "@/features/library/Library";
 import { useNameVideoPosters } from "@/features/namevideo/namevideo";
@@ -73,6 +74,7 @@ export function MiniAppHome({ onStart }: MiniAppHomeProps) {
 
   return (
     <main id="main" className={ui["page"]}>
+      <WelcomeGiftBanner />
       {inStudio === undefined ? null : (
         <Link to={PATHS.song(inStudio.id)} className={styles["banner"]}>
           {t("web.miniapp.home.in_studio")}
