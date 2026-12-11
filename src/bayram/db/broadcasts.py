@@ -138,6 +138,7 @@ __all__ = [
     "age_stale_sending",
     "roll_up_counters",
     "cache_media_file_id",
+    "cache_video_file_id",
     "current_state",
     "decode_expand_cursor",
     "SqlBroadcasts",
@@ -208,7 +209,7 @@ class BroadcastActor:
 
 @dataclass(frozen=True, slots=True)
 class BroadcastBody:
-    """One language's message: the text, an optional image and an optional URL button.
+    """One language's message: the text, an optional image OR video, and an optional URL button.
 
     The caption ceiling is **not** checked here. ``ck_broadcast_bodies_caption_length`` caps
     a body carrying media at ``BROADCAST_CAPTION_LENGTH``, and the API schema layer refuses
@@ -227,6 +228,9 @@ class BroadcastBody:
     media_storage_key: str | None = None
     button_label: str | None = None
     button_url: str | None = None
+    #: The optional ``.mp4``, in the same object store; never set with :attr:`media_storage_key`
+    #: (``ck_broadcast_bodies_one_attachment``). Last, so every keyword caller keeps working.
+    video_storage_key: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -375,6 +379,10 @@ class ComposedBody:
     media_file_id: str | None
     button_label: str | None
     button_url: str | None
+    #: The video twins of the two ``media_*`` fields (``BROADCAST_SPEC §2.4``), last and
+    #: defaulted so a caller that builds a text or image body need not name them.
+    video_storage_key: str | None = None
+    video_file_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -722,6 +730,8 @@ async def load_bodies(session: AsyncSession, *, broadcast_id: UUID) -> tuple[Com
                 BroadcastBodyRow.media_file_id,
                 BroadcastBodyRow.button_label,
                 BroadcastBodyRow.button_url,
+                BroadcastBodyRow.video_storage_key,
+                BroadcastBodyRow.video_file_id,
             )
             .where(BroadcastBodyRow.broadcast_id == broadcast_id)
             .order_by(BroadcastBodyRow.language)
@@ -735,6 +745,8 @@ async def load_bodies(session: AsyncSession, *, broadcast_id: UUID) -> tuple[Com
             media_file_id=row.media_file_id,
             button_label=row.button_label,
             button_url=row.button_url,
+            video_storage_key=row.video_storage_key,
+            video_file_id=row.video_file_id,
         )
         for row in rows
     )
@@ -1193,13 +1205,43 @@ async def cache_media_file_id(
     return rowcount_of(result) == 1
 
 
+async def cache_video_file_id(
+    session: AsyncSession,
+    *,
+    broadcast_id: UUID,
+    language: Language,
+    file_id: str,
+    at: datetime,
+) -> bool:
+    """Remember the ``file_id`` Telegram minted for this body's VIDEO. ``True`` when stored.
+
+    :func:`cache_media_file_id` for the second attachment shape (``BROADCAST_SPEC §2.4``), for
+    the same reason and with the same once-only guard — ``video_storage_key IS NOT NULL AND
+    video_file_id IS NULL``, mirroring ``ck_broadcast_bodies_video_pair``. A video is the
+    attachment that most needs it: a promo clip re-uploaded per recipient is megabytes times
+    the audience.
+    """
+    result = await session.execute(
+        sa.update(BroadcastBodyRow)
+        .where(
+            BroadcastBodyRow.broadcast_id == broadcast_id,
+            BroadcastBodyRow.language == language,
+            BroadcastBodyRow.video_storage_key.is_not(None),
+            BroadcastBodyRow.video_file_id.is_(None),
+        )
+        .values(video_file_id=file_id, updated_at=at)
+    )
+    return rowcount_of(result) == 1
+
+
 async def _insert_bodies(
     session: AsyncSession, *, broadcast_id: UUID, bodies: Sequence[BroadcastBody], at: datetime
 ) -> None:
     """Write one row per language. Core, for :func:`create_broadcast`'s reason.
 
-    ``media_file_id`` is never written here: it is the worker's, and a create path that could
-    set it would be a create path that could quote a ``file_id`` nobody minted.
+    ``media_file_id`` and ``video_file_id`` are never written here: they are the worker's, and
+    a create path that could set one would be a create path that could quote a ``file_id``
+    nobody minted.
     """
     for body in bodies:
         await session.execute(
@@ -1210,6 +1252,8 @@ async def _insert_bodies(
                 text=body.text,
                 media_storage_key=body.media_storage_key,
                 media_file_id=None,
+                video_storage_key=body.video_storage_key,
+                video_file_id=None,
                 button_label=body.button_label,
                 button_url=body.button_url,
                 created_at=at,
@@ -1380,6 +1424,17 @@ class SqlBroadcasts:
             language=language.value,
         )
 
+    async def remember_video_file_id(
+        self, broadcast_id: UUID, *, language: Language, file_id: str, at: datetime
+    ) -> Result[bool]:
+        """Cache the ``file_id`` of this body's video after the first successful send."""
+        return await run_guarded(
+            "broadcasts.remember_video_file_id",
+            lambda: self._remember_video_file_id(broadcast_id, language, file_id, at),
+            broadcast_id=str(broadcast_id),
+            language=language.value,
+        )
+
     async def _state_of(self, broadcast_id: UUID) -> BroadcastState | None:
         async with self._sessions.begin() as session:
             return await current_state(session, broadcast_id=broadcast_id)
@@ -1467,6 +1522,18 @@ class SqlBroadcasts:
     ) -> bool:
         async with self._sessions.begin() as session:
             return await cache_media_file_id(
+                session,
+                broadcast_id=broadcast_id,
+                language=language,
+                file_id=file_id,
+                at=at,
+            )
+
+    async def _remember_video_file_id(
+        self, broadcast_id: UUID, language: Language, file_id: str, at: datetime
+    ) -> bool:
+        async with self._sessions.begin() as session:
+            return await cache_video_file_id(
                 session,
                 broadcast_id=broadcast_id,
                 language=language,

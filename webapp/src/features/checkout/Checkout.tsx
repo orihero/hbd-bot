@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 
 import { newIdempotencyKey } from "@/api/bayram";
-import type { Draft } from "@/api/schemas";
+import type { Balance, Draft } from "@/api/schemas";
 import { useApp } from "@/app/AppContext";
 import { describeFailure } from "@/app/failures";
 import { GENRE_EMOJI, OCCASION_EMOJI, VOICE_EMOJI, genreLabel, languageLabel, occasionLabel, voiceLabel } from "@/app/labels";
@@ -14,6 +14,7 @@ import { SignInButton } from "@/components/SignInButton";
 import ui from "@/components/ui.module.css";
 import { useBackAction } from "@/components/useBackAction";
 import { highlightName } from "@/features/wizard/LyricsStep";
+import { DEFAULT_BOT_USERNAME } from "@/seo/registry";
 
 import styles from "./Checkout.module.css";
 
@@ -35,11 +36,19 @@ export function summaryLine(t: (key: string) => string, draft: Draft): string {
  * (WEB_AND_MINI_APP_PLAN §0) — and a press that leaves for Rahmat's hosted page (W-4b). The
  * amount is the server's; the page only quotes it. The purchase is named by an
  * `Idempotency-Key` kept per draft, so a double tap or a reload is the same purchase.
+ *
+ * An account whose balance can pay for a song (a promo credit, a bought one, a plan's song) is
+ * also offered to start the song from it, above the card rail. The server decides
+ * (`canSpend`); the press is idempotent per draft, so a double tap or a retry lands on the same
+ * song page. With nothing to spend, the screen is exactly the card checkout. A start still
+ * waiting in the worker's queue (`still_starting`) says so and leaves the button pressable.
  */
 export function Checkout() {
   const { t, api, catalog, session, signOut, platform } = useApp();
   const [load, setLoad] = useState<Load>({ kind: "loading" });
   const [paying, setPaying] = useState(false);
+  const [balance, setBalance] = useState<Balance | null>(null);
+  const [spending, setSpending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   useBackAction(() => navigate(PATHS.wizardStep(4)));
 
@@ -61,12 +70,29 @@ export function Checkout() {
   }, [api, session?.isSignedIn]);
 
   const signedIn = session?.isSignedIn === true;
+
+  useEffect(() => {
+    if (!signedIn) {
+      setBalance(null);
+      return;
+    }
+    let live = true;
+    // Fresh on every visit: a promo credit may have landed since the last one. Any failure
+    // leaves the screen exactly as the card checkout.
+    void api.getBalance().then((result) => {
+      if (live) setBalance(result.ok ? result.data : null);
+    });
+    return () => {
+      live = false;
+    };
+  }, [api, signedIn]);
+
   const draft = load.kind === "ready" ? load.draft : null;
   const name = draft?.answers.recipientName ?? null;
   const price = catalog?.price.amount ?? null;
 
   const pay = async () => {
-    if (draft === null || !signedIn || paying) return;
+    if (draft === null || !signedIn || paying || spending) return;
     setPaying(true);
     setError(null);
     let key = idempotencyStore.get(draft.id);
@@ -119,6 +145,54 @@ export function Checkout() {
     }
   };
 
+  const spend = async () => {
+    if (draft === null || !signedIn || paying || spending) return;
+    setSpending(true);
+    setError(null);
+    const result = await api.spendCredit(draft.id);
+    if (result.ok) {
+      platform.haptic("success");
+      // The card purchase this draft may have opened is moot now: the song has started.
+      idempotencyStore.set(draft.id, null);
+      navigate(PATHS.song(result.data.orderId));
+      return;
+    }
+    setSpending(false);
+    platform.haptic("error");
+    switch (result.code) {
+      case "no_balance":
+        setBalance(null);
+        setError(t("web.checkout.balance.none"));
+        break;
+      case "render_in_flight":
+        setError(t("web.checkout.balance.busy"));
+        break;
+      case "still_starting":
+        // The campaign rush: the start is queued behind other songs and keeps its place. The
+        // button stays usable; pressing again joins the same start, never a second song.
+        setError(t("web.checkout.balance.queued"));
+        break;
+      case "already_ordered":
+        setError(t("web.checkout.already_ordered"));
+        break;
+      case "draft_incomplete":
+        setError(t("web.checkout.incomplete"));
+        break;
+      case "auth_required":
+        setError(t("web.order.signin_needed"));
+        break;
+      case "version_conflict": {
+        // Another tab changed the draft: show what is there now, and let them press again.
+        const fresh = await api.getDraft(draft.id);
+        if (fresh.ok) setLoad({ kind: "ready", draft: fresh.data });
+        setError(t("web.checkout.balance.unavailable"));
+        break;
+      }
+      default:
+        setError(t("web.checkout.balance.unavailable"));
+    }
+  };
+
   if (load.kind !== "ready" || draft === null) {
     return (
       <>
@@ -142,6 +216,8 @@ export function Checkout() {
   }
 
   const ready = draft.isComplete && !draft.isOrdered;
+  const canSpend = signedIn && ready && balance?.canSpend === true;
+  const busy = paying || spending;
   const hook = draft.lyrics?.sections.find((section) => section.isNameHook) ?? draft.lyrics?.sections[0];
 
   return (
@@ -220,6 +296,23 @@ export function Checkout() {
                 </span>
                 <h2 className={styles["stepTitle"]}>{t("web.checkout.title")}</h2>
               </div>
+              {canSpend ? (
+                <div className={styles["balance"]}>
+                  <span className={styles["balanceLine"]}>
+                    {t("web.checkout.balance.line", { count: balance.songs })}
+                  </span>
+                  <button
+                    type="button"
+                    className={ui["primary"]}
+                    onClick={() => void spend()}
+                    disabled={busy}
+                    aria-busy={spending}
+                  >
+                    {spending ? t("web.checkout.balance.starting") : t("web.checkout.balance.use")}
+                  </button>
+                  <span className={styles["orPay"]}>{t("web.checkout.balance.or_pay")}</span>
+                </div>
+              ) : null}
               <div className={styles["rail"]}>
                 <span className={styles["railIcon"]} aria-hidden="true">
                   💳
@@ -247,7 +340,7 @@ export function Checkout() {
             <span>
               {t("web.checkout.help_prefix")}{" "}
               <ExternalLink
-                href={`https://t.me/${catalog?.client.telegramBotUsername ?? "bayram_uzbot"}`}
+                href={`https://t.me/${catalog?.client.telegramBotUsername ?? DEFAULT_BOT_USERNAME}`}
                 rel="noopener"
               >
                 {t("web.common.help")}
@@ -283,7 +376,7 @@ export function Checkout() {
             : t("web.checkout.cta", { amount: price ?? "—" })
         }
         onPress={() => void pay()}
-        disabled={!signedIn || !ready || price === null}
+        disabled={!signedIn || !ready || price === null || spending}
         busy={paying}
         hint={t("web.checkout.reassurance")}
       />

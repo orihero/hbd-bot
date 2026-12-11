@@ -37,14 +37,14 @@ export function matchesFilter(order: Order, filter: LibraryFilter): boolean {
  * payment are not listed yet: the library API lists orders only.
  */
 export function Library() {
-  const { t, api, session, language } = useApp();
+  const { t, api, session, language, homePath } = useApp();
   const titleId = useId();
   const [orders, setOrders] = useState<readonly Order[] | null>(null);
   const [next, setNext] = useState<string | null>(null);
   const [filter, setFilter] = useState<LibraryFilter>("all");
   const [error, setError] = useState<string | null>(null);
   const signedIn = session?.isSignedIn === true;
-  useBackAction(() => navigate(PATHS.landing));
+  useBackAction(() => navigate(homePath));
 
   const loadPage = useCallback(
     async (before?: string) => {

@@ -353,6 +353,8 @@ export function fakeApi(overrides: Partial<BayramApi> = {}): FakeApi {
     patchDraft: never,
     writeLyrics: never,
     checkout: never,
+    getBalance: () => ok({ songs: 0, planSongsLeft: 0, canSpend: false }),
+    spendCredit: never,
     getPayment: never,
     listOrders: never,
     getOrder: never,

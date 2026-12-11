@@ -21,6 +21,7 @@ assert that the test's own fake was called.
 
 from __future__ import annotations
 
+import logging
 from datetime import timedelta
 from typing import Any, Final
 from uuid import UUID, uuid4
@@ -29,7 +30,8 @@ import pytest
 import sqlalchemy as sa
 from aiogram import Bot
 from aiogram.exceptions import TelegramForbiddenError, TelegramRetryAfter
-from aiogram.methods import SendMessage
+from aiogram.methods import SendAnimation, SendDocument, SendMessage, SendVideo
+from aiogram.types import Animation, BufferedInputFile, Chat, Document, Message, Video
 
 from bayram.contracts import BroadcastRecipientState, BroadcastState, Language, is_ok
 from bayram.db.base import utc_now
@@ -38,6 +40,7 @@ from bayram.db.enums import AdminRole, AuditAction
 from bayram.db.models.admin_audit import AdminAuditRow
 from bayram.db.models.admin_user import AdminUserRow
 from bayram.db.models.broadcast import BroadcastRow
+from bayram.db.models.broadcast_body import BroadcastBodyRow
 from bayram.db.models.user import UserRow
 from bayram.runtime import broadcast_job
 from bayram.runtime.broadcast_job import (
@@ -682,3 +685,253 @@ async def test_the_test_send_puts_every_composed_body_in_front_of_one_operator(
     assert broadcast_session.chats() == (operator, operator)
     assert await recipients(broadcast_container, campaign) == ()
     assert (await campaign_row(broadcast_container, campaign)).sent_count == 0
+
+
+# ---------------------------------------------------------------------------
+# A video campaign (BROADCAST_SPEC §2.4): uploaded once, quoted after, refused identically
+# ---------------------------------------------------------------------------
+_VIDEO_KEY: Final[str] = "broadcasts/2026/12/promo.mp4"
+_VIDEO_BYTES: Final[bytes] = b"\x00\x00\x00\x18ftypmp42" + b"\x00" * 256
+_VIDEO_TEXT: Final[str] = "Sizga <b>bepul</b> qoʻshiq!"
+_VIDEO_FILE_ID: Final[str] = "vid-1"
+_MINI_APP_URL: Final[str] = "https://t.me/bayram_uzbot/app?startapp=ref_promo202612"
+
+
+def _video_body() -> BroadcastBody:
+    return BroadcastBody(
+        language=Language.UZ_LATN,
+        text=_VIDEO_TEXT,
+        button_label="Ochish",
+        button_url=_MINI_APP_URL,
+        video_storage_key=_VIDEO_KEY,
+    )
+
+
+def _answer(**attachment: Any) -> Message:
+    """What Telegram answers a ``sendVideo`` with: a message carrying ``video`` — or not."""
+    return Message(
+        message_id=1,
+        date=utc_now(),
+        chat=Chat(id=FIRST_ACCOUNT, type="private"),
+        **attachment,
+    )
+
+
+def _as_video() -> Message:
+    return _answer(
+        video=Video(file_id=_VIDEO_FILE_ID, file_unique_id="u", width=720, height=1280, duration=17)
+    )
+
+
+def _as_animation() -> Message:
+    return _answer(
+        animation=Animation(
+            file_id="anim-1", file_unique_id="a", width=720, height=1280, duration=17
+        )
+    )
+
+
+async def _stored_video(container: AppContainer) -> None:
+    assert is_ok(await container.storage.put(_VIDEO_KEY, _VIDEO_BYTES, content_type="video/mp4"))
+
+
+async def _video_file_id(container: AppContainer, campaign: UUID) -> str | None:
+    async with container.require_session_factory()() as session:
+        return await session.scalar(
+            sa.select(BroadcastBodyRow.video_file_id).where(
+                BroadcastBodyRow.broadcast_id == campaign
+            )
+        )
+
+
+async def test_a_video_is_uploaded_once_and_its_file_id_is_quoted_for_everyone_after(
+    broadcast_container: AppContainer,
+    broadcast_bot: Bot,
+    broadcast_session: BroadcastSession,
+    queue: RecordingQueue,
+) -> None:
+    # Arrange
+    await _stored_video(broadcast_container)
+    campaign, _ = await _ready_campaign(broadcast_container, accounts=3, bodies=(_video_body(),))
+    broadcast_session.responses["SendVideo"] = _as_video()
+
+    # Act
+    summary = await _run(broadcast_container, broadcast_bot, queue, campaign)
+
+    # Assert — one upload, then the id; a caption, the button, and streaming on every call.
+    first, *rest = broadcast_session.named("SendVideo")
+    assert summary["sent"] == 3
+    assert broadcast_session.named("SendMessage") == ()
+    assert broadcast_session.named("SendPhoto") == ()
+    assert isinstance(first, SendVideo)
+    assert isinstance(first.video, BufferedInputFile)
+    assert first.video.filename == "broadcast.mp4"
+    assert first.caption == _VIDEO_TEXT
+    assert first.supports_streaming is True
+    assert first.reply_markup is not None
+    assert len(rest) == 2
+    for call in rest:
+        assert isinstance(call, SendVideo)
+        assert call.video == _VIDEO_FILE_ID
+        assert call.caption == _VIDEO_TEXT
+        assert call.supports_streaming is True
+    assert await _video_file_id(broadcast_container, campaign) == _VIDEO_FILE_ID
+
+
+async def test_a_later_chunk_reads_the_cached_video_id_back_from_the_database(
+    broadcast_container: AppContainer,
+    broadcast_bot: Bot,
+    broadcast_session: BroadcastSession,
+    queue: RecordingQueue,
+) -> None:
+    # Arrange — the campaign has already cached its id; a fresh pass starts from the row.
+    await _stored_video(broadcast_container)
+    campaign, _ = await _ready_campaign(broadcast_container, accounts=1, bodies=(_video_body(),))
+    broadcast_session.responses["SendVideo"] = _as_video()
+    await _run(broadcast_container, broadcast_bot, queue, campaign)
+    broadcast_session.calls.clear()
+
+    # Act — the test send builds its own chunk, with empty local caches.
+    summary = await send_broadcast_test(
+        broadcast_ctx(broadcast_container, broadcast_bot, queue), str(campaign), FIRST_ACCOUNT
+    )
+
+    # Assert
+    [call] = broadcast_session.named("SendVideo")
+    assert isinstance(call, SendVideo)
+    assert call.video == _VIDEO_FILE_ID
+    assert summary["sent"] == 1
+
+
+async def test_a_blocked_user_on_a_video_campaign_is_settled_exactly_as_on_a_text_one(
+    broadcast_container: AppContainer,
+    broadcast_bot: Bot,
+    broadcast_session: BroadcastSession,
+    queue: RecordingQueue,
+) -> None:
+    # Arrange
+    await _stored_video(broadcast_container)
+    campaign, accounts = await _ready_campaign(
+        broadcast_container, accounts=3, bodies=(_video_body(),)
+    )
+    broadcast_session.responses["SendVideo"] = _as_video()
+    blocked = accounts[1]
+    broadcast_session.refusals[blocked] = _blocked_by_customer(blocked)
+
+    # Act
+    summary = await _run(broadcast_container, broadcast_bot, queue, campaign)
+
+    # Assert
+    rows = {row.telegram_user_id: row for row in await recipients(broadcast_container, campaign)}
+    assert rows[blocked].state is BroadcastRecipientState.SKIPPED_BLOCKED
+    assert rows[blocked].error_code == "blocked_by_customer"
+    assert summary["sent"] == 2
+    assert summary["skipped"] == 1
+    assert (await _account(broadcast_container, blocked)).blocked_bot_at is not None
+
+
+async def test_a_video_missing_from_the_store_fails_the_row_without_a_telegram_call(
+    broadcast_container: AppContainer,
+    broadcast_bot: Bot,
+    broadcast_session: BroadcastSession,
+    queue: RecordingQueue,
+) -> None:
+    # Arrange — nothing was put under the key.
+    campaign, _ = await _ready_campaign(broadcast_container, accounts=2, bodies=(_video_body(),))
+
+    # Act
+    summary = await _run(broadcast_container, broadcast_bot, queue, campaign)
+
+    # Assert
+    assert broadcast_session.calls == []
+    assert summary["failed"] == 2
+    for row in await recipients(broadcast_container, campaign):
+        assert row.state is BroadcastRecipientState.FAILED
+        assert row.error_code == "media_unreadable"
+
+
+async def test_a_video_telegram_returns_as_an_animation_is_uploaded_once_per_chunk_not_per_row(
+    broadcast_container: AppContainer,
+    broadcast_bot: Bot,
+    broadcast_session: BroadcastSession,
+    queue: RecordingQueue,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # Arrange — a silent clip: Telegram answers with ``animation`` and no ``video``.
+    await _stored_video(broadcast_container)
+    campaign, _ = await _ready_campaign(broadcast_container, accounts=3, bodies=(_video_body(),))
+    broadcast_session.responses["SendVideo"] = _as_animation()
+
+    # Act
+    with caplog.at_level(logging.ERROR, logger="bayram.runtime.broadcast_job"):
+        summary = await _run(broadcast_container, broadcast_bot, queue, campaign)
+
+    # Assert — ONE upload, then the animation's id for the rest of the chunk: re-uploading
+    # per recipient would outrun the chunk's job timeout and strand claimed rows. The id is
+    # not persisted as a video id, and the miss is still an ERROR.
+    assert summary["sent"] == 3
+    [upload] = broadcast_session.named("SendVideo")
+    assert isinstance(upload, SendVideo)
+    assert isinstance(upload.video, BufferedInputFile)
+    quoted = broadcast_session.named("SendAnimation")
+    assert len(quoted) == 2
+    for call in quoted:
+        assert isinstance(call, SendAnimation)
+        assert call.animation == "anim-1"
+        assert call.caption == _VIDEO_TEXT
+        assert call.reply_markup is not None
+    assert await _video_file_id(broadcast_container, campaign) is None
+    assert any("not return the broadcast video as a video" in r.message for r in caplog.records)
+
+
+async def test_a_video_telegram_returns_as_a_document_is_quoted_as_a_document_after(
+    broadcast_container: AppContainer,
+    broadcast_bot: Bot,
+    broadcast_session: BroadcastSession,
+    queue: RecordingQueue,
+) -> None:
+    # Arrange — a container Telegram did not take for MPEG-4.
+    await _stored_video(broadcast_container)
+    campaign, _ = await _ready_campaign(broadcast_container, accounts=2, bodies=(_video_body(),))
+    broadcast_session.responses["SendVideo"] = _answer(
+        document=Document(file_id="doc-1", file_unique_id="d")
+    )
+
+    # Act
+    summary = await _run(broadcast_container, broadcast_bot, queue, campaign)
+
+    # Assert
+    assert summary["sent"] == 2
+    assert len(broadcast_session.named("SendVideo")) == 1
+    [quoted] = broadcast_session.named("SendDocument")
+    assert isinstance(quoted, SendDocument)
+    assert quoted.document == "doc-1"
+    assert quoted.caption == _VIDEO_TEXT
+    assert await _video_file_id(broadcast_container, campaign) is None
+
+
+async def test_the_test_send_caches_the_video_id_and_reports_a_video_it_could_not(
+    broadcast_container: AppContainer,
+    broadcast_bot: Bot,
+    broadcast_session: BroadcastSession,
+    queue: RecordingQueue,
+) -> None:
+    # Arrange — two campaigns: one Telegram returns as a video, one as an animation.
+    await _stored_video(broadcast_container)
+    good = await seed_campaign(broadcast_container, bodies=(_video_body(),))
+    silent = await seed_campaign(broadcast_container, bodies=(_video_body(),))
+    ctx = broadcast_ctx(broadcast_container, broadcast_bot, queue)
+
+    # Act
+    broadcast_session.responses["SendVideo"] = _as_video()
+    cached = await send_broadcast_test(ctx, str(good), FIRST_ACCOUNT)
+    broadcast_session.responses["SendVideo"] = _as_animation()
+    uncached = await send_broadcast_test(ctx, str(silent), FIRST_ACCOUNT)
+
+    # Assert
+    assert cached["sent"] == 1
+    assert await _video_file_id(broadcast_container, good) == _VIDEO_FILE_ID
+    assert uncached["sent"] == 1
+    assert uncached["failures"] == ["video_not_returned_as_video"]
+    assert cached["failures"] == []
+    assert await _video_file_id(broadcast_container, silent) is None

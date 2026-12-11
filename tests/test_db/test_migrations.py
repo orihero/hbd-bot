@@ -201,6 +201,10 @@ _WEB_SESSION_TABLES: Final[frozenset[str]] = frozenset({"web_drafts", "web_sessi
 #: LATER revision adds to a table 0043 created, so 0043's own schema check leaves it out.
 _WEB_SESSION_CHANNEL_REVISION: Final[str] = "0045"
 _LATER_COLUMNS: Final[dict[str, set[str]]] = {"web_sessions": {"channel"}}
+#: A broadcast body's video (revision 0046, BROADCAST_SPEC §2.4): two nullable columns a later
+#: revision adds to a table 0024 created.
+_BODY_VIDEO_REVISION: Final[str] = "0046"
+_BODY_VIDEO_COLUMNS: Final[set[str]] = {"video_storage_key", "video_file_id"}
 _WEB_PURGE_COUNTERS: Final[set[str]] = {
     "share_links_deleted",
     "web_drafts_deleted",
@@ -1008,6 +1012,60 @@ def test_the_web_session_channel_is_added_and_dropped_by_its_own_revision(
     assert after["web_sessions"] == before["web_sessions"] | {"channel"}
     assert after["web_sessions"] == {c.name for c in Base.metadata.tables["web_sessions"].columns}
     assert reverted == before
+
+
+def test_the_broadcast_body_video_is_added_and_dropped_by_its_own_revision(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    url = _sqlite_url(tmp_path, "broadcast-body-video.db")
+    _upgrade(url, monkeypatch, to=_WEB_SESSION_CHANNEL_REVISION)
+    before = _schema_of(url)
+
+    # Act
+    _upgrade(url, monkeypatch, to=_BODY_VIDEO_REVISION)
+    after = _schema_of(url)
+    _downgrade(url, monkeypatch, to=_WEB_SESSION_CHANNEL_REVISION)
+    reverted = _schema_of(url)
+
+    # Assert
+    assert after["broadcast_bodies"] == before["broadcast_bodies"] | _BODY_VIDEO_COLUMNS
+    assert after["broadcast_bodies"] == {
+        c.name for c in Base.metadata.tables["broadcast_bodies"].columns
+    }
+    assert reverted == before
+
+
+def test_the_broadcast_body_video_checks_are_created_by_their_revision(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    url = _sqlite_url(tmp_path, "broadcast-body-video-checks.db")
+    _upgrade(url, monkeypatch, to=_BODY_VIDEO_REVISION)
+
+    def _read(connection: Connection) -> set[str]:
+        checks = inspect(connection).get_check_constraints("broadcast_bodies")
+        return {str(check["name"]) for check in checks}
+
+    async def _run() -> set[str]:
+        engine = create_async_engine(url)
+        try:
+            async with engine.connect() as connection:
+                return await connection.run_sync(_read)
+        finally:
+            await engine.dispose()
+
+    # Act
+    names = asyncio.run(_run())
+
+    # Assert
+    assert {
+        "ck_broadcast_bodies_video_caption_length",
+        "ck_broadcast_bodies_video_pair",
+        "ck_broadcast_bodies_one_attachment",
+        "ck_broadcast_bodies_caption_length",
+        "ck_broadcast_bodies_media_pair",
+    } <= names
 
 
 def test_the_live_share_link_index_is_unique_and_partial(

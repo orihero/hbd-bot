@@ -1646,6 +1646,11 @@ export const uz: TranslationSchema = {
         imageNotCached:
           "hali yuklanmagan — yuklash uchun birinchi qabul qiluvchi kutadi",
         noImage: "Rasmsiz",
+        video: "Video biriktirilgan",
+        videoCached:
+          "bir marta yuklangan — keyingi yuborish yuklashga tushmaydi",
+        videoNotCached:
+          "hali yuklanmagan — sinov nusxasini joʻnating va bu yerda «yuklangan» deb yozilganini tekshiring",
         button: "Tugma: {label} → {url}",
         noButton: "Tugmasiz",
         none: "Bu xabarnomada xabar matni yoʻq.",
@@ -1820,6 +1825,11 @@ export const uz: TranslationSchema = {
         imageLabel: "Rasm (ixtiyoriy)",
         imageHint:
           "Bu tizim allaqachon saqlagan faylning kaliti. Rasm biriktirilsa, chegara 1 024 belgigacha tushadi.",
+        videoLabel: "Video (ixtiyoriy)",
+        videoHint:
+          "Operator broadcast_media vositasi bilan yuklagan .mp4 faylning kaliti. 50 MB gacha; chegara 1 024 belgigacha tushadi.",
+        videoExclusiveHint:
+          "Xabarda rasm yoki video boʻladi, ikkalasi emas. Bu maydonni toʻldirish uchun boshqasini tozalang.",
         buttonLabelLabel: "Tugma yozuvi (ixtiyoriy)",
         buttonHint:
           "Tugmaga ham yozuv, ham havola kerak — yo ikkalasi, yo hech biri.",
@@ -1831,6 +1841,7 @@ export const uz: TranslationSchema = {
         previewAria: "{language} tilidagi xabar koʻrinishi",
         previewEmpty: "Hali hech narsa yozilmagan.",
         previewImage: "Rasm biriktirilgan: {key}",
+        previewVideo: "Video biriktirilgan: {key}",
         previewSpoiler: "Qabul qiluvchi Telegramda bosmaguncha yashirin.",
         previewUnparsed:
           "Quyidagi belgilash tuzatilmaguncha koʻrinishni chizib boʻlmaydi.",
@@ -1855,6 +1866,9 @@ export const uz: TranslationSchema = {
           buttonPair:
             "Tugmaga ham yozuv, ham havola kerak — yo ikkalasi, yo hech biri.",
           badStorageKey: "Bu tizim yozgan saqlash kaliti emas.",
+          bothMedia: "Xabarda rasm yoki video boʻladi, ikkalasi emas.",
+          badVideoKey:
+            "Video kaliti .mp4 bilan tugaydigan saqlash kaliti boʻlishi kerak.",
         },
         testSend: {
           action: "Sinov nusxasini joʻnatish",

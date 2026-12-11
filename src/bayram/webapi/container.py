@@ -26,6 +26,12 @@ refused) and the lyric writer. This process holds no LLM key (boot-refused), so 
 A timeout or a Redis fault is a 503 from the route, never an uncharged write. Tests inject a
 fake writer.
 
+**The balance spend** is the same shape: ``POST /api/checkout/credit`` asks the worker's
+``start_web_song`` job (:class:`bayram.app.ordering.queued.QueuedSongStarter`) to run the bot's
+Confirm sequence for the draft, because this process neither persists an order nor writes a
+credit. ``job_for`` hands the starter a handle on an existing job without ``bayram.app``
+importing arq.
+
 **The queue is its own Redis client.** :attr:`WebApiContainer.redis` decodes responses to text
 (the limiter, the SSE reader); arq pickles its jobs and results, so it needs a bytes client. It
 is built from a lazy connection pool as the Payme gateway's is, so Redis being down at boot
@@ -63,10 +69,12 @@ from typing import TYPE_CHECKING, Final
 
 import httpx
 from arq import ArqRedis
+from arq.jobs import Job
 from redis.asyncio import ConnectionPool, Redis
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from bayram.app.lyrics.queued import QueuedLyricWriter
+from bayram.app.ordering.queued import DEFAULT_SONG_WAIT_S, QueuedSongStarter, SongStarter
 from bayram.app.sharing.prepared import QueuedSharePreparer, SharePreparer
 from bayram.cards.policy import NewYearCardPolicy, resolve_newyear_card_policy
 from bayram.cards.queue import ArqCardQueue
@@ -188,6 +196,11 @@ class WebApiContainer:
     # -- New Year name videos --
     #: ``None``: not wired (or its build failed); every ``/api/namevideo/*`` route answers 503.
     namevideo: NameVideoWebPorts | None = None
+    # -- the balance spend --
+    #: Starts a song from the balance through the worker (``bayram.app.ordering.queued``), for
+    #: ``POST /api/checkout/credit``: this process never writes a credit and never persists an
+    #: order itself. ``None``: that route answers 503.
+    song_starter: SongStarter | None = None
 
     @property
     def limiter(self) -> WebLimiter | None:
@@ -396,5 +409,8 @@ async def build_webapi_container(
         ),
         namevideo=build_namevideo_web_ports(
             settings, session_factory=session_factory, queue=queue, clock=clock
+        ),
+        song_starter=QueuedSongStarter(
+            queue, job_for=lambda job_id: Job(job_id, queue), wait_s=DEFAULT_SONG_WAIT_S
         ),
     )

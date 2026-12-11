@@ -12,11 +12,17 @@ interface LegalDocument {
   readonly sections: readonly (readonly [string, string])[];
 }
 
-type Kind = "terms" | "privacy";
+export type LegalKind = "terms" | "privacy";
+type Kind = LegalKind;
 
 function documentFor(language: Language, kind: Kind): LegalDocument {
   const byLanguage = legal as unknown as Record<string, Record<Kind, LegalDocument> | undefined>;
   return (byLanguage[language] ?? byLanguage["uz_latn"])?.[kind] ?? { title: "", sections: [] };
+}
+
+/** The tab title of a legal page in `language`: the document's title, brand last. */
+export function legalTitle(language: Language, kind: LegalKind): string {
+  return `${documentFor(language, kind).title} · Bayram`;
 }
 
 /** `/shartlar` and `/maxfiylik`: the Terms of use and the Privacy policy (DRAFT copy). */

@@ -45,6 +45,7 @@ from bayram.runtime.jobs import (
     TEST_SEND_JOB_NAME,
     VENDOR_BALANCE_JOB_NAME,
     WEB_LYRICS_JOB_NAME,
+    WEB_SONG_JOB_NAME,
     build_kit_worker_settings,
     generate_and_deliver,
 )
@@ -268,6 +269,9 @@ async def test_the_worker_registers_the_job_the_submitter_enqueues(settings: Set
         # New Year name videos (NEW_YEAR_NAME_VIDEO_SPEC §2.8): enqueued by NAME from
         # ``bayram.namevideo.queue`` in the bot and the web API.
         NAME_VIDEO_JOB_NAME,
+        # The web "use a song from my balance" press, enqueued by NAME from
+        # ``bayram.app.ordering.queued``.
+        WEB_SONG_JOB_NAME,
     ]
     assert worker_settings.max_jobs == settings.worker_concurrency
     assert worker_settings.job_timeout == settings.queue_job_timeout_s

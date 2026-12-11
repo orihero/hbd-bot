@@ -7,6 +7,7 @@ import { GENRE_EMOJI, OCCASION_EMOJI, genreLabel } from "@/app/labels";
 import { Link, PATHS } from "@/app/router";
 import { ExternalLink } from "@/components/ExternalLink";
 import ui from "@/components/ui.module.css";
+import { DEFAULT_BOT_USERNAME } from "@/seo/registry";
 
 import styles from "./Progress.module.css";
 import { Stage, pickStage } from "./Stage";
@@ -80,7 +81,7 @@ export interface ProgressProps {
  * page". The stream replays from `Last-Event-ID` on its own, so a reconnect loses nothing.
  */
 export function Progress({ order, onDelivered }: ProgressProps) {
-  const { t, eventSource, catalog, platform } = useApp();
+  const { t, eventSource, catalog, platform, homePath } = useApp();
   const [view, dispatch] = useReducer(progressReducer, INITIAL_PROGRESS);
   // One of the four scenes, picked at random per visit (Stage.tsx).
   const [stageKind] = useState(() => pickStage((order.recipientName ?? "") !== ""));
@@ -157,7 +158,7 @@ export function Progress({ order, onDelivered }: ProgressProps) {
           </Link>
           <ExternalLink
             className={ui["secondary"]}
-            href={`https://t.me/${catalog?.client.telegramBotUsername ?? "bayram_uzbot"}`}
+            href={`https://t.me/${catalog?.client.telegramBotUsername ?? DEFAULT_BOT_USERNAME}`}
             rel="noopener"
           >
             {t("web.common.help")}
@@ -172,7 +173,7 @@ export function Progress({ order, onDelivered }: ProgressProps) {
           ) : null}
           {view.interrupted ? <p className={ui["muted"]}>{t("web.progress.reconnecting")}</p> : null}
           <p className={styles["hint"]}>{t("web.progress.leave_hint")}</p>
-          <Link to={PATHS.landing} className={ui["secondary"]}>
+          <Link to={homePath} className={ui["secondary"]}>
             {t("web.progress.home")}
           </Link>
         </>

@@ -39,6 +39,7 @@ from __future__ import annotations
 from typing import Final
 
 from bayram.http.security_headers import IMMUTABLE_PATH_PREFIX, SecurityPolicy
+from bayram.webapi.site import CACHEABLE_SITE_PATHS
 
 __all__ = [
     "MEDIA_PATHS",
@@ -120,10 +121,17 @@ def build_csp_template(
 def build_security_policy(
     *, public_origin: str, share_origin: str, allow_self_media: bool = False
 ) -> SecurityPolicy:
-    """The web API's :class:`SecurityPolicy`: the CSP above, ``no-referrer``, immutable assets.
+    """The web API's :class:`SecurityPolicy`: the CSP above, ``no-referrer``, immutable assets,
+    and an hour's cache for the site's public files (robots.txt, the sitemap, the icons:
+    :data:`bayram.webapi.site.CACHEABLE_SITE_PATHS`).
 
     ``no-referrer`` matters more here than on admin: a signed ``/m/`` URL is a bearer link, and
     a Referer header would hand it to whatever the page links to.
+
+    The prerendered pages' JSON-LD (``<script type="application/ld+json">``) needs nothing from
+    this policy: a data block is never executed, so ``script-src`` does not govern it. The Mini
+    App guard they load is a file under ``'self'`` (SEO_AND_LLM_SEO_RESEARCH §5.1 step 6), so
+    ``script-src`` still has no nonce and no ``'unsafe-inline'``.
     """
     return SecurityPolicy(
         csp_template=build_csp_template(
@@ -133,4 +141,5 @@ def build_security_policy(
         ),
         referrer_policy="no-referrer",
         immutable_path_prefix=IMMUTABLE_PATH_PREFIX,
+        cacheable_paths=CACHEABLE_SITE_PATHS,
     )

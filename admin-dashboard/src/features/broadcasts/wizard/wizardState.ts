@@ -40,6 +40,7 @@ import type { Segment } from "@/lib/segmentCodec";
 import {
   codePointLength,
   isMediaStorageKey,
+  isVideoStorageKey,
   scanBody,
   type BodyIssueCode,
   type BodyScan,
@@ -79,6 +80,8 @@ export function previousStep(step: WizardStep): WizardStep | null {
 export interface BodyDraft {
   readonly text: string;
   readonly mediaStorageKey: string;
+  /** An `.mp4` key. Never filled together with {@link BodyDraft.mediaStorageKey}. */
+  readonly videoStorageKey: string;
   readonly buttonLabel: string;
   readonly buttonUrl: string;
 }
@@ -86,9 +89,15 @@ export interface BodyDraft {
 export const EMPTY_BODY: BodyDraft = {
   text: "",
   mediaStorageKey: "",
+  videoStorageKey: "",
   buttonLabel: "",
   buttonUrl: "",
 };
+
+/** Whether this body carries an image or a video — either one makes the text a caption. */
+export function hasAttachment(body: BodyDraft): boolean {
+  return body.mediaStorageKey.trim() !== "" || body.videoStorageKey.trim() !== "";
+}
 
 export interface WizardDraft {
   /** The audience, while it is still a filter. Frozen by the create and never edited after. */
@@ -113,7 +122,7 @@ export function withBody(draft: WizardDraft, language: Language, body: BodyDraft
 
 export interface BodyIssue {
   readonly code: BodyIssueCode;
-  /** The ceiling this body was measured against — 4 096, or 1 024 once an image is attached. */
+  /** The ceiling this body was measured against — 4 096, or 1 024 with an image or a video. */
   readonly limit?: number | undefined;
   /** The larger of the raw and rendered lengths, which is the one that will be refused. */
   readonly actual?: number | undefined;
@@ -129,7 +138,8 @@ export interface BodyIssue {
 export function bodyIssues(body: BodyDraft): readonly BodyIssue[] {
   const issues: BodyIssue[] = [];
   const hasMedia = body.mediaStorageKey.trim() !== "";
-  const limit = broadcastBodyLimit(hasMedia);
+  const hasVideo = body.videoStorageKey.trim() !== "";
+  const limit = broadcastBodyLimit(hasAttachment(body));
 
   if (body.text === "") {
     issues.push({ code: "empty" });
@@ -149,6 +159,10 @@ export function bodyIssues(body: BodyDraft): readonly BodyIssue[] {
   if (hasMedia && !isMediaStorageKey(body.mediaStorageKey.trim())) {
     issues.push({ code: "badStorageKey" });
   }
+  if (hasVideo && !isVideoStorageKey(body.videoStorageKey.trim())) {
+    issues.push({ code: "badVideoKey" });
+  }
+  if (hasMedia && hasVideo) issues.push({ code: "bothMedia" });
 
   const label = body.buttonLabel.trim() === "" ? null : body.buttonLabel;
   const url = body.buttonUrl.trim() === "" ? null : body.buttonUrl;
@@ -163,9 +177,9 @@ export function bodyScan(body: BodyDraft): BodyScan {
   return scanBody(body.text);
 }
 
-/** 4 096, or 1 024 the moment an image is attached — a caption is a quarter of a message. */
+/** 4 096, or 1 024 once an image or a video is attached — a caption is a quarter of a message. */
 export function bodyLimitOf(body: BodyDraft): number {
-  return broadcastBodyLimit(body.mediaStorageKey.trim() !== "");
+  return broadcastBodyLimit(hasAttachment(body));
 }
 
 /* -------------------------------------------------------------------------- */
@@ -226,14 +240,16 @@ export function messageRefusal(
 
 export function bodyInputOf(language: Language, body: BodyDraft): BroadcastBodyInput {
   const key = body.mediaStorageKey.trim();
+  const videoKey = body.videoStorageKey.trim();
   const label = body.buttonLabel.trim();
   const url = body.buttonUrl.trim();
   return {
     language,
     // VERBATIM. Every check reads the operator's text and none of them rewrites it; the trim
-    // above is for the three fields that are identifiers, not for the message.
+    // above is for the four fields that are identifiers, not for the message.
     text: body.text,
     mediaStorageKey: key === "" ? null : key,
+    videoStorageKey: videoKey === "" ? null : videoKey,
     buttonLabel: label === "" ? null : label,
     buttonUrl: url === "" ? null : url,
   };

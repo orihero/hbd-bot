@@ -1628,6 +1628,11 @@ export const en: TranslationSchema = {
         imageNotCached:
           "not uploaded yet — the first recipient pays for the upload",
         noImage: "No image",
+        video: "Video attached",
+        videoCached:
+          "already uploaded once — the next send costs no upload",
+        videoNotCached:
+          "not uploaded yet — run a test send and check this says uploaded before sending",
         button: "Button: {label} → {url}",
         noButton: "No button",
         none: "This campaign has no message bodies.",
@@ -1802,6 +1807,11 @@ export const en: TranslationSchema = {
         imageLabel: "Image (optional)",
         imageHint:
           "The storage key of a file this deployment already holds. Attaching one lowers the ceiling to 1,024 characters.",
+        videoLabel: "Video (optional)",
+        videoHint:
+          "Storage key of an .mp4 the operator uploaded with the broadcast_media tool. Up to 50 MB; lowers the ceiling to 1,024 characters.",
+        videoExclusiveHint:
+          "A message carries an image or a video, not both. Clear the other field to use this one.",
         buttonLabelLabel: "Button label (optional)",
         buttonHint: "A button needs both a label and a link, or neither.",
         buttonUrlLabel: "Button link (optional)",
@@ -1812,6 +1822,7 @@ export const en: TranslationSchema = {
         previewAria: "Message preview in {language}",
         previewEmpty: "Nothing written yet.",
         previewImage: "Image attached: {key}",
+        previewVideo: "Video attached: {key}",
         previewSpoiler: "Hidden until the recipient taps it in Telegram.",
         previewUnparsed:
           "This message cannot be previewed until the markup below is fixed.",
@@ -1837,6 +1848,8 @@ export const en: TranslationSchema = {
             "The button link must be an absolute http(s) URL with a public host.",
           buttonPair: "A button needs both a label and a link, or neither.",
           badStorageKey: "That is not a storage key this deployment wrote.",
+          bothMedia: "A message carries an image or a video, not both.",
+          badVideoKey: "The video key must be a storage key ending in .mp4.",
         },
         testSend: {
           action: "Send a test copy",

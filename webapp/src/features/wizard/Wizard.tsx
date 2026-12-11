@@ -50,7 +50,7 @@ export interface WizardProps {
  * signing in happens at the pay step (W-4).
  */
 export function Wizard({ seed = null, onSeedUsed }: WizardProps) {
-  const { t, api, catalog, session, language, platform } = useApp();
+  const { t, api, catalog, session, language, platform, homePath } = useApp();
   const { search } = useLocation();
   const requested = stepFromSearch(search);
   // `?new=1` (PATHS.newSong), or a landing seed: a new song, so the last one's answers are dropped.
@@ -154,9 +154,9 @@ export function Wizard({ seed = null, onSeedUsed }: WizardProps) {
   useEffect(() => {
     if (!platform.rendersPrimaryActionNatively()) return;
     // Step 1 goes back to the Mini App's home (MA-1); later steps walk the history.
-    platform.setBackAction(step === 1 ? () => navigate(PATHS.landing) : () => window.history.back());
+    platform.setBackAction(step === 1 ? () => navigate(homePath) : () => window.history.back());
     return () => platform.setBackAction(null);
-  }, [platform, step]);
+  }, [platform, step, homePath]);
 
   const persist = useCallback(
     async (answers: DraftAnswers): Promise<Draft | null> => {
@@ -179,7 +179,9 @@ export function Wizard({ seed = null, onSeedUsed }: WizardProps) {
   );
 
   // The landing's two answers (or MA-1's tile): one create, then the furthest step they reach,
-  // through the same committed-draft navigation as goTo.
+  // through the same committed-draft navigation as goTo. An occasion hub's seed also carries
+  // the first words of the note ("Yangi yil."); that one stops on step 2, where the note is,
+  // so the reader sees it and adds to it (SEO_AND_LLM_SEO_RESEARCH §6.1).
   const seeded = useRef(false);
   const setSeedStep = useCallback(
     (step: WizardStepNumber) => setPendingStep({ step, replace: true }),
@@ -189,22 +191,33 @@ export function Wizard({ seed = null, onSeedUsed }: WizardProps) {
     if (seed === null || seeded.current || status !== "ready") return;
     seeded.current = true;
     onSeedUsed?.();
+    const note = seed.note === undefined ? {} : { note: seed.note };
+    // A page about the song's language (/ru/pesnya-na-uzbekskom) pre-picks it for step 3.
+    const song = seed.outputLanguage === undefined ? {} : { outputLanguage: seed.outputLanguage };
+    const stopAtNote = seed.note !== undefined;
     const answers: DraftAnswers =
       seed.recipientName === ""
-        ? { occasion: seed.occasion, uiLanguage: language, step: "name" }
-        : { occasion: seed.occasion, recipientName: seed.recipientName, uiLanguage: language, step: "genre" };
+        ? { occasion: seed.occasion, ...note, ...song, uiLanguage: language, step: "name" }
+        : {
+            occasion: seed.occasion,
+            recipientName: seed.recipientName,
+            ...note,
+            ...song,
+            uiLanguage: language,
+            step: stopAtNote ? "name" : "genre",
+          };
     void persist(answers).then((saved) => {
       if (saved === null && seed.recipientName !== "") {
         // The name was refused: keep what was typed, on the step that explains why.
         setOccasion(seed.occasion);
         setName(seed.recipientName);
         keptName.current = seed.recipientName;
-        void save({ occasion: seed.occasion, uiLanguage: language, step: "name" }).then((made) => {
+        void save({ occasion: seed.occasion, ...note, ...song, uiLanguage: language, step: "name" }).then((made) => {
           setSeedStep(made.ok ? 2 : 1);
         });
         return;
       }
-      setSeedStep(saved === null ? 1 : furthestStep(saved) === 2 ? 2 : 3);
+      setSeedStep(saved === null ? 1 : stopAtNote || furthestStep(saved) === 2 ? 2 : 3);
     });
   }, [seed, status, persist, save, language, onSeedUsed, setSeedStep]);
 

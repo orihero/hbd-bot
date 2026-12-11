@@ -195,7 +195,7 @@ def no_bundle(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
 async def test_dev_with_no_bundle_serves_the_placeholder_shell_with_the_nonce(
     no_bundle: Path, client: httpx.AsyncClient
 ) -> None:
-    response = await client.get("/some/deep/link")
+    response = await client.get("/qoshiqlarim")
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("text/html")
     nonce = _directives(response)["style-src"][1].removeprefix("'nonce-").removesuffix("'")
@@ -228,7 +228,7 @@ async def test_a_built_bundle_is_served_with_the_nonce_and_assets_are_immutable(
     (no_bundle / "assets" / "index-abc123.js").write_text("void 0;", encoding="utf-8")
 
     # Act
-    shell = await client.get("/library")
+    shell = await client.get("/qoshiqlarim")
     asset = await client.get("/assets/index-abc123.js")
 
     # Assert
@@ -260,17 +260,21 @@ async def test_the_built_spa_is_served_on_every_route_with_the_nonce_and_its_ass
     # Act
     shell = await client.get(route)
 
-    # Assert — the shell, with this response's nonce and no inline script (script-src 'self').
+    # Assert — the shell (or, at `/`, the prerendered page), with this response's nonce and no
+    # inline script (script-src 'self'): every <script> is a file under /assets/, or the JSON-LD
+    # data block, which is never executed.
     assert shell.status_code == 200
     assert shell.headers["content-type"].startswith("text/html")
     assert shell.headers["cache-control"] == "no-store"
     nonce = _directives(shell)["style-src"][1].removeprefix("'nonce-").removesuffix("'")
     assert CSP_NONCE_PLACEHOLDER not in shell.text
     assert f'<meta name="csp-nonce" content="{nonce}"' in shell.text
-    assert '<div id="root">' in shell.text
+    assert re.search(r'<div id="root"( data-prerendered="")?>', shell.text)
     scripts = re.findall(r"<script\b[^>]*>", shell.text)
     assert scripts
-    assert all('src="/assets/' in tag for tag in scripts)
+    assert all(
+        'src="/assets/' in tag or tag == '<script type="application/ld+json">' for tag in scripts
+    )
 
     # Every script and stylesheet it names is served, immutable, from /assets/.
     referenced = re.findall(r'(?:src|href)="(/assets/[^"]+)"', shell.text)

@@ -119,7 +119,7 @@ SEND_ROUTE: Final[str] = RENDER_ROUTE + "/send"
 PURCHASE_ROUTE: Final[str] = "/api/namevideo/purchases/{purchase_id}"
 PURCHASE_CHECKOUT_ROUTE: Final[str] = PURCHASE_ROUTE + "/checkout"
 #: Where a payer of a name video lands after Rahmat (the SPA polls the purchase there).
-_NAMEVIDEO_PAGE: Final[str] = "/yangi-yil?p={purchase_id}"
+_NAMEVIDEO_PAGE: Final[str] = "/yangi-yil-tabriklari?p={purchase_id}"
 
 #: The body cap of ``POST /api/namevideo/renders`` (§5.4): base64 of a 6 MiB photo plus slack.
 #: The webapi has no global body limit, so this per-route cap is the only one.

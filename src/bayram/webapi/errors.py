@@ -74,6 +74,13 @@ class WebApiErrorCode(StrEnum):
     IDEMPOTENCY_KEY_INVALID = "idempotency_key_invalid"
     #: The draft has already been paid for and its song started; it cannot be bought again.
     ALREADY_ORDERED = "already_ordered"
+    #: The balance cannot pay for one song; nothing was taken. Pay by card instead.
+    NO_BALANCE = "no_balance"
+    #: Another song of this account is still being made; the balance spend waits for it.
+    RENDER_IN_FLIGHT = "render_in_flight"
+    #: The balance spend is still waiting in the worker's queue (the campaign rush). Nothing
+    #: was taken; ``Retry-After`` says when to press again, and that press joins the SAME job.
+    STILL_STARTING = "still_starting"
     #: This deployment does not sell on the web right now (no Rahmat rail, no pricing).
     CHECKOUT_UNAVAILABLE = "checkout_unavailable"
     #: The operator paused the checkout, or the owner switched Rahmat off. Try again later.
@@ -143,6 +150,9 @@ STATUS_BY_CODE: Final[dict[WebApiErrorCode, int]] = {
     WebApiErrorCode.LINK_EXPIRED: 410,
     WebApiErrorCode.IDEMPOTENCY_KEY_INVALID: 400,
     WebApiErrorCode.ALREADY_ORDERED: 409,
+    WebApiErrorCode.NO_BALANCE: 409,
+    WebApiErrorCode.RENDER_IN_FLIGHT: 409,
+    WebApiErrorCode.STILL_STARTING: 503,
     WebApiErrorCode.CHECKOUT_UNAVAILABLE: 503,
     WebApiErrorCode.CHECKOUT_PAUSED: 503,
     WebApiErrorCode.CHECKOUT_FAILED: 502,

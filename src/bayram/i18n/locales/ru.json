@@ -118,6 +118,7 @@
     "many": "В день можно сделать {count} наборов. Попробуйте завтра."
   },
 
+  "web.landing.h1": "Песня с именем близкого человека — в подарок на день рождения, свадьбу, юбилей",
   "web.landing.title": "Человек, которого вы любите, ещё ни разу не слышал своё имя в песне.",
   "web.landing.subtitle": "Песня, написанная только для него. Имя споют не так, как в паспорте, а так, как его зовёт мама.",
   "web.landing.cta": "Создать песню",
@@ -141,6 +142,13 @@
   "web.landing.telegram.title": "Есть и в Telegram",
   "web.landing.telegram.body": "@{bot} — та же песня, прямо в чате.",
   "web.landing.telegram.cta": "Открыть в Telegram",
+  "web.seo.home.title": "Именная песня на заказ — в подарок, на узбекском · Bayram",
+  "web.seo.home.description": "Именная песня на заказ для близкого человека — в подарок на свадьбу, юбилей или просто так. Текст — бесплатно, запись — {price} сум.",
+  "web.seo.home.service_name": "Персональная песня с именем на заказ",
+  "web.seo.robot_alt": "Робот Bayram и надпись @bayram_uzbot",
+  "web.not_found.title": "Такой страницы нет",
+  "web.not_found.body": "Ссылка устарела, или в адресе ошибка.",
+  "web.not_found.home": "На главную",
 
   "web.share.eyebrow": "Песня, созданная специально для вас",
   "web.share.from": "От: {name}",
@@ -235,6 +243,14 @@
   "web.checkout.incomplete": "Сначала подтвердите слова.",
   "web.checkout.preview_locked": "Послушаете после оплаты",
   "web.checkout.no_draft": "Черновик не найден. Начнём песню сначала.",
+  "web.checkout.balance.line": "Песен на балансе: {count}",
+  "web.checkout.balance.use": "🎁 Использовать 1 песню с баланса",
+  "web.checkout.balance.starting": "Запускаем песню…",
+  "web.checkout.balance.or_pay": "Или оплатите картой",
+  "web.checkout.balance.none": "На балансе нет песен. Можно оплатить картой.",
+  "web.checkout.balance.busy": "Одна песня уже готовится. Попробуйте, когда она будет готова.",
+  "web.checkout.balance.unavailable": "Сейчас не получилось начать, с баланса ничего не списано. Попробуйте чуть позже.",
+  "web.checkout.balance.queued": "Песня в очереди — нажмите ещё раз через несколько секунд. С баланса спишется только одна песня.",
 
   "web.order.paid": "✅ Оплата прошла.\n\nНачинаю записывать вашу песню.",
   "web.order.failed": "Оплата не прошла, и с вас ничего не списано. Попробуйте ещё раз позже.",

@@ -1,5 +1,5 @@
 /**
- * `/yangi-yil` (NEW_YEAR_NAME_VIDEO_SPEC §6, tests §7.5): gallery → form → rendering → result
+ * `/yangi-yil-tabriklari` (NEW_YEAR_NAME_VIDEO_SPEC §6, tests §7.5): gallery → form → rendering → result
  * on the website and in the Mini App, against fakes shaped like the §5.2–§5.6 JSON.
  */
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
@@ -243,14 +243,14 @@ describe("the name-video gallery", () => {
   });
 
   it("preselects the template named by ?t=", async () => {
-    window.history.replaceState(null, "", "/yangi-yil?t=qorqiz");
+    window.history.replaceState(null, "", "/yangi-yil-tabriklari?t=qorqiz");
     renderWithApp(<NameVideos />);
     expect(await screen.findByRole("heading", { name: FORM_TITLE })).toBeInTheDocument();
     expect(screen.getByText("Qorqiz tabrigi")).toBeInTheDocument();
   });
 
   it.each(["BAD!", "nosuch"])("opens the gallery for ?t=%s", async (value) => {
-    window.history.replaceState(null, "", `/yangi-yil?t=${encodeURIComponent(value)}`);
+    window.history.replaceState(null, "", `/yangi-yil-tabriklari?t=${encodeURIComponent(value)}`);
     renderWithApp(<NameVideos />);
     expect(await screen.findByRole("heading", { name: "Yangi yil tabriklari" })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: FORM_TITLE })).toBeNull();
@@ -313,7 +313,7 @@ describe("the name-video form", () => {
     expect(download).toHaveAttribute("download", "bayram-yangi-yil-tabrik.mp4");
     // No Web Share with files in jsdom: the fallback shares the page, never the signed link.
     const whatsapp = screen.getByRole("link", { name: "WhatsApp" }).getAttribute("href") ?? "";
-    expect(decodeURIComponent(whatsapp)).toContain("/yangi-yil");
+    expect(decodeURIComponent(whatsapp)).toContain("/yangi-yil-tabriklari");
     expect(whatsapp).not.toContain("/m/");
     const telegram = screen.getByRole("link", { name: "Telegram" }).getAttribute("href") ?? "";
     expect(telegram).not.toContain("%2Fm%2F");
@@ -652,7 +652,7 @@ describe("a paid extra video (NEW_YEAR_NAME_VIDEO_SPEC §10.6)", () => {
           validUntil: "x",
           checkoutUrl: "https://checkout.rhmt.test/inv-1",
           intentRef: "ref123",
-          returnPath: `/yangi-yil?p=${PURCHASE}`,
+          returnPath: `/yangi-yil-tabriklari?p=${PURCHASE}`,
           devPaid: false,
         }),
     });
@@ -698,7 +698,7 @@ describe("a paid extra video (NEW_YEAR_NAME_VIDEO_SPEC §10.6)", () => {
   });
 
   it("back from paying with ?p= says a payment it could not use is kept", async () => {
-    window.history.replaceState(null, "", `/yangi-yil?p=${PURCHASE}`);
+    window.history.replaceState(null, "", `/yangi-yil-tabriklari?p=${PURCHASE}`);
     const api = fakeApi({ getNameVideoPurchase: () => purchase("credit") });
     renderWithApp(<NameVideos />, api);
 

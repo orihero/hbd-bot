@@ -1305,7 +1305,7 @@ def newyear_sender_keyboard(language: Language) -> InlineKeyboardMarkup:
 # New Year name videos (NEW_YEAR_NAME_VIDEO_SPEC §4.4, §4.5)
 # ---------------------------------------------------------------------------
 #: Where the Mini App draws every template (§6.1), appended to ``BAYRAM_MINIAPP_URL``.
-NAMEVIDEO_MINIAPP_PATH: Final[str] = "/yangi-yil"
+NAMEVIDEO_MINIAPP_PATH: Final[str] = "/yangi-yil-tabriklari"
 
 NAMEVIDEO_PREV_LABEL_KEY: Final[str] = "button.namevideo_prev"
 NAMEVIDEO_NEXT_LABEL_KEY: Final[str] = "button.namevideo_next"

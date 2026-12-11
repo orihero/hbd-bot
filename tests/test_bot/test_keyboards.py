@@ -1100,7 +1100,7 @@ def test_the_namevideo_carousel_pick_is_green_and_steps_carry_the_neighbours() -
 def test_the_all_videos_button_opens_the_mini_app_without_a_double_slash(url: str) -> None:
     markup = namevideo_carousel_keyboard("qorbobo", Language.EN, url, neighbours=("a1", "b1"))
     web_apps = [b.web_app for row in markup.inline_keyboard for b in row if b.web_app]
-    assert [w.url for w in web_apps] == ["https://app.example/yangi-yil"]
+    assert [w.url for w in web_apps] == ["https://app.example/yangi-yil-tabriklari"]
 
 
 def test_the_language_step_puts_the_default_first_and_green() -> None:

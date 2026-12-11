@@ -324,7 +324,7 @@ async def test_the_web_app_button_has_no_double_slash(
 
     markup = videoed.last_named("SendVideo").reply_markup
     urls = [b.web_app.url for row in markup.inline_keyboard for b in row if b.web_app]
-    assert urls == ["https://app.example/yangi-yil"]
+    assert urls == ["https://app.example/yangi-yil-tabriklari"]
 
 
 async def test_next_and_prev_wrap_over_the_offered_templates_only(

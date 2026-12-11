@@ -185,6 +185,12 @@ from bayram.runtime.vendor_balance_job import (
     VENDOR_BALANCE_JOB_NAME,
     poll_vendor_balances,
 )
+from bayram.runtime.web_song_job import (
+    WEB_SONG_JOB_NAME,
+    WEB_SONG_JOB_TIMEOUT_S,
+    WEB_SONG_KEEP_RESULT_S,
+    start_web_song,
+)
 
 __all__ = [
     "generate_and_deliver",
@@ -236,6 +242,8 @@ __all__ = [
     "render_newyear_card",
     "NAME_VIDEO_JOB_NAME",
     "render_name_video",
+    "WEB_SONG_JOB_NAME",
+    "start_web_song",
     "CONTAINER_CTX_KEY",
     "BOT_CTX_KEY",
     "STORAGE_CTX_KEY",
@@ -631,6 +639,19 @@ def build_kit_worker_settings(
                 max_tries=1,
                 timeout=name_video_job_timeout_s(settings),
                 keep_result=60,
+            ),
+            # THE WEB "USE A SONG FROM MY BALANCE" PRESS (``bayram.app.ordering.queued``). The web
+            # API enqueues it by NAME under ``webspend:<order_id>`` and waits seconds for the
+            # answer. It runs the bot's own Confirm sequence and queues the library render; the
+            # render job takes the one debit and owns its refund. ``max_tries=1``: the
+            # customer's next press is the retry, and it is idempotent per draft. The result is
+            # kept a few minutes so a duplicate press reads it; the caller deletes a refusal.
+            func(
+                start_web_song,
+                name=WEB_SONG_JOB_NAME,
+                max_tries=1,
+                timeout=WEB_SONG_JOB_TIMEOUT_S,
+                keep_result=WEB_SONG_KEEP_RESULT_S,
             ),
         ]
         # The FIL-7 retention schedule, on a clock at last. Hourly rather than nightly for

@@ -31,7 +31,7 @@ function withFeatures(features: Catalog["features"]): Catalog {
 describe("the header's seasonal links", () => {
   it("shows both links when both features are on", async () => {
     renderWithApp(<Header />);
-    expect(await screen.findByRole("link", { name: VIDEO_NAV })).toHaveAttribute("href", "/yangi-yil");
+    expect(await screen.findByRole("link", { name: VIDEO_NAV })).toHaveAttribute("href", "/yangi-yil-tabriklari");
     expect(screen.getByRole("link", { name: CARDS_NAV })).toHaveAttribute("href", "/tabriknomalar");
   });
 
@@ -85,9 +85,9 @@ describe("the landing's name-video section", () => {
     expect(videos[0]).toHaveAttribute("poster", "/api/namevideo/previews/qorbobo-v1-uz-1a2b3c4d.jpg");
     expect(within(section).getByRole("link", { name: "Qorbobo tabrigi" })).toHaveAttribute(
       "href",
-      "/yangi-yil?t=qorbobo",
+      "/yangi-yil-tabriklari?t=qorbobo",
     );
-    expect(within(section).getByRole("link", { name: "Video tanlash" })).toHaveAttribute("href", "/yangi-yil");
+    expect(within(section).getByRole("link", { name: "Video tanlash" })).toHaveAttribute("href", "/yangi-yil-tabriklari");
     const cards = await screen.findByRole("region", { name: "Yangi yil tabriknomalari" });
     expect(section.compareDocumentPosition(cards) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });

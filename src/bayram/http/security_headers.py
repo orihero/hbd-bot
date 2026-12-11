@@ -15,8 +15,10 @@ What every policy gets, and why (ADMIN_PANEL_PLAN §12.1 T7, T10):
   inline event handler inside such a document, so the sniff is refused rather than survived.
 * ``Cache-Control: no-store`` on every response except under the policy's
   ``immutable_path_prefix`` — the SPA bundle, whose filenames carry a content hash, so a
-  year-long immutable cache can never serve a stale file. The carve-out is a prefix match on
-  the raw request path and nothing else: a handler cannot opt a data-bearing path in.
+  year-long immutable cache can never serve a stale file — and the policy's exact
+  ``cacheable_paths`` (the web API's ``/robots.txt``, ``/sitemap.xml``, ``/favicon.ico``…),
+  which may be kept for an hour. Both carve-outs match the raw request path and nothing else:
+  a handler cannot opt a data-bearing path in.
 * ``Referrer-Policy`` (``no-referrer`` unless the policy says otherwise) because a URL carries
   order and user ids in its path.
 * The policy's CSP, with a **fresh style nonce per response**, published on the request
@@ -38,6 +40,7 @@ from typing import Final
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 __all__ = [
+    "CACHEABLE_CACHE_CONTROL",
     "IMMUTABLE_CACHE_CONTROL",
     "IMMUTABLE_PATH_PREFIX",
     "NONCE_BYTES",
@@ -68,6 +71,10 @@ IMMUTABLE_PATH_PREFIX: Final[str] = "/assets/"
 #: hash: a changed file is a changed URL, so there is nothing for a cache to hold stale.
 IMMUTABLE_CACHE_CONTROL: Final[bytes] = b"public, max-age=31536000, immutable"
 
+#: A policy's exact ``cacheable_paths``: public, short, and revalidated by the hour — a file the
+#: next release changes is stale for at most that long.
+CACHEABLE_CACHE_CONTROL: Final[bytes] = b"public, max-age=3600"
+
 #: What everything else gets, whatever produced it.
 NO_STORE: Final[bytes] = b"no-store"
 
@@ -86,12 +93,14 @@ class SecurityPolicy:
     ``csp_template`` must carry :data:`NONCE_PLACEHOLDER` exactly where the style nonce goes;
     a policy without it is refused at construction, because a nonce nobody can read is the
     silent failure :mod:`bayram.http.shell` exists to end. ``immutable_path_prefix`` set to
-    ``None`` makes every response ``no-store``.
+    ``None`` makes every response ``no-store``. ``cacheable_paths`` are exact paths (no
+    prefixes) that get :data:`CACHEABLE_CACHE_CONTROL`.
     """
 
     csp_template: str
     referrer_policy: str = "no-referrer"
     immutable_path_prefix: str | None = IMMUTABLE_PATH_PREFIX
+    cacheable_paths: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if NONCE_PLACEHOLDER not in self.csp_template:
@@ -108,6 +117,8 @@ class SecurityPolicy:
         prefix = self.immutable_path_prefix
         if prefix is not None and not (prefix.startswith("/") and prefix.endswith("/")):
             raise ValueError("the immutable path prefix must start and end with '/'")
+        if any(not path.startswith("/") or path.endswith("/") for path in self.cacheable_paths):
+            raise ValueError("a cacheable path is one exact file path: '/name', not a folder")
 
     def build_csp(self, nonce: str) -> str:
         """The policy for one response, carrying that response's style nonce."""
@@ -121,18 +132,24 @@ class SecurityPolicy:
         )
 
 
-def cache_control_for(scope: Scope, immutable_prefix: str | None = IMMUTABLE_PATH_PREFIX) -> bytes:
-    """``no-store``, unless this is the SPA bundle.
+def cache_control_for(
+    scope: Scope,
+    immutable_prefix: str | None = IMMUTABLE_PATH_PREFIX,
+    cacheable_paths: tuple[str, ...] = (),
+) -> bytes:
+    """``no-store``, unless this is the SPA bundle or one of the policy's public files.
 
     Read off the raw request path rather than off a matched route, because the decision must
     not depend on which handler answered — a 404 for a missing chunk under the prefix is as
     cacheable as the chunk would have been, and a handler cannot opt a data-bearing path in.
     """
-    if immutable_prefix is None:
-        return NO_STORE
     path = scope.get("path", "")
-    if isinstance(path, str) and path.startswith(immutable_prefix):
+    if not isinstance(path, str):
+        return NO_STORE
+    if immutable_prefix is not None and path.startswith(immutable_prefix):
         return IMMUTABLE_CACHE_CONTROL
+    if path in cacheable_paths:
+        return CACHEABLE_CACHE_CONTROL
     return NO_STORE
 
 
@@ -163,7 +180,9 @@ class SecurityHeadersMiddleware:
             return
         nonce = secrets.token_urlsafe(NONCE_BYTES)
         scope.setdefault("state", {})[STYLE_NONCE_STATE_KEY] = nonce
-        cache_control = cache_control_for(scope, self._policy.immutable_path_prefix)
+        cache_control = cache_control_for(
+            scope, self._policy.immutable_path_prefix, self._policy.cacheable_paths
+        )
         csp = self._policy.build_csp(nonce).encode("latin-1")
         await self._app(scope, receive, _hardening(send, self._constant, csp, cache_control))
 

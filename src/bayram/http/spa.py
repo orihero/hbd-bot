@@ -42,6 +42,7 @@ __all__ = [
     "SPA_ROUTE_TEMPLATE",
     "ShellRenderer",
     "mount_spa",
+    "response_nonce",
     "spa_index_endpoint",
 ]
 
@@ -58,6 +59,17 @@ _NOT_FOUND: Final[int] = 404
 type ShellRenderer = Callable[[str, str], str]
 
 type _Endpoint = Callable[[Request], Awaitable[Response]]
+
+
+def response_nonce(request: Request) -> str:
+    """This response's style nonce, or ``""`` when no security-headers middleware ran.
+
+    Read off the scope rather than ``request.state`` so a shell served by an application
+    assembled without the middleware renders an empty nonce instead of raising. An empty nonce
+    is the honest answer there: that response carries no CSP.
+    """
+    state: dict[str, object] = request.scope.get("state") or {}
+    return str(state.get(STYLE_NONCE_STATE_KEY, ""))
 
 
 def spa_index_endpoint(
@@ -80,14 +92,9 @@ def spa_index_endpoint(
         shell = index()
         if not shell.is_file():
             raise HTTPException(status_code=_NOT_FOUND)
-        # Read off the scope rather than ``request.state`` so a shell served by an application
-        # assembled without the security-headers middleware renders an empty nonce instead of
-        # raising. An empty nonce is the honest answer there: that response carries no CSP.
-        state: dict[str, object] = request.scope.get("state") or {}
-        nonce = state.get(STYLE_NONCE_STATE_KEY, "")
         # ``Cache-Control`` is the security-headers middleware's job: the shell is outside the
         # immutable prefix, so it is ``no-store`` and a deploy is never pinned to an old bundle.
-        return HTMLResponse(render(shell.read_text(encoding="utf-8"), str(nonce)))
+        return HTMLResponse(render(shell.read_text(encoding="utf-8"), response_nonce(request)))
 
     return serve_spa_index
 

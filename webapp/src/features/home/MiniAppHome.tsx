@@ -14,6 +14,7 @@ import type { LandingStart } from "@/features/landing/Landing";
 import { statusOf } from "@/features/library/Library";
 import { useNameVideoPosters } from "@/features/namevideo/namevideo";
 import { useNewYearPosters } from "@/features/newyear/cards";
+import { DEFAULT_BOT_USERNAME } from "@/seo/registry";
 
 import styles from "./MiniAppHome.module.css";
 
@@ -68,7 +69,7 @@ export function MiniAppHome({ onStart }: MiniAppHomeProps) {
     </button>
   );
   const inStudio = recent?.find((order) => statusOf(order) === "studio");
-  const bot = catalog?.client.telegramBotUsername ?? "bayram_uzbot";
+  const bot = catalog?.client.telegramBotUsername ?? DEFAULT_BOT_USERNAME;
 
   return (
     <main id="main" className={ui["page"]}>
@@ -165,6 +166,8 @@ export function MiniAppHome({ onStart }: MiniAppHomeProps) {
       )}
 
       <footer className={styles["footer"]}>
+        {/* A plain chat link, never `?start=…`: a /start resets the customer's bot session
+            and redraws the menu (bot/handlers/start.py), which is not help. */}
         <ExternalLink href={`https://t.me/${bot}`} rel="noopener">
           ❓ {t("web.common.help")}
         </ExternalLink>

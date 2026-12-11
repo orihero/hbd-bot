@@ -964,7 +964,7 @@ async def test_paying_opens_the_rahmat_page_keyed_on_the_purchase_once(
     body = first.json()
     assert body["checkoutUrl"] == "https://checkout.rhmt.test/inv-1"
     assert body["amountMinor"] == _PRICE
-    assert body["returnPath"] == f"/yangi-yil?p={purchase_id}"
+    assert body["returnPath"] == f"/yangi-yil-tabriklari?p={purchase_id}"
     assert again.json()["intentRef"] == body["intentRef"]  # a double tap, one payment
     intents = await _intents(nv.wizard)
     assert len(intents) == 1

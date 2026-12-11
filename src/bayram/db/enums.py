@@ -179,6 +179,12 @@ class CreditReason(StrEnum):
     #: days simply stops minting, so an unused plan song never became a credit and there is
     #: nothing to claw back. See :mod:`bayram.db.plan_sql`.
     PLAN_SONG = "plan_song"
+    #: A free credit given to many accounts at once by a named campaign
+    #: (``python -m bayram.tools.credits grant-campaign``), keyed
+    #: ``grant:campaign:{campaign}:{telegram_user_id}``. Not a sale and not an operator's comp
+    #: of one customer: finance groups by this reason to keep promotional liability apart from
+    #: paid credits. Revenue never reads the ledger anyway — it is receipt-based.
+    PROMO_GRANT = "promo_grant"
 
 
 class PlanKind(StrEnum):

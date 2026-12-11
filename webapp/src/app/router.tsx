@@ -1,9 +1,14 @@
 /**
  * A deliberately small history router: the SPA has eleven routes and no nested layouts, so a
  * dependency would buy nothing. Paths are Uzbek, as the product is (`/yangi`, `/tolov`,
- * `/qoshiqlarim`, `/tabriknomalar`, `/yangi-yil`); the return page `/o/<ref>` is the
- * server's (`return_url_for(WEB, ref)`). The name videos' first path, `/ismli-video`, is kept
- * as a client-side redirect to `/yangi-yil` (query string preserved) so old links still land.
+ * `/qoshiqlarim`, `/tabriknomalar`, `/yangi-yil-tabriklari`); the return page `/o/<ref>` is
+ * the server's (`return_url_for(WEB, ref)`). The public, indexable pages (`/`, `/ru/`, …) come
+ * from the route registry (seo/registry.ts); anything that is neither is `notFound`, which the
+ * server also answers with a 404 (SEO_AND_LLM_SEO_RESEARCH §5.2).
+ *
+ * The name videos live at `/yangi-yil-tabriklari`, NOT `/yangi-yil`: that address is the
+ * prerendered SEO song page (registry). Their earlier paths, `/ismli-video`, are kept as a
+ * client-side redirect (query string preserved) so old links still land.
  *
  * The browser's Back button works everywhere — it is the web's stand-in for Telegram's
  * BackButton (platform/web.ts).
@@ -12,9 +17,13 @@ import {
   type AnchorHTMLAttributes,
   type MouseEvent,
   type ReactNode,
+  createContext,
   useCallback,
+  useContext,
   useSyncExternalStore,
 } from "react";
+
+import { type PublicRoute, findPublicRoute } from "@/seo/registry";
 
 const NAVIGATE_EVENT = "bayram:navigate";
 
@@ -37,8 +46,16 @@ function snapshot(): string {
   return window.location.pathname + window.location.search + window.location.hash;
 }
 
+/**
+ * The URL being prerendered (entry-server.tsx). There is no `window` under `renderToString`,
+ * so the server snapshot reads this instead; in a browser it is `null` and hydration reads the
+ * real address, which is the one the server prerendered.
+ */
+export const ServerLocation = createContext<string | null>(null);
+
 export function useLocation(): Location {
-  const href = useSyncExternalStore(subscribe, snapshot, snapshot);
+  const serverHref = useContext(ServerLocation);
+  const href = useSyncExternalStore(subscribe, snapshot, () => serverHref ?? snapshot());
   const url = new URL(href, "https://app.invalid");
   return { pathname: url.pathname, search: url.searchParams, hash: url.hash };
 }
@@ -56,7 +73,7 @@ export function useNavigate(): typeof navigate {
 }
 
 export type Route =
-  | { readonly name: "landing" }
+  | { readonly name: "public"; readonly route: PublicRoute }
   | { readonly name: "wizard" }
   | { readonly name: "checkout" }
   | { readonly name: "login" }
@@ -67,8 +84,9 @@ export type Route =
   | { readonly name: "privacy" }
   | { readonly name: "newyear" }
   | { readonly name: "namevideo" }
-  /** The retired `/ismli-video`: App.tsx replaces it with `/yangi-yil`, query string kept. */
-  | { readonly name: "namevideoLegacy" };
+  /** The retired `/ismli-video`: App.tsx replaces it with the name videos' path, query kept. */
+  | { readonly name: "namevideoLegacy" }
+  | { readonly name: "notFound" };
 
 export const PATHS = {
   landing: "/",
@@ -87,14 +105,15 @@ export const PATHS = {
   newyear: "/tabriknomalar",
   /** The gallery with one card preselected (a `ny_<style>` launch). */
   newyearStyle: (styleId: string) => `/tabriknomalar?style=${encodeURIComponent(styleId)}`,
-  /** New Year name videos (NEW_YEAR_NAME_VIDEO_SPEC §6.1); the bot's web_app button opens it directly. */
-  namevideo: "/yangi-yil",
+  /** New Year name videos (NEW_YEAR_NAME_VIDEO_SPEC §6.1); the bot's web_app button opens it
+   *  directly. Never `/yangi-yil`: that is the prerendered SEO song page. */
+  namevideo: "/yangi-yil-tabriklari",
   /** The feature's first path (owner, 2026-12-09: no "Ismli"); redirects to `namevideo`. */
   namevideoLegacy: "/ismli-video",
   /** The gallery with one template preselected (an `nv_<template>` launch). */
-  namevideoTemplate: (templateId: string) => `/yangi-yil?t=${encodeURIComponent(templateId)}`,
+  namevideoTemplate: (templateId: string) => `/yangi-yil-tabriklari?t=${encodeURIComponent(templateId)}`,
   /** Back from paying for an extra name video (NEW_YEAR_NAME_VIDEO_SPEC §10.6). */
-  namevideoPurchase: (purchaseId: string) => `/yangi-yil?p=${encodeURIComponent(purchaseId)}`,
+  namevideoPurchase: (purchaseId: string) => `/yangi-yil-tabriklari?p=${encodeURIComponent(purchaseId)}`,
 } as const;
 
 export function matchRoute(pathname: string): Route {
@@ -112,7 +131,9 @@ export function matchRoute(pathname: string): Route {
   if (order?.[1] !== undefined) return { name: "order", ref: order[1] };
   const song = /^\/qoshiq\/([0-9a-fA-F-]{36})$/.exec(path);
   if (song?.[1] !== undefined) return { name: "song", orderId: song[1] };
-  return { name: "landing" };
+  const page = findPublicRoute(path);
+  if (page !== null) return { name: "public", route: page };
+  return { name: "notFound" };
 }
 
 export interface LinkProps extends AnchorHTMLAttributes<HTMLAnchorElement> {

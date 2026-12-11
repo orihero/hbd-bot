@@ -14,12 +14,35 @@ export const DEV_API_TARGET = "http://127.0.0.1:8092";
  */
 export const PROXIED_PREFIXES = ["/api", "/g", "/m", "/healthz", "/readyz"] as const;
 
-export default defineConfig({
+/**
+ * The prerender's server bundle (SEO_AND_LLM_SEO_RESEARCH §5.1): `vite build --ssr` compiles
+ * src/entry-server.tsx for Node with the SAME plugins and CSS-module names as the browser
+ * bundle — hydration needs identical class names — and scripts/prerender.mjs runs it.
+ * Gitignored, and never shipped: only what the script writes into static/ is.
+ */
+export const SSR_OUT_DIR = "dist-ssr";
+
+const SSR_ENTRY = fileURLToPath(new URL("./src/entry-server.tsx", import.meta.url));
+
+const ssrBuild = {
+  ssr: SSR_ENTRY,
+  rollupOptions: { input: SSR_ENTRY },
+  outDir: SSR_OUT_DIR,
+  emptyOutDir: true,
+  target: "node20",
+  sourcemap: false,
+  /* public/ is the browser build's to copy; the server bundle needs none of it. */
+  copyPublicDir: false,
+} as const;
+
+export default defineConfig(({ isSsrBuild }) => ({
   plugins: [react()],
   resolve: {
     alias: { "@": srcDir },
   },
-  build: {
+  /* The workspace's api-core ships TypeScript source (its package.json): Node cannot import it. */
+  ssr: { noExternal: ["@bayram/api-core"] },
+  build: isSsrBuild === true ? ssrBuild : {
     /*
      * Gitignored, and packaged into the wheel as a hatchling artifact (pyproject.toml,
      * [tool.hatch.build.targets.wheel]). Changing one means changing both — and the release
@@ -51,4 +74,4 @@ export default defineConfig({
       ]),
     ),
   },
-});
+}));

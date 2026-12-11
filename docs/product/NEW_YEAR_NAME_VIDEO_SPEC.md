@@ -2369,3 +2369,13 @@ unchanged. (4) The landing shows EVERY template as a playing preview linking to
 `/yangi-yil?t=<id>` (2 columns on phones, 3 on desktop); the cards' landing section does the
 same when cards are on. (5) In `environment == "dev"` only, `media-src` also allows `'self'`, so
 a page served from `localhost` while the public origin names a tunnel can play the previews.
+
+### 2026-12-11: the route moved to `/yangi-yil-tabriklari`
+
+Merging rc14 brought the SEO hub `/yangi-yil` (the prerendered page "Yangi yil tabrik qoʻshigʻi — ismi
+bilan", LIVE since rc10), which `matchRoute` would have shadowed. The name videos now live at
+**`/yangi-yil-tabriklari`** (`PATHS.namevideo`, the bot's `NAMEVIDEO_MINIAPP_PATH`, the paid return
+`?p=<id>`). `/ismli-video` still redirects there. The server's `bayram.webapi.site.APP_ROUTE_PATHS` lists
+it with `/tabriknomalar` and `/ismli-video` as noindex app screens. Every `/yangi-yil` above that names
+the name-video page means `/yangi-yil-tabriklari` now. Migrations were renumbered 0047–0049, because rc14
+owns 0046 (`add_broadcast_body_video`).

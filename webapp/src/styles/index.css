@@ -31,6 +31,15 @@ body {
 }
 
 /*
+ * A Mini App launch onto a prerendered page (public/assets/boot/tg-launch-v1.js marks <html>):
+ * the landing must not flash before MiniAppHome replaces it (SEO_AND_LLM_SEO_RESEARCH §5.1
+ * step 6). main.tsx drops the attribute, and so this rule, when it renders.
+ */
+html.tg-launch #root[data-prerendered] {
+  visibility: hidden;
+}
+
+/*
  * Inside the Telegram Mini App (platform/telegram.ts). Fullscreen on phones puts the status bar
  * and Telegram's close/menu buttons over the page; the SDK publishes their heights as
  * --tg-safe-area-inset-* (the device) and --tg-content-safe-area-inset-* (Telegram's own

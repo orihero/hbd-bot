@@ -114,6 +114,7 @@
     "other": "Kuniga {count} ta toʻplam tayyorlash mumkin. Ertaga urinib koʻring."
   },
 
+  "web.landing.h1": "Yaqiningiz ismi kuylangan qoʻshiq — tugʻilgan kun, toʻy va har qanday sana uchun",
   "web.landing.title": "Siz yaxshi koʻrgan odam hali birorta qoʻshiqda oʻz ismini eshitmagan.",
   "web.landing.subtitle": "Faqat unga atab yozilgan qoʻshiq. Ismi pasportda yozilganidek emas, onasi chaqirgandek kuylanadi.",
   "web.landing.cta": "Qoʻshiq yaratish",
@@ -137,6 +138,13 @@
   "web.landing.telegram.title": "Telegramda ham bor",
   "web.landing.telegram.body": "@{bot} — oʻsha qoʻshiq, chatning oʻzida.",
   "web.landing.telegram.cta": "Telegramda ochish",
+  "web.seo.home.title": "Qoʻshiq buyurtma berish — ismiga tabrik qoʻshigʻi · Bayram",
+  "web.seo.home.description": "Yaqiningiz ismiga qoʻshiq — tabrik qoʻshigʻini buyurtma bering: tugʻilgan kun, toʻy, yubiley. Matn bepul, yozib olish {price} soʻm.",
+  "web.seo.home.service_name": "Ismli shaxsiy qoʻshiq",
+  "web.seo.robot_alt": "Bayram roboti va @bayram_uzbot yozuvi",
+  "web.not_found.title": "Bu sahifa topilmadi",
+  "web.not_found.body": "Havola eskirgan yoki manzilda xato bor.",
+  "web.not_found.home": "Bosh sahifaga",
 
   "web.share.eyebrow": "Siz uchun maxsus qoʻshiq",
   "web.share.from": "Kimdan: {name}",
@@ -231,6 +239,14 @@
   "web.checkout.incomplete": "Avval soʻzlarni tasdiqlang.",
   "web.checkout.preview_locked": "Toʻlovdan soʻng eshitasiz",
   "web.checkout.no_draft": "Qoralama topilmadi. Qoʻshiqni boshidan boshlaymiz.",
+  "web.checkout.balance.line": "Balansingizda: {count} ta qoʻshiq",
+  "web.checkout.balance.use": "🎁 Balansdan 1 ta qoʻshiqni ishlatish",
+  "web.checkout.balance.starting": "Qoʻshiq boshlanmoqda…",
+  "web.checkout.balance.or_pay": "Yoki karta orqali toʻlang",
+  "web.checkout.balance.none": "Balansingizda qoʻshiq qolmagan. Karta orqali toʻlashingiz mumkin.",
+  "web.checkout.balance.busy": "Bitta qoʻshiq hozir tayyorlanmoqda. U tugagach, qayta urinib koʻring.",
+  "web.checkout.balance.unavailable": "Hozir boshlab boʻlmadi, balansdan hech narsa yechilmadi. Birozdan keyin qayta urinib koʻring.",
+  "web.checkout.balance.queued": "Qoʻshiq navbatda — bir necha soniyadan keyin yana bosing. Balansdan faqat bitta qoʻshiq yechiladi.",
 
   "web.order.paid": "✅ Toʻlovingiz oʻtdi.\n\nQoʻshigʻingizni hozir yozishni boshlayapman.",
   "web.order.failed": "Toʻlov oʻtmadi va sizdan hech narsa yechilmadi. Bir ozdan soʻng qayta urinib koʻring.",

@@ -51,7 +51,9 @@ Two newer pages sit beside the eleven: [`deployment/12-checkoutuz.md`](deploymen
 (the checkout.uz rail) and [`deployment/13-webapi.md`](deployment/13-webapi.md) — the web + Mini
 App API (`bayram-webapi`, the fifth process): its env file, the secrets it may and may not hold,
 its boot refusals, Caddy and Cloudflare Tunnel ingress, probes and the signed `/m/` media route.
-Written from the tree; nothing on it is on the host yet.
+Written from the tree; nothing on it is on the host yet. A third,
+[`deployment/14-promo-free-credit.md`](deployment/14-promo-free-credit.md), is the runbook for
+giving every reachable account one free credit (`credits grant-campaign`) ahead of a broadcast.
 
 ### `decisions/`
 
@@ -173,6 +175,14 @@ Written from the tree; nothing on it is on the host yet.
 - [`RESEARCH-user-chat-behaviour-2026-10.md`](research/RESEARCH-user-chat-behaviour-2026-10.md)
   — the funnel of all 355 users (paid or not) from the chat transcripts, by channel, with a
   ranked fix list.
+- [`SEO_AND_LLM_SEO_RESEARCH.md`](research/SEO_AND_LLM_SEO_RESEARCH.md) — SEO and LLM-SEO for
+  bayrambot.uz and the bot (2026-12): site audit, UZ keyword universe and seasonality,
+  competitors, prerender/hreflang/sitemap plan, AI-crawler policy, BotFather copy, legal and Yandex
+  checklists, 30/60/90 roadmap, raw evidence appendix.
+- [`KEYWORD_RESEARCH_2026-12.md`](research/KEYWORD_RESEARCH_2026-12.md) — keyword research for
+  bayrambot.uz (2026-12-07) from free autocomplete in uz-Latn, uz-Cyrl, ru and en: the 20 keywords to win
+  first, a keyword→page map with title/H1/FAQ changes for the 18 live URLs, ranked wave-2 pages, YouTube and
+  Telegram openings, keywords to avoid, raw tables. §2.1 is an empty Wordstat table for the owner to fill.
 
 ### `audits/`
 

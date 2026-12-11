@@ -290,6 +290,8 @@ describe("the web adapter", () => {
 describe("parseStartParam", () => {
   it.each([
     ["ref_abc123", { kind: "ref", code: "abc123" }],
+    // The 2026-12 promo broadcast's button: attribution only, the app opens on home.
+    ["ref_promo202612", { kind: "ref", code: "promo202612" }],
     ["o_X1_y-2", { kind: "order", ref: "X1_y-2" }],
     ["new_birthday", { kind: "new", occasion: "birthday" }],
     ["new_no_occasion", { kind: "new", occasion: "no_occasion" }],

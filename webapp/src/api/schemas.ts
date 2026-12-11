@@ -8,6 +8,8 @@
  * | `sessionSchema`      | `webapi/routers/auth.py` _session_body   |
  * | `draftSchema`        | `webapi/routers/drafts.py` draft_view    |
  * | `checkoutSchema`     | `webapi/routers/checkout.py` _answer     |
+ * | `balanceSchema`      | `webapi/routers/checkout.py` balance     |
+ * | `songStartedSchema`  | `webapi/routers/checkout.py` _song_started |
  * | `paymentSchema`      | `webapi/routers/payments.py`             |
  * | `orderSchema`        | `webapi/routers/orders.py` order_view    |
  * | `shareLinkSchema`    | `webapi/routers/share.py` _link_view     |
@@ -156,6 +158,27 @@ export const checkoutSchema = z.object({
   devPaid: z.boolean().optional(),
 });
 export type CheckoutStarted = z.infer<typeof checkoutSchema>;
+
+/**
+ * `GET /api/balance`: the signed-in account's own songs. `songs` already counts an active
+ * plan's songs and any allowance that is due; `canSpend` is the bot's paywall rule
+ * (not blocked and at least one song), so the screen never re-derives it.
+ */
+export const balanceSchema = z.object({
+  songs: z.number().int(),
+  planSongsLeft: z.number().int().nonnegative(),
+  canSpend: z.boolean(),
+});
+export type Balance = z.infer<typeof balanceSchema>;
+
+/** `POST /api/checkout/credit`: the song started from the balance, and the page to watch it on. */
+export const songStartedSchema = z.object({
+  orderId: z.string().uuid(),
+  songPath: z.string().startsWith("/qoshiq/"),
+  /** The draft's song had already been started (a retry, another tab): this is that song. */
+  isReplay: z.boolean(),
+});
+export type SongStarted = z.infer<typeof songStartedSchema>;
 
 export const PAYMENT_STATES = ["pending", "awaiting", "paid", "cancelled", "expired"] as const;
 
