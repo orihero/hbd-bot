@@ -146,10 +146,7 @@ export function OrderPage({ paymentRef, pollMs = PAYMENT_POLL_MS }: OrderPagePro
           <p className={ui["success"]} role="status">
             {t("web.order.paid")}
           </p>
-          <div className={ui["row"]}>
-            <span className={ui["spinner"]} aria-hidden="true" />
-            <span>{t("web.order.starting")}</span>
-          </div>
+          <span className={ui["spinner"]} aria-hidden="true" />
         </div>
       );
     } else {

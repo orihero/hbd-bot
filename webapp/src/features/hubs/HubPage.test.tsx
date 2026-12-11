@@ -35,11 +35,8 @@ describe("HubPage (SEO_AND_LLM_SEO_RESEARCH §6.1)", () => {
     expect(onStart).toHaveBeenLastCalledWith(null);
   });
 
-  it("says the Telegram wall up front and offers the bot as an equal way in, tagged with the page", () => {
+  it("offers the bot as an equal way in, tagged with the page", () => {
     renderWithApp(<HubPage route={route("/toy")} onStart={vi.fn()} />);
-    expect(
-      screen.getByText("Soʻzlarni koʻrish bepul. Toʻlov — Telegram orqali kirib, bank kartasi bilan."),
-    ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Telegram botda ochish" })).toHaveAttribute(
       "href",
       "https://t.me/bayram_uzbot?start=web_toy_uz",

@@ -29,21 +29,6 @@
   gap: 22px;
 }
 
-.eyebrow {
-  align-self: flex-start;
-  margin: 0;
-  min-height: 34px;
-  padding: 4px 14px;
-  border-radius: 17px;
-  background: var(--eyebrow-bg);
-  border: 1px solid var(--eyebrow-line);
-  color: var(--eyebrow-text);
-  font-size: 0.875rem;
-  font-weight: 800;
-  display: flex;
-  align-items: center;
-}
-
 .title {
   margin: 0;
   font-size: clamp(2.125rem, 6vw, 3.625rem);
@@ -53,20 +38,12 @@
   text-wrap: balance;
 }
 
-/* The emotional line, demoted from the H1 (SEO_AND_LLM_SEO_RESEARCH §5.4). */
 .lead {
   margin: 0;
   max-width: 560px;
   font-size: clamp(1.25rem, 3vw, 1.5rem);
   line-height: 1.3;
   font-weight: 800;
-}
-
-.subtitle {
-  margin: 0;
-  max-width: 540px;
-  font-size: 1.1875rem;
-  color: var(--band-text-muted);
 }
 
 .tryIt {
@@ -133,12 +110,6 @@
   white-space: nowrap;
   font-size: 1.0625rem;
   font-weight: 900;
-}
-
-.tryHint {
-  margin: -8px 0 0;
-  font-size: 0.875rem;
-  color: var(--band-text-faint);
 }
 
 .heroArt {
@@ -298,16 +269,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-.priceHonesty {
-  margin: 0;
-  color: var(--feature-text-muted);
-}
-
-.priceRail {
-  font-size: 0.875rem;
-  color: var(--feature-text-faint);
-}
-
 .priceCta {
   margin-top: var(--space-2);
   min-height: var(--cta-height);
@@ -366,12 +327,6 @@
   margin: 0;
   font-size: 1.625rem;
   font-weight: 900;
-}
-
-.telegramBody {
-  margin: 0;
-  color: var(--feature-text-muted);
-  overflow-wrap: anywhere;
 }
 
 .telegramCta {

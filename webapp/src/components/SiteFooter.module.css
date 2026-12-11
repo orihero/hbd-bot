@@ -16,18 +16,6 @@
   justify-content: space-between;
 }
 
-.contact {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.label {
-  font-size: 0.75rem;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-}
-
 .phone {
   color: var(--color-text);
   font-weight: 800;

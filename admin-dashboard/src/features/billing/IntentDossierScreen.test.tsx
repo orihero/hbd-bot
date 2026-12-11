@@ -224,6 +224,13 @@ describe("IntentDossierScreen — where the chain stops", () => {
 
 describe("IntentDossierScreen — Payme's calls", () => {
   it("says Payme never called when the payment is younger than the journal's retention", async () => {
+    // Relative to now: the fixture's fixed 2026-09-10 aged past the 90-day retention on 2026-12-09.
+    getIntentDossier.mockResolvedValue({
+      ok: true,
+      data: makeDossier({
+        intent: makeIntent({ createdAt: new Date(Date.now() - 86_400_000).toISOString() }),
+      }),
+    });
     renderDossier();
     await waitFor(() => {
       expect(screen.getByTestId("dossier-calls")).toHaveTextContent(

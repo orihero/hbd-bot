@@ -104,16 +104,9 @@ export function OrderView({ orderId }: OrderViewProps) {
     <>
       <article className={styles["result"]} aria-labelledby="song-title">
         <img className={styles["cover"]} src={ROBOT_LARGE} alt="" width={280} height={280} />
-        <div className={styles["titleBlock"]}>
-          <h1 id="song-title" className={ui["title"]}>
-            {name === null ? t("web.player.title_noname") : t("web.player.title", { name })}
-          </h1>
-          <p className={ui["muted"]}>
-            {name === null
-              ? t("web.player.subtitle_noname")
-              : t("web.player.subtitle", { name })}
-          </p>
-        </div>
+        <h1 id="song-title" className={styles["heroTitle"]}>
+          {name === null ? t("web.player.title_noname") : t("web.player.title", { name })}
+        </h1>
         <AudioPlayer src={song.url} durationS={song.durationS ?? null} onStale={refresh} />
         <SongActions
           order={order}

@@ -37,9 +37,9 @@ const HOW_STEPS = [1, 2, 3] as const;
  *
  * It is prerendered (entry-server.tsx), so the first render must not depend on the catalog:
  * the price is the baked one until the catalog answers, and the bot link its known username.
- * The H1 carries the query people type; the emotional line is the lead under it
- * (SEO_AND_LLM_SEO_RESEARCH §5.4 "H1 copy"). The hub cards are the internal links to the
- * occasion pages (§6.1), and the bot link says it came from here (§8.4). The home's own
+ * The H1 carries the query people type (SEO_AND_LLM_SEO_RESEARCH §5.4 "H1 copy") and stands
+ * alone over the try-it form: no eyebrow, lead or subtitle. The hub cards are the internal
+ * links to the occasion pages (§6.1), and the bot link says it came from here (§8.4). The home's own
  * sections and FAQ (homeCopy.ts, KEYWORD_RESEARCH_2026-12 §3.1–§3.4) follow "how it works";
  * the FAQ is the one the page's FAQPage JSON-LD quotes (seo/pages.tsx).
  */
@@ -64,11 +64,8 @@ export function Landing({ onStart }: LandingProps) {
       <section className={styles["hero"]}>
         <div className={styles["heroInner"]}>
           <div className={styles["heroCopy"]}>
-            <p className={styles["eyebrow"]}>{t("web.landing.eyebrow")}</p>
             <h1 className={styles["title"]}>{t("web.landing.h1")}</h1>
-            <p className={styles["lead"]}>{t("web.landing.title")}</p>
-            <p className={styles["subtitle"]}>{t("web.landing.subtitle")}</p>
-            <TryItForm onSubmit={start} hint={t("web.landing.try.hint")} />
+            <TryItForm onSubmit={start} />
           </div>
           <div className={styles["heroArt"]}>
             <img
@@ -96,7 +93,6 @@ export function Landing({ onStart }: LandingProps) {
               <strong className={styles["howTitle"]}>
                 {t(`web.landing.how.step${String(step)}_title`)}
               </strong>
-              <span className={styles["howBody"]}>{t(`web.landing.how.step${String(step)}_body`)}</span>
             </li>
           ))}
         </ol>
@@ -114,15 +110,12 @@ export function Landing({ onStart }: LandingProps) {
               </li>
             ))}
           </ul>
-          <p className={styles["muted"]}>{t("web.landing.genres.line")}</p>
         </div>
         <div className={styles["price"]}>
           <span className={styles["priceLabel"]}>{t("web.common.one_song")}</span>
           <strong className={styles["priceAmount"]}>
             {t("web.common.price", { price })}
           </strong>
-          <p className={styles["priceHonesty"]}>{t("web.landing.price.honesty")}</p>
-          <span className={styles["priceRail"]}>{t("web.landing.price.rail")}</span>
           <button type="button" className={styles["priceCta"]} onClick={() => start(null)}>
             {t("web.landing.cta")}
           </button>
@@ -137,10 +130,7 @@ export function Landing({ onStart }: LandingProps) {
         <div className={styles["telegramInner"]}>
           <div className={styles["telegramCopy"]}>
             <img className={styles["telegramLogo"]} src={ROBOT_SMALL} alt="" width={64} height={64} />
-            <div>
-              <h2 className={styles["telegramTitle"]}>{t("web.landing.telegram.title")}</h2>
-              <p className={styles["telegramBody"]}>{t("web.landing.telegram.body", { bot })}</p>
-            </div>
+            <h2 className={styles["telegramTitle"]}>{t("web.landing.telegram.title")}</h2>
           </div>
           <a
             className={styles["telegramCta"]}

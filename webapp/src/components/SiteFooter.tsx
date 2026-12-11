@@ -17,12 +17,9 @@ export function SiteFooter() {
   return (
     <footer className={styles["footer"]}>
       <div className={styles["inner"]}>
-        <div className={styles["contact"]}>
-          <span className={styles["label"]}>{t("web.footer.contact")}</span>
-          <a href={SUPPORT_PHONE_TEL} className={styles["phone"]}>
-            {SUPPORT_PHONE_DISPLAY}
-          </a>
-        </div>
+        <a href={SUPPORT_PHONE_TEL} className={styles["phone"]}>
+          {SUPPORT_PHONE_DISPLAY}
+        </a>
         {hubs.length === 0 ? null : (
           <nav className={styles["links"]} aria-label={HUB_CHROME[language].footerTitle}>
             {hubs.map(({ route, hub }) => (

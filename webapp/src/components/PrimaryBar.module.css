@@ -18,13 +18,6 @@
   gap: var(--space-3);
 }
 
-.aside {
-  display: flex;
-  flex-direction: column;
-  line-height: 1.2;
-  flex: none;
-}
-
 .button {
   flex: 1;
   min-height: var(--cta-height);
@@ -66,10 +59,3 @@
   }
 }
 
-.hint {
-  max-width: var(--content-max);
-  margin: var(--space-2) auto 0;
-  text-align: center;
-  font-size: 0.8125rem;
-  color: var(--band-text-muted);
-}

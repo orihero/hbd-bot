@@ -166,7 +166,8 @@ describe("prerender (SEO_AND_LLM_SEO_RESEARCH §5.1)", () => {
     const html = page("prerender/index.html");
     const text = visibleText(html);
     expect(html).toMatch(/<h1[^>]*>Yaqiningiz ismi kuylangan qoʻshiq — tugʻilgan kun, toʻy va har qanday sana uchun<\/h1>/);
-    expect(text).toContain("Siz yaxshi koʻrgan odam hali birorta qoʻshiqda oʻz ismini eshitmagan.");
+    // Titles only: the hero has no lead line under the H1.
+    expect(text).not.toContain("Siz yaxshi koʻrgan odam hali birorta qoʻshiqda oʻz ismini eshitmagan.");
     expect(text).toContain("Qanday ishlaydi");
     expect(text).toContain("15\u00a0000 soʻm");
     expect(text).not.toContain("—\u00a0soʻm");

@@ -8,13 +8,13 @@ import { Landing } from "./Landing";
 describe("Landing (W-1)", () => {
   it("renders the exported Uzbek copy, the price from the catalog and a labelled try-it form", async () => {
     renderWithApp(<Landing />);
-    // The H1 carries the query; the emotional line is the lead (SEO_AND_LLM_SEO_RESEARCH §5.4).
+    // The H1 carries the query (SEO_AND_LLM_SEO_RESEARCH §5.4) and stands alone: no lead under it.
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
       "Yaqiningiz ismi kuylangan qoʻshiq — tugʻilgan kun, toʻy va har qanday sana uchun",
     );
     expect(
-      screen.getByText("Siz yaxshi koʻrgan odam hali birorta qoʻshiqda oʻz ismini eshitmagan."),
-    ).toBeInTheDocument();
+      screen.queryByText("Siz yaxshi koʻrgan odam hali birorta qoʻshiqda oʻz ismini eshitmagan."),
+    ).not.toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: "Qoʻshiq kim uchun?" })).toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: "Sabab" })).toBeInTheDocument();
     expect(await screen.findAllByText(/15 000/)).not.toHaveLength(0);

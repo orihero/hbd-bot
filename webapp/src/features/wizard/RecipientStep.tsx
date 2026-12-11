@@ -35,7 +35,6 @@ export function RecipientStep({
 }: RecipientStepProps) {
   const { t, catalog } = useApp();
   const nameId = useId();
-  const nameHelpId = useId();
   const nameErrorId = useId();
   const noteId = useId();
   const noteMetaId = useId();
@@ -68,11 +67,10 @@ export function RecipientStep({
           autoCapitalize="words"
           placeholder={t("web.wizard.name.placeholder")}
           aria-invalid={nameError !== null}
-          aria-describedby={`${nameHelpId}${nameError === null ? "" : ` ${nameErrorId}`}`}
+          aria-describedby={nameError === null ? undefined : nameErrorId}
           onChange={(event) => onName(event.target.value)}
         />
         <div className={ui["fieldMeta"]}>
-          <span id={nameHelpId}>{t("web.wizard.name.help")}</span>
           <span className={ui["counter"]} aria-hidden="true">
             {t("web.wizard.counter", { count: name.length, limit: nameMax })}
           </span>
@@ -102,7 +100,6 @@ export function RecipientStep({
           onChange={(event) => onNote(event.target.value)}
         />
         <div id={noteMetaId} className={ui["fieldMeta"]}>
-          <span>{t("web.wizard.note.optional")}</span>
           <span className={ui["counter"]}>
             {t("web.wizard.counter", { count: note.length, limit: noteMax })}
           </span>

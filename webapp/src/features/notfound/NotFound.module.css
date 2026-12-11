@@ -44,11 +44,6 @@
   font-weight: 900;
 }
 
-.body {
-  margin: 0;
-  color: var(--color-text-muted);
-}
-
 .home {
   font-weight: 800;
   color: var(--color-accent-text);

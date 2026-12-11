@@ -196,7 +196,7 @@ export function Checkout() {
   if (load.kind !== "ready" || draft === null) {
     return (
       <>
-        <Header trailing={t("web.checkout.secure")} />
+        <Header />
         <main id="main" className={ui["page"]}>
           {load.kind === "loading" ? (
             <div className={ui["spinner"]} role="status" aria-label={t("web.common.loading")} />
@@ -222,13 +222,13 @@ export function Checkout() {
 
   return (
     <>
-      <Header trailing={t("web.checkout.secure")} />
+      <Header />
       <main id="main" className={styles["page"]}>
         <div className={styles["main"]}>
           <Link to={PATHS.wizardStep(4)} className={styles["back"]}>
             {t("web.checkout.back")}
           </Link>
-          <h1 className={styles["headline"]}>{t("web.checkout.headline")}</h1>
+          <h1 className={styles["headline"]}>{t("web.checkout.title")}</h1>
 
           <section className={styles["summary"]} aria-label={t("web.checkout.title")}>
             <img className={styles["cover"]} src={ROBOT_SMALL} alt="" width={72} height={72} />
@@ -239,12 +239,6 @@ export function Checkout() {
                   : t("web.checkout.summary_title", { name })}
               </strong>
               <span className={ui["muted"]}>{summaryLine(t, draft)}</span>
-              {draft.lyrics === null ? null : (
-                <span className={ui["muted"]}>
-                  «{draft.lyrics.title}» ·{" "}
-                  <Link to={PATHS.wizardStep(4)}>{t("web.wizard.steps.lyrics")} ›</Link>
-                </span>
-              )}
             </div>
             <Link to={PATHS.wizardStep(2)} className={styles["edit"]}>
               {t("web.checkout.edit")}
@@ -270,23 +264,15 @@ export function Checkout() {
                 </span>
                 <h2 className={styles["stepTitle"]}>{t("web.checkout.signin.title")}</h2>
               </div>
-              {signedIn ? (
+              {!signedIn ? (
+                <SignInButton returnPath={PATHS.checkout} />
+              ) : platform.kind === "telegram" ? null : (
+                // In the Mini App the account is the Telegram one the app was opened in.
                 <div className={styles["signedIn"]}>
-                  <span className={ui["muted"]}>
-                    {t("web.checkout.signin.done")} {t("web.checkout.signin.hint")}
-                  </span>
-                  {platform.kind === "telegram" ? null : (
-                    // In the Mini App the account is the Telegram one the app was opened in.
-                    <button type="button" className={ui["link"]} onClick={() => void signOut()}>
-                      {t("web.checkout.signin.other_account")}
-                    </button>
-                  )}
+                  <button type="button" className={ui["link"]} onClick={() => void signOut()}>
+                    {t("web.checkout.signin.other_account")}
+                  </button>
                 </div>
-              ) : (
-                <>
-                  <p className={ui["muted"]}>{t("web.checkout.signin.hint")}</p>
-                  <SignInButton returnPath={PATHS.checkout} />
-                </>
               )}
             </li>
             <li className={signedIn ? styles["stepActive"] : styles["step"]}>
@@ -310,17 +296,15 @@ export function Checkout() {
                   >
                     {spending ? t("web.checkout.balance.starting") : t("web.checkout.balance.use")}
                   </button>
-                  <span className={styles["orPay"]}>{t("web.checkout.balance.or_pay")}</span>
                 </div>
               ) : null}
               <div className={styles["rail"]}>
                 <span className={styles["railIcon"]} aria-hidden="true">
                   💳
                 </span>
-                <div className={styles["railText"]}>
-                  <strong>{t("web.checkout.rail.title").replace(/^💳\s*/u, "")}</strong>
-                  <span className={ui["muted"]}>{t("web.checkout.rail.hint")}</span>
-                </div>
+                <strong className={styles["railText"]}>
+                  {t("web.checkout.rail.title").replace(/^💳\s*/u, "")}
+                </strong>
               </div>
               <div className={styles["total"]}>
                 <span>{t("web.checkout.total")}</span>
@@ -335,17 +319,13 @@ export function Checkout() {
               )}
             </li>
           </ol>
-          <div className={styles["trust"]}>
-            <span>🔒 {t("web.checkout.trust")}</span>
-            <span>
-              {t("web.checkout.help_prefix")}{" "}
-              <ExternalLink
-                href={`https://t.me/${catalog?.client.telegramBotUsername ?? DEFAULT_BOT_USERNAME}`}
-                rel="noopener"
-              >
-                {t("web.common.help")}
-              </ExternalLink>
-            </span>
+          <div className={styles["help"]}>
+            <ExternalLink
+              href={`https://t.me/${catalog?.client.telegramBotUsername ?? DEFAULT_BOT_USERNAME}`}
+              rel="noopener"
+            >
+              {t("web.common.help")}
+            </ExternalLink>
           </div>
         </div>
 
@@ -355,12 +335,8 @@ export function Checkout() {
               <span className={styles["previewPlay"]} aria-hidden="true">
                 ▶
               </span>
-              <div className={styles["previewText"]}>
-                <strong>«{draft.lyrics?.title}»</strong>
-                <span>{t("web.checkout.preview_locked")}</span>
-              </div>
+              <strong className={styles["previewText"]}>«{draft.lyrics?.title}»</strong>
             </div>
-            <span className={styles["previewLabel"]}>{hook.label}</span>
             <p className={styles["previewLines"]}>
               {hook.lines.map((line, index) => (
                 <span key={`${String(index)}:${line}`}>{highlightName(line, name)}</span>
@@ -378,7 +354,6 @@ export function Checkout() {
         onPress={() => void pay()}
         disabled={!signedIn || !ready || price === null || spending}
         busy={paying}
-        hint={t("web.checkout.reassurance")}
       />
     </>
   );

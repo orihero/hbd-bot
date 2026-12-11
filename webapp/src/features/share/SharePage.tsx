@@ -19,7 +19,7 @@ export function SharePage({ language, data }: SharePageProps) {
   return (
     <main className={styles["page"]}>
       <section className={styles["card"]}>
-        <p className={styles["eyebrow"]}>{translate(language, "web.share.eyebrow")}</p>
+        <h1 className={styles["title"]}>{translate(language, "web.share.eyebrow")}</h1>
         {data.senderDisplay === null ? null : (
           <p className={styles["sender"]}>
             {translate(language, "web.share.from", { name: data.senderDisplay })}
@@ -60,7 +60,6 @@ export function SharePage({ language, data }: SharePageProps) {
           {translate(language, "web.share.about")}
         </a>
       </div>
-      <footer className={styles["footer"]}>{translate(language, "web.share.footer")}</footer>
     </main>
   );
 }
