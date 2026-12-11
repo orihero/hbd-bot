@@ -1,0 +1,279 @@
+/* Shared building blocks (MOCKUP_SPEC §0 "Shared components"): buttons, cards, chips, fields. */
+
+.page {
+  flex: 1;
+  width: 100%;
+  max-width: var(--content-max);
+  margin: 0 auto;
+  padding: var(--space-6) var(--gutter) var(--space-8);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.pageWide {
+  composes: page;
+  max-width: var(--page-max);
+}
+
+.title {
+  margin: 0;
+  font-size: 1.625rem;
+  line-height: 1.15;
+  font-weight: 900;
+  letter-spacing: -0.4px;
+  text-wrap: balance;
+}
+
+.muted {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 0.9375rem;
+}
+
+.card {
+  background: var(--color-surface);
+  border-radius: var(--radius-card);
+  padding: var(--space-4) var(--space-5);
+  box-shadow: var(--shadow-card);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: var(--cta-height);
+  padding: 0 var(--space-5);
+  border: 0;
+  border-radius: var(--radius-button);
+  background: var(--cta-bg);
+  color: var(--cta-text);
+  box-shadow: var(--cta-shadow);
+  font-weight: 900;
+  font-size: 1.0625rem;
+  text-decoration: none;
+  text-align: center;
+}
+
+.primary:disabled,
+.primary[aria-disabled="true"] {
+  opacity: 0.55;
+}
+
+.secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: 44px;
+  padding: 0 var(--space-4);
+  border: 0;
+  border-radius: var(--radius-field);
+  background: var(--color-surface-soft);
+  color: var(--color-accent-text);
+  font-weight: 800;
+  text-decoration: none;
+  text-align: center;
+}
+
+.secondary:disabled {
+  opacity: 0.55;
+}
+
+.link {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--color-accent);
+  font-weight: 800;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.danger {
+  composes: secondary;
+  color: var(--color-danger);
+}
+
+.chipGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.chip {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 56px;
+  padding: var(--space-2) var(--space-3);
+  border: 0;
+  border-radius: var(--radius-chip);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-card);
+  color: var(--color-text);
+  font-weight: 700;
+  text-align: start;
+}
+
+.chip[aria-pressed="true"],
+.chip[aria-checked="true"] {
+  background: var(--color-surface-soft);
+  box-shadow: inset 0 0 0 2px var(--color-accent);
+  color: var(--color-accent-text);
+  font-weight: 900;
+}
+
+.chipEmoji {
+  font-size: 1.5rem;
+  line-height: 1;
+}
+
+.wideChip {
+  composes: chip;
+  width: 100%;
+}
+
+.segmented {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.label {
+  font-weight: 800;
+  font-size: 1rem;
+}
+
+.input,
+.textarea {
+  width: 100%;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-field);
+  background: var(--color-surface);
+  padding: var(--space-3);
+  font-size: 1.0625rem;
+}
+
+.input {
+  min-height: 52px;
+}
+
+.textarea {
+  resize: vertical;
+  min-height: 140px;
+  line-height: 1.5;
+}
+
+.input[aria-invalid="true"],
+.textarea[aria-invalid="true"] {
+  border-color: var(--color-danger);
+}
+
+.fieldMeta {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-2);
+  color: var(--color-text-muted);
+  font-size: 0.8125rem;
+}
+
+.counter {
+  font-variant-numeric: tabular-nums;
+  margin-inline-start: auto;
+}
+
+.error {
+  margin: 0;
+  color: var(--color-danger);
+  font-weight: 700;
+  font-size: 0.9375rem;
+}
+
+.notice {
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-field);
+  background: var(--color-mark-bg);
+  color: var(--color-mark-text);
+  font-weight: 700;
+  white-space: pre-line;
+}
+
+.success {
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-field);
+  background: var(--color-surface-soft);
+  color: var(--color-accent-text);
+  font-weight: 800;
+  white-space: pre-line;
+}
+
+.spinner {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 3px solid var(--color-line);
+  border-top-color: var(--color-accent);
+  animation: spin 0.9s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+/*
+ * A required part the customer has not answered yet, after they pressed the primary button:
+ * a red outline round the whole group (chips) or field, with `.error` text under it.
+ */
+.invalidGroup {
+  border-radius: var(--radius-card);
+  outline: 2px solid var(--color-danger);
+  outline-offset: 6px;
+}
+
+.input.invalidGroup,
+.textarea.invalidGroup {
+  outline: 0;
+  border-color: var(--color-danger);
+  box-shadow: 0 0 0 1px var(--color-danger);
+}
+
+/* The one-time welcome-gift note (components/WelcomeGiftBanner.tsx). */
+.gift {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-field);
+  background: var(--color-surface-soft);
+  color: var(--color-accent-text);
+  font-weight: 800;
+}

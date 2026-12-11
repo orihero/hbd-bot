@@ -29,11 +29,16 @@ from uuid import UUID
 import pytest
 import sqlalchemy as sa
 from aiogram import Bot
-from aiogram.exceptions import TelegramForbiddenError
+from aiogram.exceptions import TelegramForbiddenError, TelegramNetworkError
 from aiogram.fsm.storage.base import StorageKey
 from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.methods import SendMessage
+from arq.worker import Retry
 
+from bayram.app.checkout.return_urls import SaleChannel
+from bayram.app.drafts.store import DraftStore, ParkedDraft
+from bayram.app.ordering.service import ProgressAddress
+from bayram.bot.cleanup import SCREEN_MESSAGE_ID_KEY
 from bayram.bot.draft import WizardDraft
 from bayram.bot.handlers.submitting import ORDER_ID_KEY, PROGRESS_MESSAGE_ID_KEY
 from bayram.bot.i18n import translate
@@ -41,6 +46,7 @@ from bayram.bot.keyboards import paid_late_keyboard, start_over_keyboard
 from bayram.bot.order_id import order_id_for
 from bayram.bot.progress import queued_text
 from bayram.bot.states import Wizard
+from bayram.checkout import PaymentIntent as CheckoutPaymentIntent
 from bayram.checkout import PaymentIntentState, Product
 from bayram.config import Settings
 from bayram.contracts import Genre, Language, Occasion, OrderState, VoiceGender, is_ok
@@ -50,6 +56,7 @@ from bayram.db.models.payme_transaction import PaymeTransactionRow
 from bayram.db.models.payment_intent import PaymentIntentRow
 from bayram.db.payme import SqlPaymeLedger
 from bayram.pipeline.worker import KIT_JOB_NAME, job_id_for
+from bayram.runtime import payme_jobs
 from bayram.runtime.container import AppContainer, build_container
 from bayram.runtime.jobs import build_kit_worker_settings
 from bayram.runtime.payme_jobs import (
@@ -64,6 +71,7 @@ from bayram.runtime.payme_jobs import (
     run_payme_sweep,
     sweep_minutes,
 )
+from bayram.runtime.render_resume import FsmDraftStore, sale_channel_of
 from tests.conftest import make_name
 from tests.test_bot.conftest import RecordingSession, canned_lyrics
 from tests.test_db.conftest import MovableClock
@@ -396,7 +404,10 @@ async def test_a_plan_settlement_is_announced_from_the_live_plan(
     """A plan grants no credit at purchase, so the sentence is about songs and an end date."""
     # Arrange
     public_ref = await _open_plan(rail, key="plan:1")
-    await _settle(rail, public_ref, now=clock.now)
+    # Settled NOW, not at _START: ``plan_for`` reads the plan against the store's real clock,
+    # and a 30-day plan bought on _START had lapsed by 2026-10-09, after which this test
+    # failed on the calendar alone.
+    await _settle(rail, public_ref, now=datetime.now(UTC))
 
     # Act
     await notify_payment_settled(_ctx(container, bot), public_ref)
@@ -1201,7 +1212,12 @@ async def test_a_second_wizard_run_is_left_untouched(
 
     # Assert
     assert queue.jobs == []
-    assert await storage.get_data(key) == before
+    # The announcement is recorded as a tracked screen (chat layout, ``bot.cleanup``) so the
+    # bot retires it later; the second run's draft and everything else are untouched.
+    after = await storage.get_data(key)
+    tracked = after.pop(SCREEN_MESSAGE_ID_KEY)
+    assert isinstance(tracked, list) and len(tracked) == 1
+    assert after == before
     assert await storage.get_state(key) == Wizard.confirm.state
 
 
@@ -1451,3 +1467,268 @@ async def test_every_settlement_says_what_it_decided_about_the_render(
     # to be typed members.
     assert considered[0].__dict__["reason"] == "not_on_confirm"
     assert considered[0].__dict__["is_queued"] is False
+
+
+# ---------------------------------------------------------------------------
+# Settle → render → notify, per surface (WEB_AND_MINI_APP_BUILD_PLAN §4.2 item 3)
+# ---------------------------------------------------------------------------
+# No payment intent records a channel yet (R4), so every settlement in production takes the
+# bot's order and the tests above are its whole coverage. These drive the OTHER order by
+# patching the one function that will read the channel, and stand a fake progress target in
+# for the library frame that lands with the render-job split (§4.3).
+
+
+class _WebDrafts:
+    """A web-channel draft store over the same FSM fixture: the bot's reads, the web's label.
+
+    ``is_parking=False`` drops every park, which is the "the render was queued but the park
+    did not land" shape a retry has to survive.
+    """
+
+    def __init__(self, inner: DraftStore, channel: SaleChannel, *, is_parking: bool) -> None:
+        self._inner = inner
+        self._channel = channel
+        self._is_parking = is_parking
+
+    @property
+    def channel(self) -> SaleChannel:
+        return self._channel
+
+    async def read(self) -> ParkedDraft:
+        return await self._inner.read()
+
+    async def park(self, *, order_id: str, progress_message_id: int) -> None:
+        if self._is_parking:
+            await self._inner.park(order_id=order_id, progress_message_id=progress_message_id)
+
+
+class _LibraryProgress:
+    """Stands in for the library's first progress frame; records that the render started.
+
+    The event records how many messages had already been SENT when the render started, so a
+    test can pin render → notify rather than only "both happened".
+    """
+
+    def __init__(self, events: list[str], session: RecordingSession | None) -> None:
+        self._events = events
+        self._session = session
+
+    async def start(
+        self, *, language: Language, recipient_name: str | None
+    ) -> ProgressAddress | None:
+        sent = len(_sent(self._session)) if self._session is not None else 0
+        self._events.append(f"render after {sent} sent")
+        return ProgressAddress(chat_id=_BUYER, message_id=4242)
+
+
+def _as_web(
+    monkeypatch: pytest.MonkeyPatch,
+    storage: MemoryStorage,
+    bot: Bot,
+    events: list[str],
+    *,
+    session: RecordingSession | None = None,
+    is_parking: bool = True,
+) -> None:
+    monkeypatch.setattr(payme_jobs, "sale_channel_of", lambda intent: SaleChannel.WEB)
+    monkeypatch.setattr(
+        payme_jobs,
+        "draft_store_for",
+        lambda ctx, bot_, intent, *, channel: _WebDrafts(
+            FsmDraftStore(storage, bot=bot, telegram_user_id=_BUYER),
+            channel,
+            is_parking=is_parking,
+        ),
+    )
+    monkeypatch.setattr(
+        payme_jobs,
+        "progress_target_for",
+        lambda bot_, intent, *, channel: _LibraryProgress(events, session),
+    )
+
+
+@pytest.mark.parametrize("channel", list(SaleChannel))
+def test_the_sale_channel_is_read_off_the_stored_intent(channel: SaleChannel) -> None:
+    # Arrange — ``payment_intents.channel`` (revision 0041) now records the surface; the
+    # placeholder that answered BOT for every intent is gone (WEB_AND_MINI_APP_BUILD_PLAN §4.4).
+    intent = CheckoutPaymentIntent(
+        public_ref="9f2c4d6a8b0e1f3c5d7a9b0c",
+        idempotency_key="topup:8589934592:sess:0",
+        telegram_user_id=8_589_934_592,
+        product=Product.SINGLE,
+        amount_minor=700_000,
+        currency="UZS",
+        language="uz_latn",
+        merchant_id="000000000000000000000000",
+        is_sandbox=True,
+        plan_songs=None,
+        plan_days=None,
+        state=PaymentIntentState.PENDING,
+        valid_until=datetime(2026, 9, 9, 12, 0, tzinfo=UTC),
+        settled_at=None,
+        notified_at=None,
+        channel=channel,
+    )
+
+    # Act / Assert
+    assert sale_channel_of(intent) is channel
+
+
+def test_an_intent_built_without_a_channel_is_the_bots() -> None:
+    # Assert — the default every pre-0041 row and every existing constructor gets.
+    assert CheckoutPaymentIntent.__dataclass_fields__["channel"].default is SaleChannel.BOT
+
+
+def test_the_bots_draft_store_satisfies_the_port(bot: Bot, storage: MemoryStorage) -> None:
+    store = FsmDraftStore(storage, bot=bot, telegram_user_id=_BUYER)
+
+    # Assert
+    assert isinstance(store, DraftStore)
+    assert store.channel is SaleChannel.BOT
+
+
+async def test_a_web_order_renders_even_when_the_telegram_message_is_refused(
+    container: AppContainer,
+    rail: SqlPaymeLedger,
+    clock: MovableClock,
+    bot: Bot,
+    session: RecordingSession,
+    storage: MemoryStorage,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The defect the split exists for: a web buyer who never started the bot gets
+    ``Forbidden`` on the DM, and that used to return above the render — paid, no song."""
+    # Arrange
+    events: list[str] = []
+    _as_web(monkeypatch, storage, bot, events)
+    draft = _resumable_draft()
+    await _park_confirm(storage, bot, draft)
+    public_ref, order_id = await _open_resumable(rail, key="topup:web:1", draft=draft)
+    await _settle(rail, public_ref, now=clock.now)
+    session.failures["SendMessage"] = TelegramForbiddenError(
+        method=SendMessage(chat_id=_BUYER, text="x"),
+        message="Forbidden: bot can't initiate conversation with a user",
+    )
+    queue = _RecordingQueue()
+
+    # Act
+    await notify_payment_settled(_ctx(container, bot, queue, storage), public_ref)
+
+    # Assert — the song was queued, against the progress address the library handed back.
+    assert events == ["render after 0 sent"]
+    assert queue.jobs == [(KIT_JOB_NAME, (str(order_id), _BUYER, 4242), job_id_for(order_id))]
+    assert await _resumed_at(container, public_ref) is not None
+    # Assert — the unreachable chat is still closed off for the backlog, as for the bot.
+    rows = await _rows(
+        container,
+        sa.select(PaymentIntentRow.notified_at).where(PaymentIntentRow.public_ref == public_ref),
+    )
+    assert rows[0] is not None
+
+
+async def test_a_web_order_renders_first_and_then_says_so_without_bot_buttons(
+    container: AppContainer,
+    rail: SqlPaymeLedger,
+    clock: MovableClock,
+    bot: Bot,
+    session: RecordingSession,
+    storage: MemoryStorage,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    events: list[str] = []
+    _as_web(monkeypatch, storage, bot, events, session=session)
+    draft = _resumable_draft()
+    await _park_confirm(storage, bot, draft)
+    public_ref, _ = await _open_resumable(rail, key="topup:web:2", draft=draft)
+    await _settle(rail, public_ref, now=clock.now)
+    queue = _RecordingQueue()
+
+    # Act
+    await notify_payment_settled(_ctx(container, bot, queue, storage), public_ref)
+
+    # Assert — the render started while NOTHING had been sent yet: render → notify.
+    assert events == ["render after 0 sent"]
+    assert len(queue.jobs) == 1
+    # Assert — then exactly one message: the "already making it" sentence, no keyboard.
+    messages = _sent(session)
+    assert [message.text for message in messages] == [
+        translate(PAID_LATE_RESUMING_KEY, Language.RU)
+    ]
+    assert messages[0].reply_markup is None
+
+
+@pytest.mark.parametrize(
+    "is_parking",
+    [
+        pytest.param(True, id="the-draft-was-parked-on-the-paid-order"),
+        pytest.param(False, id="the-park-did-not-land-so-the-claim-answers"),
+    ],
+)
+async def test_a_retried_web_order_still_says_the_song_is_starting(
+    container: AppContainer,
+    rail: SqlPaymeLedger,
+    clock: MovableClock,
+    bot: Bot,
+    session: RecordingSession,
+    storage: MemoryStorage,
+    monkeypatch: pytest.MonkeyPatch,
+    is_parking: bool,
+) -> None:
+    """Attempt one queues the song and then the send fails transiently, so ARQ retries. The
+    retry must not render again — and must not switch to "you have a song ready", because
+    the credit that sentence describes is already rendering."""
+    # Arrange
+    events: list[str] = []
+    _as_web(monkeypatch, storage, bot, events, session=session, is_parking=is_parking)
+    draft = _resumable_draft()
+    await _park_confirm(storage, bot, draft)
+    public_ref, _ = await _open_resumable(rail, key="topup:web:retry", draft=draft)
+    await _settle(rail, public_ref, now=clock.now)
+    session.failures_once["SendMessage"] = TelegramNetworkError(
+        method=SendMessage(chat_id=_BUYER, text="x"), message="timeout"
+    )
+    queue = _RecordingQueue()
+    ctx = _ctx(container, bot, queue, storage)
+
+    # Act — attempt one renders, then its send fails and asks for a retry.
+    with pytest.raises(Retry):
+        await notify_payment_settled({**ctx, "job_try": 1}, public_ref)
+    await notify_payment_settled({**ctx, "job_try": 2}, public_ref)
+
+    # Assert — one render, from the first attempt only.
+    assert events == ["render after 0 sent"]
+    assert len(queue.jobs) == 1
+    # Assert — the message that landed is the "starting your song" one.
+    delivered = [call for call in session.delivered if isinstance(call, SendMessage)]
+    assert [message.text for message in delivered] == [
+        translate(PAID_LATE_RESUMING_KEY, Language.RU)
+    ]
+
+
+async def test_a_web_order_with_no_draft_store_yet_is_still_announced(
+    container: AppContainer,
+    rail: SqlPaymeLedger,
+    clock: MovableClock,
+    bot: Bot,
+    session: RecordingSession,
+    storage: MemoryStorage,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Until M1 lands ``WebDraftStore`` the worker has none: no render, the money still said."""
+    # Arrange — only the channel is patched; the real resolvers have nothing for the web.
+    monkeypatch.setattr(payme_jobs, "sale_channel_of", lambda intent: SaleChannel.WEB)
+    draft = _resumable_draft()
+    await _park_confirm(storage, bot, draft)
+    public_ref, _ = await _open_resumable(rail, key="topup:web:3", draft=draft)
+    await _settle(rail, public_ref, now=clock.now)
+    queue = _RecordingQueue()
+
+    # Act
+    await notify_payment_settled(_ctx(container, bot, queue, storage), public_ref)
+
+    # Assert
+    assert queue.jobs == []
+    messages = _sent(session)
+    assert len(messages) == 1
+    assert messages[0].reply_markup is None

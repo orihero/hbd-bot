@@ -211,12 +211,20 @@ CATALOGUE: Final[dict[str, str]] = {
         "Toʻlovlar bir necha daqiqaga toʻxtatib turildi — biz bir narsani tuzatyapmiz. "
         "Sizdan hech narsa yechilmadi, iltimos, birozdan soʻng qayta urinib koʻring."
     ),
+    # ``CheckoutRailDisabledError``: faqat bitta toʻlov usuli oʻchirilgan, qolganlari ishlaydi.
+    "checkout.rail_disabled": (
+        "Bu toʻlov usuli hozir mavjud emas. Sizdan hech narsa yechilmadi — iltimos, boshqa "
+        "usulni tanlang."
+    ),
+    "checkout.pending_hint_checkoutuz": (
+        "<i>Har bir tugma oʻsha toʻlov usulining sahifasini ochadi. Havola 1 soat amal qiladi. "
+        "Muddati tugasa, narx tugmasini yana bosing — yangi havola beriladi. Sahifani yopib, "
+        "keyin qaytsangiz ham hech narsa yoʻqolmaydi.</i>"
+    ),
     # -- start -------------------------------------------------------------
     "start.welcome": (
-        "🎂 <b>Men bitta odam uchun bitta qoʻshiq yozaman — ismi aynan aytilishi kerak "
-        "boʻlgandek kuylanadi.</b>\n\n"
-        "Uslub va ovozni siz tanlaysiz, yozuvdan oldin esa soʻzlarni oʻzingiz oʻqib "
-        "chiqasiz. Qoʻshiq va qoʻshiq matni shu yerga keladi."
+        "🎂 <b>Bitta odam uchun maxsus qoʻshiq</b> — ismi toʻgʻri kuylanadi.\n\n"
+        "Uslub va soʻzlarni oʻzingiz tanlaysiz."
     ),
     # -- onboarding (hammasidan oldingi ikki ekran) -------------------------
     # Buni bu bot telefon raqamiga arziydimi-yoʻqmi degan qarorga hali kelmagan odam
@@ -228,8 +236,7 @@ CATALOGUE: Final[dict[str, str]] = {
     # matnni yozdirgan yagona narsani, yaʼni pastdagi tugmani bosish koʻrsatmasini,
     # olib yura olmasdi.
     "onboarding.language.prompt": (
-        "🌐 Assalomu alaykum. Avvalo — men siz bilan qaysi tilda gaplashay?\n\n"
-        "Buni keyin ⚙️ Sozlamalar orqali oʻzgartirsangiz boʻladi."
+        "🌐 <b>Qaysi tilda gaplashamiz?</b>\n\nKeyin ⚙️ Sozlamalardan oʻzgartirish mumkin."
     ),
     "onboarding.contact.prompt": (
         "📱 Endi telefon raqamingizni qoldiring — quyidagi tugmani bosing.\n\n"
@@ -240,6 +247,10 @@ CATALOGUE: Final[dict[str, str]] = {
         "<i>Raqamni faqat qoʻshigʻingizni yetkazish uchun saqlayman, /forget uni oʻchiradi.</i>"
     ),
     "onboarding.contact.saved": ("✅ Rahmat, raqamingiz saqlandi. Endi qoʻshiq yasashimiz mumkin."),
+    "onboarding.welcome_gift": (
+        "🎁 Tanishuv sovgʻasi — bepul qoʻshiqlar: <b>{count}</b> ta. "
+        "Birinchisini yaratish uchun 🎵 Qoʻshiq yasash tugmasini bosing."
+    ),
     "onboarding.contact.required": (
         "📱 Qoʻshiq yasashdan oldin raqamingiz kerak — bir marta soʻrayman. Quyidagi "
         "tugmani bosing."
@@ -276,19 +287,21 @@ CATALOGUE: Final[dict[str, str]] = {
     "wizard.genre.prompt": "Qoʻshiq qanday yangrasin?",
     "wizard.vocal_gender.prompt": "Kim kuylasin?",
     "wizard.note.prompt": (
-        "Endi eng muhimi!\n"
-        "Janr ham, sabab ham bor — endi qoʻshiqni chinakam shaxsiy qilamiz 🎯\n\n"
-        "💬 Ilhom beradigan hamma narsani yozing:\n"
-        "— U qanday odam? Qanaqa qiziq odatlari bor?\n"
-        "— Kulgili voqealar yoki sevimli iboralari bormi?\n"
-        "— Bu trek nimani aytsin: sevgimi, hazilmi, minnatdorlikmi?\n\n"
-        "Bemalol yozing, {limit} belgigacha. Ismni keyingi qadamda alohida soʻrayman — "
-        "bu qadamni esa oʻtkazib yuborsa ham boʻladi."
+        "🎯 <b>Qoʻshiqni shaxsiy qilamiz!</b>\n\n"
+        "<b>Tafsilotlarni yozing</b> ({limit} belgigacha): "
+        "<b>oʻziga xos odatlari, qiziq voqealar, sevimli iboralari</b> "
+        "yoki asosiy tilak (<b>mehr, hazil, minnatdorlik</b>)."
     ),
-    "wizard.note.privacy_line": ("<i>Izohni faqat qoʻshiqni yozib, yetkazguncha saqlayman.</i>"),
+    "wizard.note.prompt_named": (
+        "🎯 <b>{name} haqida aytib bering!</b>\n\n"
+        "<b>Tafsilotlarni yozing</b> ({limit} belgigacha): "
+        "<b>oʻziga xos odatlari, qiziq voqealar, sevimli iboralari</b> "
+        "yoki asosiy tilak (<b>mehr, hazil, minnatdorlik</b>)."
+    ),
+    "wizard.note.privacy_line": "",
     "wizard.note.too_long": "Biroz uzun boʻldi. Iltimos, {limit} belgidan oshmasin.",
     "wizard.name.prompt": (
-        "Endi ismini — oʻzingiz yozadigan koʻrinishda yozing. Qanday yozilsa, "
+        "Qoʻshiq kim uchun? Ismini oʻzingiz yozadigan koʻrinishda yozing. Qanday yozilsa, "
         "shunday kuylanadi.\n\n"
         "Matn qilib yozing, {limit} belgigacha. Ovozli xabar boʻlmaydi."
     ),
@@ -297,21 +310,13 @@ CATALOGUE: Final[dict[str, str]] = {
     "wizard.name.too_many_words": (
         "Bu gapga oʻxshaydi. Iltimos, faqat ismni yozing — {limit} tagacha soʻz."
     ),
-    "wizard.name.confirm": (
-        "Men uni shunday kuylayman:\n"
-        "<blockquote><b>{name}</b></blockquote>\n"
-        "Talaffuzni yozilishi hal qiladi, shuning uchun yana bir bor koʻrib chiqishga "
-        "arziydi. Qoʻshiq yozilgach, shu soʻzni tinglab koʻraman va notoʻgʻri chiqqan "
-        "boʻlsa, qaytadan yozaman.\n\n"
-        "Toʻgʻrimi?"
-    ),
     "wizard.name.unresolved": "Bu ismni oʻqiy olmadim. Iltimos, qaytadan yozing.",
     "wizard.output_language.prompt": "{name} uchun qoʻshiq qaysi tilda boʻlsin?",
     "wizard.output_language.prompt_noname": "Qoʻshiq qaysi tilda boʻlsin?",
     "wizard.lyrics.writing": ("✍️ {name} uchun soʻzlarni yozayapman… bu bir daqiqagacha oladi."),
     "wizard.lyrics.preview": (
-        "<b>{title}</b>\n"
-        "<blockquote expandable>{lyrics}</blockquote>\n"
+        "<b>{title}</b>\n\n"
+        "<b>{lyrics}</b>\n\n"
         "Aynan shu soʻzlar kuylanadi. Hali hech narsa yozib olinmadi — shuni qoldiring, "
         "boshqasini soʻrang yoki oʻz matningizni xabar qilib yuboring."
     ),
@@ -340,8 +345,8 @@ CATALOGUE: Final[dict[str, str]] = {
     # Koʻrib chiqish oynasining egizagi — mijozning oʻzi yozgan soʻzlari uchun. Bu yerda
     # «oʻz matningizni yuboring» deyish mumkin emas: u buni endigina qildi.
     "wizard.lyrics.own_preview": (
-        "<b>{title}</b>\n"
-        "<blockquote expandable>{lyrics}</blockquote>\n"
+        "<b>{title}</b>\n\n"
+        "<b>{lyrics}</b>\n\n"
         "Sizning soʻzlaringiz — aynan shundayligicha kuylanadi. Hali hech narsa yozib "
         "olinmadi: shuni qoldiring yoki boshqasini xabar qilib yuboring."
     ),
@@ -414,10 +419,16 @@ CATALOGUE: Final[dict[str, str]] = {
     # Har biri oʻz qatorini oladi: {amount} = "49 000" bilan uzunlik yigirmadan sal
     # oshadi, ``MAX_ROW_LABEL_CHARS`` = 30 esa butun qatorga hisoblanadi.
     "button.pay": "💳 {amount} soʻm — 1 qoʻshiq",
+    "button.pay_payme": "📲 Payme orqali: {amount} soʻm",
     "button.subscribe": "🌟 {amount} soʻm — {songs} ta",
+    "button.subscribe_payme": "💎 Payme: {amount} soʻm — {songs} ta",
+    # checkout.uz (Click / Payme). {amount} = "149 000" bilan 29 va 29 belgi.
+    "button.pay_checkoutuz": "💸 Click / Payme: {amount} soʻm",
+    "button.subscribe_checkoutuz": "💰 Click/Payme {amount} — {songs} ta",
     # Mahsulotdagi tashqi havolali birinchi tugma — u toʻlov sahifasiga olib chiqadi. 💳 emas,
     # 🔗: 💳 bir ekran oldin ``button.pay``ga tegishli. Narx unda yoʻq — narx tepadagi xabarda.
     "button.pay_now": "🔗 Toʻlash",
+    "button.checkoutuz_all_methods": "🌐 Barcha toʻlov usullari",
     "button.name_ok": "✅ Ha, shunday",
     "button.retype": "✏️ Qaytadan yozish",
     "button.lyrics_ok": "✅ Shu matn qolsin",
@@ -438,6 +449,18 @@ CATALOGUE: Final[dict[str, str]] = {
     "button.to_menu": "🏠 Menyuga qaytish",
     "button.to_settings": "⬅️ Sozlamalarga",
     "button.share_contact": "📱 Raqamni yuborish",
+    "button.edit_song": "✏️ Oʻzgartirish",
+    "button.edit_lyrics": "📝 Matn",
+    "button.edit_music": "🎵 Musiqa",
+    "button.edit_name": "👤 Ism",
+    "button.edit_voice": "🎤 Ovoz",
+    "button.edit_regenerate": "🔄 Hammasini qayta yaratish",
+    "button.copy_lyrics": "📋 Matnni nusxalash",
+    "button.keep_lyrics": "✅ Matn maʼqul",
+    "button.support_reason_name": "👤 Ism notoʻgʻri yozilgan",
+    "button.support_reason_disliked": "👎 Qoʻshiq yoqmadi",
+    "button.support_reason_not_received": "❓ Qoʻshiqni olmadim",
+    "button.support_reason_other": "💬 Boshqa",
     # -- enum labels -------------------------------------------------------
     "occasion.birthday": "🎂 Tugʻilgan kun",
     "occasion.love": "❤️ Sevgi izhori",
@@ -568,6 +591,8 @@ CATALOGUE: Final[dict[str, str]] = {
     "command.privacy": "Nima saqlanadi, nima yoʻq",
     "command.support": "Tirik odamga yozish",
     "command.forget": "Siz haqingizdagi hammasini oʻchirish",
+    # -- the chat menu button that opens the Mini App (bot.miniapp_menu) ------
+    "miniapp.menu_button": "Qoʻshiq yaratish",
     "help.text": (
         "🎂 Men bitta odam uchun bitta qoʻshiq yozaman va kuylayman — ismi toʻgʻri "
         "talaffuz bilan.\n\n"
@@ -709,4 +734,32 @@ CATALOGUE: Final[dict[str, str]] = {
         "📨 <code>{ref}</code> murojaatiga qoʻshildi. Uni koʻrayotgan odamlar buni ham "
         "koʻradi, javob esa shu yerga keladi."
     ),
+    "edit.prompt": "Nimani oʻzgartirmoqchisiz?",
+    "edit.lyrics.prompt": (
+        "Qoʻshiq matnini oʻzgartirish uchun quyidagi tugmani bosib nusxa oling, tahrirlang va "
+        "botga xabar sifatida yuboring:\n\n"
+        "<code>{lyrics}</code>"
+    ),
+    "edit.music.prompt": "Yangi musiqa uslubini tanlang:",
+    "edit.voice.prompt": "Yangi ovozni tanlang:",
+    "edit.name.prompt": "Qoʻshiq kim uchun? Yangi ismni yozing:",
+    "support.reasons.prompt": "Nima notoʻgʻri boʻldi? Iltimos, sababni tanlang:",
+    "support.reason.name_prompt": (
+        "⚠️ [Ism notoʻgʻri yozilgan]\n"
+        "Iltimos, ism qanday yozilishi yoki aytilishi kerakligini batafsil yozib bering:"
+    ),
+    "support.reason.disliked_prompt": (
+        "⚠️ [Qoʻshiq yoqmadi]\n"
+        "Qoʻshiqning qaysi qismi yoqmaganini batafsil yozib bering (musiqa, soʻzlar, ovoz):"
+    ),
+    "support.reason.not_received_prompt": (
+        "⚠️ [Qoʻshiqni olmadim]\n"
+        "Iltimos, vaziyat haqida batafsil yozib bering (qachon buyurtma berilgan, nima xabar "
+        "kelmadi):"
+    ),
+    "support.reason.other_prompt": (
+        "⚠️ [Boshqa]\n"
+        "Iltimos, muammo haqida batafsil yozib bering:"
+    ),
 }
+

@@ -1,0 +1,291 @@
+{
+  "updated": "2026-12-02",
+  "uz_latn": {
+    "terms": {
+      "title": "Foydalanish shartlari",
+      "sections": [
+        [
+          "Xizmat haqida",
+          "Bayram — sun'iy intellekt yordamida shaxsiy qoʻshiq yaratadigan xizmat. U bayrambot.uz sayti, Telegram Mini App va @bayram_uzbot Telegram boti orqali ishlaydi. Xizmatdan foydalanib, siz ushbu shartlarga rozilik bildirasiz."
+        ],
+        [
+          "Qoʻshiq qanday yaratiladi",
+          "Siz bayram, qabul qiluvchining ismi, xohlasangiz qisqa hikoya va musiqa uslubini tanlaysiz. Qoʻshiq matni bepul yoziladi va siz uni koʻrib chiqasiz. Ovozli qoʻshiq faqat toʻlovdan keyin yaratiladi. Qoʻshiq sun'iy intellekt tomonidan yaratiladi, shuning uchun talaffuz yoki ohangda kichik kamchiliklar boʻlishi mumkin."
+        ],
+        [
+          "Narx va toʻlov",
+          "Bitta qoʻshiq narxi toʻlov sahifasida soʻmda koʻrsatiladi. Toʻlov Rahmat (Multicard) toʻlov tizimi orqali amalga oshiriladi; karta maʼlumotlaringizni biz koʻrmaymiz va saqlamaymiz. Toʻlov tasdiqlangach, qoʻshiq avtomatik ravishda yaratila boshlaydi."
+        ],
+        [
+          "Qaytarish",
+          "Agar qoʻshiq bizning aybimiz bilan yetkazilmasa yoki texnik nosozlik tufayli yaroqsiz boʻlsa, uni qayta yaratamiz yoki pulingizni qaytaramiz. Buning uchun qoʻllab-quvvatlash xizmatiga murojaat qiling."
+        ],
+        [
+          "Sizning mazmuningiz",
+          "Siz kiritgan ismlar va matnlar uchun siz javobgarsiz. Haqoratli, noqonuniy, boshqalarning huquqlarini buzadigan yoki mashhur ijrochilarga taqlid qiluvchi soʻrovlarni rad etish huquqimiz bor."
+        ],
+        [
+          "Qoʻshiqdan foydalanish",
+          "Yaratilgan qoʻshiqni shaxsiy maqsadlarda — tinglash, sovgʻa qilish, ijtimoiy tarmoqlarda baham koʻrish uchun erkin ishlatishingiz mumkin. Tijorat maqsadida foydalanish uchun avval biz bilan bogʻlaning."
+        ],
+        [
+          "Javobgarlik",
+          "Xizmat «boricha» taqdim etiladi. Biz uning uzluksiz ishlashiga harakat qilamiz, lekin tashqi xizmatlardagi uzilishlar uchun javob bermaymiz. Javobgarligimiz siz toʻlagan summa bilan cheklanadi."
+        ],
+        [
+          "Oʻzgarishlar va aloqa",
+          "Shartlarni yangilashimiz mumkin; yangi tahrir shu sahifada eʼlon qilinadi. Savollar boʻlsa: +998 99 448 05 00, Telegram — @bayram_uzbot, Instagram — @bayrambot_uz."
+        ]
+      ]
+    },
+    "privacy": {
+      "title": "Maxfiylik siyosati",
+      "sections": [
+        [
+          "Qanday maʼlumot yigʻamiz",
+          "Telegram orqali kirganingizda: Telegram ID, ism, foydalanuvchi nomi va profil rasmi. Qoʻshiq uchun siz kiritgan maʼlumotlar: bayram turi, qabul qiluvchining ismi, hikoya va tanlovlaringiz. Yaratilgan matn va qoʻshiqlar. Xizmat ishlashi uchun zarur texnik maʼlumotlar (masalan, xatolar jurnali)."
+        ],
+        [
+          "Nima uchun ishlatamiz",
+          "Faqat qoʻshiqni yaratish, sizga yetkazish, kutubxonangizda saqlash, toʻlovni tasdiqlash va qoʻllab-quvvatlash uchun. Maʼlumotlaringizni sotmaymiz va reklama uchun ishlatmaymiz."
+        ],
+        [
+          "Kimlarga uzatiladi",
+          "Matn va musiqani yaratish uchun soʻrovingiz sun'iy intellekt xizmatlariga (masalan, Google Gemini, ElevenLabs) yuboriladi. Toʻlovlar Rahmat (Multicard) tomonidan qayta ishlanadi. Qoʻshiq Telegram orqali yetkaziladi. Bu xizmatlar maʼlumotni faqat oʻz vazifasini bajarish uchun oladi."
+        ],
+        [
+          "Qancha saqlanadi",
+          "Bot bilan yozishmalar matni 14 kungacha saqlanadi. Qoʻshiqlar va ularning matni siz ularni qayta tinglashingiz uchun kutubxonangizda saqlanadi. Toʻlov yozuvlari qonun talab qilgan muddatda saqlanadi."
+        ],
+        [
+          "Ulashish havolalari",
+          "Qoʻshiq uchun ulashish havolasini yaratsangiz, havolaga ega har kim uni tinglay oladi. Havolani istalgan vaqtda oʻchirib qoʻyishingiz mumkin."
+        ],
+        [
+          "Sizning huquqlaringiz",
+          "Maʼlumotlaringizni koʻrish, tuzatish yoki oʻchirishni soʻrashingiz mumkin. Buning uchun +998 99 448 05 00 raqamiga yoki @bayram_uzbot orqali murojaat qiling."
+        ],
+        [
+          "Oʻzgarishlar",
+          "Siyosat yangilanganda yangi tahrir shu sahifada eʼlon qilinadi."
+        ]
+      ]
+    }
+  },
+  "uz_cyrl": {
+    "terms": {
+      "title": "Фойдаланиш шартлари",
+      "sections": [
+        [
+          "Хизмат ҳақида",
+          "Bayram — сунъий интеллект ёрдамида шахсий қўшиқ яратадиган хизмат. У bayrambot.uz сайти, Telegram Mini App ва @bayram_uzbot Telegram боти орқали ишлайди. Хизматдан фойдаланиб, сиз ушбу шартларга розилик билдирасиз."
+        ],
+        [
+          "Қўшиқ қандай яратилади",
+          "Сиз байрам, қабул қилувчининг исми, хоҳласангиз қисқа ҳикоя ва мусиқа услубини танлайсиз. Қўшиқ матни бепул ёзилади ва сиз уни кўриб чиқасиз. Овозли қўшиқ фақат тўловдан кейин яратилади. Қўшиқ сунъий интеллект томонидан яратилади, шунинг учун талаффуз ёки оҳангда кичик камчиликлар бўлиши мумкин."
+        ],
+        [
+          "Нарх ва тўлов",
+          "Битта қўшиқ нархи тўлов саҳифасида сўмда кўрсатилади. Тўлов Rahmat (Multicard) тўлов тизими орқали амалга оширилади; карта маълумотларингизни биз кўрмаймиз ва сақламаймиз. Тўлов тасдиқлангач, қўшиқ автоматик равишда яратила бошлайди."
+        ],
+        [
+          "Қайтариш",
+          "Агар қўшиқ бизнинг айбимиз билан етказилмаса ёки техник носозлик туфайли яроқсиз бўлса, уни қайта яратамиз ёки пулингизни қайтарамиз. Бунинг учун қўллаб-қувватлаш хизматига мурожаат қилинг."
+        ],
+        [
+          "Сизнинг мазмунингиз",
+          "Сиз киритган исмлар ва матнлар учун сиз жавобгарсиз. Ҳақоратли, ноқонуний, бошқаларнинг ҳуқуқларини бузадиган ёки машҳур ижрочиларга тақлид қилувчи сўровларни рад этиш ҳуқуқимиз бор."
+        ],
+        [
+          "Қўшиқдан фойдаланиш",
+          "Яратилган қўшиқни шахсий мақсадларда — тинглаш, совға қилиш, ижтимоий тармоқларда баҳам кўриш учун эркин ишлатишингиз мумкин. Тижорат мақсадида фойдаланиш учун аввал биз билан боғланинг."
+        ],
+        [
+          "Жавобгарлик",
+          "Хизмат «борича» тақдим этилади. Биз унинг узлуксиз ишлашига ҳаракат қиламиз, лекин ташқи хизматлардаги узилишлар учун жавоб бермаймиз. Жавобгарлигимиз сиз тўлаган сумма билан чекланади."
+        ],
+        [
+          "Ўзгаришлар ва алоқа",
+          "Шартларни янгилашимиз мумкин; янги таҳрир шу саҳифада эълон қилинади. Саволлар бўлса: +998 99 448 05 00, Telegram — @bayram_uzbot, Instagram — @bayrambot_uz."
+        ]
+      ]
+    },
+    "privacy": {
+      "title": "Махфийлик сиёсати",
+      "sections": [
+        [
+          "Қандай маълумот йиғамиз",
+          "Telegram орқали кирганингизда: Telegram ИД, исм, фойдаланувчи номи ва профил расми. Қўшиқ учун сиз киритган маълумотлар: байрам тури, қабул қилувчининг исми, ҳикоя ва танловларингиз. Яратилган матн ва қўшиқлар. Хизмат ишлаши учун зарур техник маълумотлар (масалан, хатолар журнали)."
+        ],
+        [
+          "Нима учун ишлатамиз",
+          "Фақат қўшиқни яратиш, сизга етказиш, кутубхонангизда сақлаш, тўловни тасдиқлаш ва қўллаб-қувватлаш учун. Маълумотларингизни сотмаймиз ва реклама учун ишлатмаймиз."
+        ],
+        [
+          "Кимларга узатилади",
+          "Матн ва мусиқани яратиш учун сўровингиз сунъий интеллект хизматларига (масалан, Google Gemini, ElevenLabs) юборилади. Тўловлар Rahmat (Multicard) томонидан қайта ишланади. Қўшиқ Telegram орқали етказилади. Бу хизматлар маълумотни фақат ўз вазифасини бажариш учун олади."
+        ],
+        [
+          "Қанча сақланади",
+          "Бот билан ёзишмалар матни 14 кунгача сақланади. Қўшиқлар ва уларнинг матни сиз уларни қайта тинглашингиз учун кутубхонангизда сақланади. Тўлов ёзувлари қонун талаб қилган муддатда сақланади."
+        ],
+        [
+          "Улашиш ҳаволалари",
+          "Қўшиқ учун улашиш ҳаволасини ярацангиз, ҳаволага эга ҳар ким уни тинглай олади. Ҳаволани исталган вақтда ўчириб қўйишингиз мумкин."
+        ],
+        [
+          "Сизнинг ҳуқуқларингиз",
+          "Маълумотларингизни кўриш, тузатиш ёки ўчиришни сўрашингиз мумкин. Бунинг учун +998 99 448 05 00 рақамига ёки @bayram_uzbot орқали мурожаат қилинг."
+        ],
+        [
+          "Ўзгаришлар",
+          "Сиёсат янгиланганда янги таҳрир шу саҳифада эълон қилинади."
+        ]
+      ]
+    }
+  },
+  "ru": {
+    "terms": {
+      "title": "Условия использования",
+      "sections": [
+        [
+          "О сервисе",
+          "Bayram — сервис, который с помощью искусственного интеллекта создаёт персональные песни. Он работает через сайт bayrambot.uz, Telegram Mini App и Telegram-бота @bayram_uzbot. Пользуясь сервисом, вы соглашаетесь с этими условиями."
+        ],
+        [
+          "Как создаётся песня",
+          "Вы выбираете повод, имя получателя, по желанию — короткую историю и музыкальный стиль. Текст песни пишется бесплатно, и вы можете его посмотреть. Песня с вокалом создаётся только после оплаты. Песню создаёт искусственный интеллект, поэтому возможны небольшие неточности в произношении или мелодии."
+        ],
+        [
+          "Цена и оплата",
+          "Цена одной песни указана в сумах на странице оплаты. Оплата проходит через платёжную систему Rahmat (Multicard); мы не видим и не храним данные вашей карты. После подтверждения оплаты песня начинает создаваться автоматически."
+        ],
+        [
+          "Возврат",
+          "Если песня не доставлена по нашей вине или непригодна из-за технического сбоя, мы создадим её заново или вернём деньги. Для этого обратитесь в поддержку."
+        ],
+        [
+          "Ваш контент",
+          "Вы отвечаете за имена и тексты, которые вводите. Мы вправе отклонить запросы оскорбительного или незаконного характера, нарушающие права других людей или подражающие известным исполнителям."
+        ],
+        [
+          "Использование песни",
+          "Созданную песню можно свободно использовать в личных целях — слушать, дарить, публиковать в соцсетях. Для коммерческого использования сначала свяжитесь с нами."
+        ],
+        [
+          "Ответственность",
+          "Сервис предоставляется «как есть». Мы стараемся обеспечить его бесперебойную работу, но не отвечаем за сбои внешних сервисов. Наша ответственность ограничена суммой, которую вы заплатили."
+        ],
+        [
+          "Изменения и контакты",
+          "Мы можем обновлять условия; новая редакция публикуется на этой странице. Вопросы: +998 99 448 05 00, Telegram — @bayram_uzbot, Instagram — @bayrambot_uz."
+        ]
+      ]
+    },
+    "privacy": {
+      "title": "Политика конфиденциальности",
+      "sections": [
+        [
+          "Какие данные мы собираем",
+          "При входе через Telegram: Telegram ID, имя, имя пользователя и фото профиля. Данные, которые вы вводите для песни: повод, имя получателя, история и ваш выбор. Созданные тексты и песни. Технические данные, необходимые для работы сервиса (например, журналы ошибок)."
+        ],
+        [
+          "Зачем мы их используем",
+          "Только чтобы создать песню, доставить её вам, хранить её в вашей библиотеке, подтвердить оплату и помогать вам. Мы не продаём ваши данные и не используем их для рекламы."
+        ],
+        [
+          "Кому передаются данные",
+          "Для создания текста и музыки ваш запрос отправляется сервисам искусственного интеллекта (например, Google Gemini, ElevenLabs). Платежи обрабатывает Rahmat (Multicard). Песня доставляется через Telegram. Эти сервисы получают данные только для выполнения своей задачи."
+        ],
+        [
+          "Сколько храним",
+          "Текст переписки с ботом хранится до 14 дней. Песни и их тексты хранятся в вашей библиотеке, чтобы вы могли их переслушать. Записи об оплатах хранятся столько, сколько требует закон."
+        ],
+        [
+          "Ссылки для отправки",
+          "Если вы создаёте ссылку на песню, её может прослушать любой, у кого есть ссылка. Ссылку можно отключить в любой момент."
+        ],
+        [
+          "Ваши права",
+          "Вы можете попросить показать, исправить или удалить ваши данные. Для этого позвоните по номеру +998 99 448 05 00 или напишите в @bayram_uzbot."
+        ],
+        [
+          "Изменения",
+          "При обновлении политики новая редакция публикуется на этой странице."
+        ]
+      ]
+    }
+  },
+  "en": {
+    "terms": {
+      "title": "Terms of use",
+      "sections": [
+        [
+          "About the service",
+          "Bayram is a service that uses artificial intelligence to create personal songs. It works through the bayrambot.uz website, a Telegram Mini App and the @bayram_uzbot Telegram bot. By using the service you agree to these terms."
+        ],
+        [
+          "How a song is made",
+          "You choose the occasion, the recipient's name, optionally a short story, and a musical style. The lyrics are written for free and you can review them. The sung song is made only after payment. Songs are generated by AI, so small flaws in pronunciation or melody are possible."
+        ],
+        [
+          "Price and payment",
+          "The price of one song is shown in soʻm on the payment page. Payment is processed by Rahmat (Multicard); we never see or store your card details. Once the payment is confirmed, your song starts being made automatically."
+        ],
+        [
+          "Refunds",
+          "If a song is not delivered through our fault, or is unusable because of a technical failure, we will remake it or refund you. Contact support to arrange this."
+        ],
+        [
+          "Your content",
+          "You are responsible for the names and text you enter. We may refuse requests that are offensive, unlawful, infringe other people's rights, or imitate well-known performers."
+        ],
+        [
+          "Using your song",
+          "You may use your song freely for personal purposes — listening, gifting, sharing on social media. For commercial use, contact us first."
+        ],
+        [
+          "Liability",
+          "The service is provided “as is”. We work to keep it running, but we are not responsible for outages of third-party services. Our liability is limited to the amount you paid."
+        ],
+        [
+          "Changes and contact",
+          "We may update these terms; the new version is published on this page. Questions: +998 99 448 05 00, Telegram — @bayram_uzbot, Instagram — @bayrambot_uz."
+        ]
+      ]
+    },
+    "privacy": {
+      "title": "Privacy policy",
+      "sections": [
+        [
+          "What we collect",
+          "When you sign in with Telegram: your Telegram ID, name, username and profile photo. What you enter for a song: the occasion, the recipient's name, the story and your choices. The lyrics and songs that are made. Technical data needed to run the service (for example, error logs)."
+        ],
+        [
+          "Why we use it",
+          "Only to make your song, deliver it to you, keep it in your library, confirm your payment and support you. We do not sell your data or use it for advertising."
+        ],
+        [
+          "Who receives it",
+          "To write the lyrics and music, your request is sent to AI services (for example, Google Gemini, ElevenLabs). Payments are processed by Rahmat (Multicard). Songs are delivered through Telegram. These services receive data only to do their part."
+        ],
+        [
+          "How long we keep it",
+          "The text of chats with the bot is kept for up to 14 days. Songs and their lyrics are kept in your library so you can listen again. Payment records are kept as long as the law requires."
+        ],
+        [
+          "Share links",
+          "If you create a share link for a song, anyone with the link can listen to it. You can switch the link off at any time."
+        ],
+        [
+          "Your rights",
+          "You can ask to see, correct or delete your data. Call +998 99 448 05 00 or write to @bayram_uzbot."
+        ],
+        [
+          "Changes",
+          "When this policy changes, the new version is published on this page."
+        ]
+      ]
+    }
+  }
+}

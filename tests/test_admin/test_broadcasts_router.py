@@ -38,6 +38,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any, Final
 from uuid import UUID, uuid4
 
@@ -45,7 +46,7 @@ import httpx
 import pytest
 import sqlalchemy as sa
 
-from bayram.admin.container import AdminContainer
+from bayram.admin.container import ARCHIVE_DIRNAME, AdminContainer
 from bayram.admin.errors import AdminErrorCode
 from bayram.admin.queue import (
     EXPAND_JOB_NAME,
@@ -72,13 +73,15 @@ from bayram.contracts import (
     BroadcastRecipientState,
     BroadcastState,
     Language,
+    is_ok,
 )
 from bayram.db.enums import AdminRole, AuditAction, AuditReasonCode
 from bayram.db.models.admin_audit import AdminAuditRow
 from bayram.db.models.broadcast import BroadcastRow
-from bayram.db.models.broadcast_body import BroadcastBodyRow
+from bayram.db.models.broadcast_body import TELEGRAM_BOT_UPLOAD_BYTES, BroadcastBodyRow
 from bayram.db.models.broadcast_recipient import BroadcastRecipientRow
 from bayram.db.models.user import UserRow
+from bayram.errors import ErrorCode
 from tests.test_admin.conftest import (
     NOW,
     PASSWORD,
@@ -208,6 +211,7 @@ async def seed_users(panel: Panel, *count_ids: int) -> None:
                     ui_language=Language.RU,
                     is_blocked=False,
                     last_seen_at=NOW,
+                    bot_chat_started_at=NOW,  # a bot user; the column fails closed
                     created_at=NOW,
                     updated_at=NOW,
                 )
@@ -452,6 +456,29 @@ async def test_an_audience_that_moved_since_the_preview_is_a_409_that_writes_not
     assert panel.queue.calls == []
 
 
+async def test_a_web_only_account_is_not_counted_into_the_frozen_audience(
+    panel: Panel,
+) -> None:
+    # Arrange — three accounts, one of them web-only (no bot chat). The preview leaves it out,
+    # so the create count must too, or every such segment would be a false 409
+    # (WEB_AND_MINI_APP_BUILD_PLAN §4.4).
+    await seed_users(panel, RECIPIENT_ID, TEST_RECIPIENT_ID, STRANGER_ID)
+    async with panel.container.session_factory.begin() as db:
+        await db.execute(
+            sa.update(UserRow)
+            .where(UserRow.telegram_user_id == STRANGER_ID)
+            .values(bot_chat_started_at=None)
+        )
+    await signed_in(panel)
+
+    # Act
+    response = await post(panel, BROADCASTS_PATH, create_body(expectedAudienceSize=2))
+
+    # Assert
+    assert response.status_code == 200
+    assert response.json()["broadcast"]["progress"]["audienceSize"] == 2
+
+
 async def test_drift_inside_the_tolerance_is_composed_rather_than_refused(
     panel: Panel,
 ) -> None:
@@ -482,6 +509,146 @@ async def test_a_create_with_no_worker_is_a_503_rather_than_a_500(panel: Panel) 
 
         # Assert
         assert response.status_code == 503
+
+
+# ---------------------------------------------------------------------------
+# Compose with a video — the object store is asked before anything is written
+# ---------------------------------------------------------------------------
+#: As ``bayram.tools.broadcast_media`` mints it (BROADCAST_SPEC §2.4).
+VIDEO_KEY: Final[str] = "broadcasts/2026/12/promo.mp4"
+MINI_APP_URL: Final[str] = "https://t.me/bayram_uzbot/app?startapp=ref_promo202612"
+
+
+def video_body(**overrides: Any) -> dict[str, Any]:
+    body: dict[str, Any] = {
+        "language": Language.RU.value,
+        "text": "Bepul qoʻshiq — <b>sizga</b>!",
+        "videoStorageKey": VIDEO_KEY,
+        "buttonLabel": "Ochish",
+        "buttonUrl": MINI_APP_URL,
+    }
+    body.update(overrides)
+    return body
+
+
+@asynccontextmanager
+async def video_panel(tmp_path: Path) -> AsyncIterator[Panel]:
+    """A panel whose object store is a temporary directory the test can put files in."""
+    async with open_panel(admin_data_root=tmp_path) as opened:
+        yield opened
+
+
+async def test_a_campaign_with_a_stored_video_is_composed_and_shows_it(tmp_path: Path) -> None:
+    async with video_panel(tmp_path) as panel:
+        # Arrange
+        stored = await panel.container.storage.put(
+            VIDEO_KEY, b"\x00\x00\x00\x18ftypmp42" + b"\x00" * 64, content_type="video/mp4"
+        )
+        assert is_ok(stored)
+        await seed_users(panel, RECIPIENT_ID)
+        await signed_in(panel)
+
+        # Act
+        response = await post(panel, BROADCASTS_PATH, create_body(bodies=[video_body()]))
+
+        # Assert
+        assert response.status_code == 200
+        [body] = response.json()["bodies"]
+        assert body["videoStorageKey"] == VIDEO_KEY
+        assert body["hasVideo"] is True
+        assert body["isVideoCached"] is False
+        assert body["hasMedia"] is False
+        assert body["buttonUrl"] == MINI_APP_URL
+        [campaign] = await stored_campaigns(panel)
+        [row] = await stored_bodies(panel, campaign.id)
+        assert row.video_storage_key == VIDEO_KEY
+        assert row.video_file_id is None
+
+
+async def test_a_video_key_naming_no_stored_file_is_a_422_that_writes_nothing(
+    tmp_path: Path,
+) -> None:
+    async with video_panel(tmp_path) as panel:
+        # Arrange
+        await seed_users(panel, RECIPIENT_ID)
+        await signed_in(panel)
+
+        # Act
+        response = await post(panel, BROADCASTS_PATH, create_body(bodies=[video_body()]))
+
+        # Assert — a 422 naming the language, and not the 404 a raw NotFoundError would be.
+        assert response.status_code == 422
+        error = response.json()["error"]
+        assert error["code"] == ErrorCode.INVALID_INPUT.value
+        assert error["details"] == {"language": Language.RU.value}
+        assert await stored_campaigns(panel) == []
+        assert panel.queue.calls == []
+
+
+async def test_a_video_over_the_bot_upload_ceiling_is_a_422_that_writes_nothing(
+    tmp_path: Path,
+) -> None:
+    async with video_panel(tmp_path) as panel:
+        # Arrange — a sparse file one byte past 50 MB: the size is real, the bytes are not.
+        path = tmp_path / ARCHIVE_DIRNAME / VIDEO_KEY
+        path.parent.mkdir(parents=True)
+        with path.open("wb") as handle:
+            handle.truncate(TELEGRAM_BOT_UPLOAD_BYTES + 1)
+        await seed_users(panel, RECIPIENT_ID)
+        await signed_in(panel)
+
+        # Act
+        response = await post(panel, BROADCASTS_PATH, create_body(bodies=[video_body()]))
+
+        # Assert
+        assert response.status_code == 422
+        details = response.json()["error"]["details"]
+        assert details == {
+            "language": Language.RU.value,
+            "sizeBytes": TELEGRAM_BOT_UPLOAD_BYTES + 1,
+        }
+        assert await stored_campaigns(panel) == []
+        assert panel.queue.calls == []
+
+
+async def test_a_revise_is_held_to_the_same_video_check(tmp_path: Path) -> None:
+    async with video_panel(tmp_path) as panel:
+        # Arrange
+        await seed_campaign(panel, state=BroadcastState.EXPANDING)
+        await signed_in(panel)
+
+        # Act
+        response = await post(
+            panel, REVISE_URL, {"title": "With a video", "bodies": [video_body()]}
+        )
+
+        # Assert — refused, and the old body is untouched.
+        assert response.status_code == 422
+        [row] = await stored_bodies(panel, CAMPAIGN_ID)
+        assert row.video_storage_key is None
+        assert row.text.startswith("Salom")
+
+
+async def test_a_revise_to_a_stored_video_replaces_the_body(tmp_path: Path) -> None:
+    async with video_panel(tmp_path) as panel:
+        # Arrange
+        assert is_ok(
+            await panel.container.storage.put(
+                VIDEO_KEY, b"\x00\x00\x00\x18ftypmp42", content_type="video/mp4"
+            )
+        )
+        await seed_campaign(panel, state=BroadcastState.EXPANDING)
+        await signed_in(panel)
+
+        # Act
+        response = await post(
+            panel, REVISE_URL, {"title": "With a video", "bodies": [video_body()]}
+        )
+
+        # Assert
+        assert response.status_code == 200
+        [row] = await stored_bodies(panel, CAMPAIGN_ID)
+        assert row.video_storage_key == VIDEO_KEY
 
 
 # ---------------------------------------------------------------------------

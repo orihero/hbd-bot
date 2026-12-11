@@ -440,6 +440,7 @@ async def seed_accounts(
                     ui_language=language,
                     is_blocked=False,
                     last_seen_at=joined,
+                    bot_chat_started_at=joined,  # a bot user; the column fails closed
                     blocked_bot_at=joined if telegram_user_id in blocked_bot else None,
                     created_at=joined - timedelta(minutes=offset),
                     updated_at=joined,
@@ -457,12 +458,15 @@ async def seed_campaign(
     scheduled_for: datetime | None = None,
     evaluated_at: datetime = FROZEN_AT,
     at: datetime = FROZEN_AT,
+    authorised: bool = True,
 ) -> UUID:
     """One campaign, born ``expanding`` the way :func:`create_broadcast` is the only writer of.
 
     ``scheduled_for`` is written straight onto the draft rather than through
     ``mark_scheduled``, which only accepts from ``ready``: these tests are about what the
-    worker does with a schedule, not about how the panel sets one.
+    worker does with a schedule, not about how the panel sets one. For the same reason
+    ``authorised`` stamps the scheduling actor directly — the marker the worker reads as "an
+    operator pressed send". ``authorised=False`` is a campaign that was only composed.
     """
     draft = NewBroadcast(
         title="September outage notice",
@@ -479,7 +483,14 @@ async def seed_campaign(
         reason_ref="OPS-9",
     )
     async with container.require_session_factory().begin() as session:
-        return await create_broadcast(session, draft=draft, at=at)
+        broadcast_id = await create_broadcast(session, draft=draft, at=at)
+        if authorised:
+            await session.execute(
+                sa.update(BroadcastRow)
+                .where(BroadcastRow.id == broadcast_id)
+                .values(scheduled_by_username="ops.dilnoza")
+            )
+        return broadcast_id
 
 
 async def materialise(

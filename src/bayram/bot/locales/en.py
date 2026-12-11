@@ -215,12 +215,22 @@ CATALOGUE: Final[dict[str, str]] = {
         "Payments are paused for a few minutes while we sort something out. Nothing was "
         "charged — please try again shortly."
     ),
+    # ``CheckoutRailDisabledError``: the owner switched ONE rail off while this screen was open.
+    # Not "paused" — the other payment buttons still work — so it points at them instead.
+    "checkout.rail_disabled": (
+        "This payment method is not available right now. Nothing was charged — please pick "
+        "another one."
+    ),
+    # The checkout.uz link screen. Its page lives one hour, not twelve like the other rails'.
+    "checkout.pending_hint_checkoutuz": (
+        "<i>Each button opens that payment method's own page. The link stays good for 1 hour. "
+        "If it runs out, press the price button again for a fresh one — you can close the page "
+        "and come back, nothing is lost.</i>"
+    ),
     # -- start -------------------------------------------------------------
     "start.welcome": (
-        "🎂 <b>I make one song, for one person, with their name sung the way it is "
-        "actually said.</b>\n\n"
-        "You pick the style and the voice, and you read the words before anything is "
-        "recorded. The song and the lyric sheet arrive right here."
+        "🎂 <b>A personal song for one person</b> — with their name sung properly.\n\n"
+        "You choose the style and words."
     ),
     # -- onboarding (the two screens that come before everything else) ------
     # Read by somebody who has not yet decided whether this bot is worth a phone number, so
@@ -231,8 +241,7 @@ CATALOGUE: Final[dict[str, str]] = {
     # under it — a refusal living there could never carry the one thing that makes this one
     # actionable, which is the instruction to press the button underneath it.
     "onboarding.language.prompt": (
-        "🌐 Hello. First — which language should I speak to you in?\n\n"
-        "You can change this later in ⚙️ Settings."
+        "🌐 <b>Which language should we speak?</b>\n\nYou can change this later in ⚙️ Settings."
     ),
     "onboarding.contact.prompt": (
         "📱 Now leave me your phone number — press the button below.\n\n"
@@ -242,6 +251,12 @@ CATALOGUE: Final[dict[str, str]] = {
         "<i>I keep the number only to deliver your song, and /forget erases it.</i>"
     ),
     "onboarding.contact.saved": "✅ Thank you, your number is saved. Now we can make a song.",
+    # Sent once, after the first menu, when the welcome-credit switch gave this account songs
+    # (DECISIONS.md D34). No plural forms in this catalogue, hence "song(s)" as elsewhere.
+    "onboarding.welcome_gift": (
+        "🎁 A welcome gift: <b>{count}</b> free song(s) are on your balance. "
+        "Tap 🎵 Make a song to make your first one."
+    ),
     "onboarding.contact.required": (
         "📱 Before we make a song I need your number — I ask once. Please press the button below."
     ),
@@ -278,22 +293,22 @@ CATALOGUE: Final[dict[str, str]] = {
     "wizard.genre.prompt": "What should it sound like?",
     "wizard.vocal_gender.prompt": "Whose voice should sing it?",
     "wizard.note.prompt": (
-        "Now for the part that matters most!\n"
-        "We have the genre and the occasion — let us make the song truly personal 🎯\n\n"
-        "💬 Write anything that could inspire it:\n"
-        "— What are they like? Any quirks worth singing about?\n"
-        "— Any funny stories or favourite catchphrases?\n"
-        "— What should this track say: love, mischief, gratitude?\n\n"
-        "Write as freely as you like, up to {limit} characters. I ask for the name separately "
-        "on the next step — and this one can be skipped."
+        "🎯 <b>Make the song personal!</b>\n\n"
+        "Share <b>details</b> (up to {limit} chars): "
+        "<b>quirks, funny stories, catchphrases</b>, "
+        "or the main vibe (<b>love, humor, gratitude</b>)."
     ),
-    "wizard.note.privacy_line": (
-        "<i>I keep the note only long enough to write and deliver the song.</i>"
+    "wizard.note.prompt_named": (
+        "🎯 <b>Tell me about {name}!</b>\n\n"
+        "Share <b>details</b> (up to {limit} chars): "
+        "<b>quirks, funny stories, catchphrases</b>, "
+        "or the main vibe (<b>love, humor, gratitude</b>)."
     ),
+    "wizard.note.privacy_line": "",
     "wizard.note.too_long": "That is a bit long. Please keep it under {limit} characters.",
     "wizard.name.prompt": (
-        "Now their name, spelled the way you would write it — the spelling is what decides "
-        "how it is sung.\n\n"
+        "Who is the song for? Type their name the way you would write it — the spelling is "
+        "what decides how it is sung.\n\n"
         "Type it as text, up to {limit} characters. A voice message will not do."
     ),
     "wizard.name.invalid": "I need a name written in letters. Please type it again.",
@@ -301,21 +316,13 @@ CATALOGUE: Final[dict[str, str]] = {
     "wizard.name.too_many_words": (
         "That looks like a sentence. Please type just the name — up to {limit} words."
     ),
-    "wizard.name.confirm": (
-        "I will sing it as:\n"
-        "<blockquote><b>{name}</b></blockquote>\n"
-        "The spelling decides the pronunciation, so it is worth a second look. After the "
-        "song is recorded I listen back to this word and record it again if it came out "
-        "wrong.\n\n"
-        "Is that right?"
-    ),
     "wizard.name.unresolved": "I could not read that name. Please type it again.",
     "wizard.output_language.prompt": "Which language should {name}'s song be in?",
     "wizard.output_language.prompt_noname": "Which language should the song be in?",
     "wizard.lyrics.writing": "✍️ Writing the words for {name}… it takes up to a minute.",
     "wizard.lyrics.preview": (
-        "<b>{title}</b>\n"
-        "<blockquote expandable>{lyrics}</blockquote>\n"
+        "<b>{title}</b>\n\n"
+        "<b>{lyrics}</b>\n\n"
         "These are the exact words that will be sung. Nothing is recorded yet — keep them, "
         "ask for a different set, or send me your own as a message."
     ),
@@ -345,8 +352,8 @@ CATALOGUE: Final[dict[str, str]] = {
     # The preview's twin, for words the customer wrote. It must NOT invite them to "send
     # your own", which is what ``wizard.lyrics.preview`` does — they just did.
     "wizard.lyrics.own_preview": (
-        "<b>{title}</b>\n"
-        "<blockquote expandable>{lyrics}</blockquote>\n"
+        "<b>{title}</b>\n\n"
+        "<b>{lyrics}</b>\n\n"
         "Your words, exactly as they will be sung. Nothing is recorded yet — keep them, or "
         "send a different set as a message."
     ),
@@ -424,7 +431,14 @@ CATALOGUE: Final[dict[str, str]] = {
     # Each gets its own keyboard row: rendered with {amount} at "49 000" these run to the
     # low twenties, and ``MAX_ROW_LABEL_CHARS`` is 30 for a whole row.
     "button.pay": "💳 {amount} UZS — 1 song",
+    "button.pay_payme": "📲 Pay via Payme: {amount} UZS",
     "button.subscribe": "🌟 {amount} UZS — {songs} songs",
+    "button.subscribe_payme": "💎 Payme: {amount} UZS — {songs}",
+    # checkout.uz — a hosted page in front of Click and Payme (DECISIONS.md D28). Its own
+    # emojis because a paywall can draw all six price buttons at once and no two may share one.
+    # Measured at {amount} = "149 000" and {songs} = "12": 28 and 30, inside MAX_ROW_LABEL_CHARS.
+    "button.pay_checkoutuz": "💸 Click / Payme: {amount} UZS",
+    "button.subscribe_checkoutuz": "💰 Click/Payme {amount} UZS — {songs}",
     # The label on the product's first ``url=`` button — the one that hands the customer to
     # the payment rail's own page. 🔗 rather than 💳, which is ``button.pay`` one screen
     # earlier and would collide with it under
@@ -433,6 +447,8 @@ CATALOGUE: Final[dict[str, str]] = {
     # (``checkout.pending``), and a button that both leaves Telegram and quotes a number is one
     # a customer reads twice.
     "button.pay_now": "🔗 Pay now",
+    # The general checkout.uz page, drawn under the per-method buttons.
+    "button.checkoutuz_all_methods": "🌐 All payment methods",
     "button.name_ok": "✅ Yes, that is it",
     "button.retype": "✏️ Type it again",
     "button.lyrics_ok": "✅ Use these lyrics",
@@ -453,6 +469,18 @@ CATALOGUE: Final[dict[str, str]] = {
     "button.to_menu": "🏠 Back to menu",
     "button.to_settings": "⬅️ Back to settings",
     "button.share_contact": "📱 Share my number",
+    "button.edit_song": "✏️ Edit song",
+    "button.edit_lyrics": "📝 Lyrics",
+    "button.edit_music": "🎵 Music",
+    "button.edit_name": "👤 Name",
+    "button.edit_voice": "🎤 Voice",
+    "button.edit_regenerate": "🔄 Regenerate all",
+    "button.copy_lyrics": "📋 Copy lyrics",
+    "button.keep_lyrics": "✅ Keep lyrics",
+    "button.support_reason_name": "👤 Name spelled wrong",
+    "button.support_reason_disliked": "👎 Did not like the song",
+    "button.support_reason_not_received": "❓ I did not receive my song",
+    "button.support_reason_other": "💬 Other",
     # -- enum labels -------------------------------------------------------
     "occasion.birthday": "🎂 Birthday",
     "occasion.love": "❤️ Confession",
@@ -578,6 +606,8 @@ CATALOGUE: Final[dict[str, str]] = {
     "command.privacy": "What is kept, what isn't",
     "command.support": "Write to a person",
     "command.forget": "Erase everything about you",
+    # -- the chat menu button that opens the Mini App (bot.miniapp_menu) ------
+    "miniapp.menu_button": "Create a song",
     "help.text": (
         "🎂 I write and record one song for one person, with their name sung properly.\n\n"
         "🎬 /start — make a song\n"
@@ -717,4 +747,31 @@ CATALOGUE: Final[dict[str, str]] = {
         "📨 Added to ticket <code>{ref}</code>. The people working on it can see it, and the "
         "answer comes back here."
     ),
+    "edit.prompt": "What would you like to edit?",
+    "edit.lyrics.prompt": (
+        "To edit the lyrics, tap the button below to copy them, make your changes, and send "
+        "them back to the chat:\n\n"
+        "<code>{lyrics}</code>"
+    ),
+    "edit.music.prompt": "Choose a new music style:",
+    "edit.voice.prompt": "Choose a new voice:",
+    "edit.name.prompt": "Who should this song be for? Please enter the new name:",
+    "support.reasons.prompt": "What went wrong? Please select a reason:",
+    "support.reason.name_prompt": (
+        "⚠️ [Name spelled wrong]\n"
+        "Please write details on how the name should be spelled or pronounced:"
+    ),
+    "support.reason.disliked_prompt": (
+        "⚠️ [Did not like the song]\n"
+        "Please describe what you didn't like (music, lyrics, voice):"
+    ),
+    "support.reason.not_received_prompt": (
+        "⚠️ [Did not receive my song]\n"
+        "Please describe the issue (when you ordered, payment method, what wasn't delivered):"
+    ),
+    "support.reason.other_prompt": (
+        "⚠️ [Other]\n"
+        "Please describe what went wrong in detail:"
+    ),
 }
+

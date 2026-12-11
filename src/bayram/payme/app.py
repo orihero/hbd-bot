@@ -62,7 +62,7 @@ import os
 import secrets
 from collections.abc import AsyncIterator, Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
-from ipaddress import IPv6Address, ip_address, ip_network
+from ipaddress import ip_address, ip_network
 from time import perf_counter
 from typing import Any, Final
 
@@ -72,12 +72,19 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from bayram.checkoutuz.app import (
+    CHECKOUTUZ_GATE_STATE_ATTR,
+    CheckoutUzWebhookGate,
+    build_checkoutuz_router,
+)
 from bayram.config import ENV_PREFIX, VENDOR_SECRET_FIELDS, resolve_env_file
 from bayram.db.engine import ping
 from bayram.errors import ConfigError
+from bayram.free_song_guard import refuse_a_placeholder_rhmt_secret
+from bayram.http.clientip import FORWARDED_FOR_HEADER, forwarded_client_ip, normalise_ip
 from bayram.logging import configure_logging, get_logger
 from bayram.payme.auth import presented_login, verify_basic
-from bayram.payme.container import PaymeContainer, build_payme_container
+from bayram.payme.container import PaymeContainer, QueuedNotifier, build_payme_container
 from bayram.payme.protocol import PaymeErrorCode, RpcRequest, render_fault
 from bayram.payme.settings import (
     PAYME_ENV_FILE,
@@ -85,6 +92,9 @@ from bayram.payme.settings import (
     PaymeSettings,
     build_payme_settings,
 )
+from bayram.rhmt.app import build_rhmt_router
+from bayram.rhmt.service import RhmtWebhookService
+from bayram.rhmt.settings import RhmtSettings, refuse_an_unverifiable_callback_scheme
 
 __all__ = [
     "FORBIDDEN_ENV_VARS",
@@ -112,7 +122,6 @@ READY_PATH: Final[str] = "/readyz"
 
 PROBE_TOKEN_HEADER: Final[str] = "X-Probe-Token"
 AUTHORIZATION_HEADER: Final[str] = "Authorization"
-FORWARDED_FOR_HEADER: Final[str] = "X-Forwarded-For"
 
 STATUS_OK: Final[str] = "ok"
 STATUS_DEGRADED: Final[str] = "degraded"
@@ -261,34 +270,12 @@ def _refuse_a_blank_key(settings: PaymeSettings) -> None:
 def _normalised_ip(value: str | None) -> str | None:
     """One address in canonical form, or ``None``. Never raises.
 
-    Tolerates the two forms proxies actually emit — ``203.0.113.7:443`` and
-    ``[2001:db8::1]:443`` — and unwraps IPv4-mapped IPv6 so the same caller reads the same way
-    over a v4 and a dual-stack socket. The same rules
-    ``bayram.admin.security.clientip._parse_ip`` applies, restated in a dozen lines because
-    :mod:`bayram.payme` may not import :mod:`bayram.admin`: they are different processes with
-    different blast radii, and a shared import would be the first thread pulling that apart.
+    :func:`bayram.http.clientip.normalise_ip` — the same rules the admin panel applies (a source
+    port, bracketed IPv6, IPv4-mapped IPv6 unwrapped). Shared through ``bayram.http`` rather
+    than imported from :mod:`bayram.admin`, which this package may never name: they are
+    different processes with different blast radii (WEB_AND_MINI_APP_BUILD_PLAN §4.6).
     """
-    if value is None:
-        return None
-    candidate = value.strip()
-    if not candidate:
-        return None
-    if candidate.startswith("["):
-        candidate = candidate.partition("]")[0][1:]
-    elif candidate.count(":") == 1:
-        candidate = candidate.split(":", 1)[0]
-    try:
-        parsed = ip_address(candidate)
-    except ValueError:
-        return None
-    if isinstance(parsed, IPv6Address) and parsed.ipv4_mapped is not None:
-        return str(parsed.ipv4_mapped)
-    return str(parsed)
-
-
-#: A proxy chain deeper than this does not exist in this deployment; an attacker-supplied
-#: 10 000-entry header does. Matches ``bayram.admin.security.clientip.MAX_FORWARDED_ENTRIES``.
-_MAX_FORWARDED_ENTRIES: Final[int] = 32
+    return normalise_ip(value)
 
 
 def _peer_ip(request: Request, *, hops: int) -> str | None:
@@ -303,17 +290,11 @@ def _peer_ip(request: Request, *, hops: int) -> str | None:
     back to the peer — an address that is wrong-but-ours beats one that is attacker-chosen.
     """
     client = request.client
-    peer = _normalised_ip(client.host if client is not None else None)
-    if hops <= 0:
-        return peer
-    forwarded = request.headers.get(FORWARDED_FOR_HEADER)
-    if not forwarded:
-        return peer
-    entries = forwarded.split(",")[-_MAX_FORWARDED_ENTRIES:]
-    index = len(entries) - hops
-    if index < 0:
-        return peer
-    return _normalised_ip(entries[index]) or peer
+    return forwarded_client_ip(
+        peer_ip=client.host if client is not None else None,
+        forwarded_for=request.headers.get(FORWARDED_FOR_HEADER),
+        hops=hops,
+    )
 
 
 def _refuse_unknown_caller(peer: str | None, settings: PaymeSettings) -> bool:
@@ -400,9 +381,7 @@ class JsonRpcErrorMiddleware:
             # ``id: null``: the exception may have happened before anything was parsed, and
             # guessing an id we did not read would be worse than the honest null.
             await _rpc_response(
-                render_fault(
-                    PaymeErrorCode.INTERNAL, "internal error", request_id=None
-                )
+                render_fault(PaymeErrorCode.INTERNAL, "internal error", request_id=None)
             )(scope, receive, send)
 
 
@@ -486,9 +465,7 @@ def _register_routes(application: FastAPI) -> None:
             return _rpc_response(_unauthorised(request_id=None))
 
         header = request.headers.get(AUTHORIZATION_HEADER)
-        if not verify_basic(
-            header, login=settings.payme_basic_login, key=settings.merchant_key
-        ):
+        if not verify_basic(header, login=settings.payme_basic_login, key=settings.merchant_key):
             # The RECEIVED login and never the key. The undocumented username is then learned
             # from the first sandbox call rather than from a support ticket, and the one secret
             # on this host stays out of a log file that has no retention clock.
@@ -576,12 +553,19 @@ def _register_routes(application: FastAPI) -> None:
             "isSandbox": container.settings.payme_is_sandbox,
         }
 
+    application.include_router(build_rhmt_router())
+    # checkout.uz's webhook (DECISIONS.md D28). Mounted here rather than in a fifth process
+    # because it needs exactly what this one already holds — the database and the queue — and
+    # no secret at all: the body is unsigned and is never trusted, so the route only asks the
+    # worker to re-read the payment from checkout.uz's API. It always answers 200. The public
+    # edge must route ``/checkoutuz/*`` to this port for any of it to arrive; the poller in the
+    # worker settles every payment whether or not it does.
+    application.include_router(build_checkoutuz_router())
+
 
 def _unauthorised(*, request_id: int | None) -> dict[str, object]:
     """``-32504`` at HTTP 200. One builder, so the two callers cannot render it differently."""
-    return render_fault(
-        PaymeErrorCode.UNAUTHORISED, "authorisation failed", request_id=request_id
-    )
+    return render_fault(PaymeErrorCode.UNAUTHORISED, "authorisation failed", request_id=request_id)
 
 
 def _is_probe_authorised(request: Request, settings: PaymeSettings) -> bool:
@@ -619,6 +603,43 @@ def _resolve_settings(
     return preset_settings or build_payme_settings()
 
 
+def _is_rhmt_scheme_verifiable(rhmt_settings: RhmtSettings, *, is_production: bool) -> bool:
+    """False — and one CRITICAL line — when production would verify Rahmat under the wrong scheme.
+
+    ``WEB_AND_MINI_APP_BUILD_PLAN §4.0 F4``. Under any scheme but ``success`` every real Rahmat
+    callback fails verification and is answered 400, so the payment is taken and nothing is
+    granted. That is a Rahmat fault, and it is contained to Rahmat ON PURPOSE: this process
+    also serves the Payme Merchant API, and refusing the whole lifespan over a missing line
+    in ``.env.rhmt`` would turn "Rahmat callbacks fail" into "every Payme call gets a
+    connection error" on the next ``bayram-release`` — a working rail taken down to report
+    a broken one. So the gateway boots, Payme serves, and the Rahmat service is simply not
+    attached: ``/rhmt/callback`` answers 503 "rhmt service not configured" (an honest
+    answer, where 400 "invalid signature" reads as an attack in the journal), and the
+    worker's reconcile poll (§4.0 F5) still settles every paid Rahmat intent by asking
+    Rahmat directly. Fixing the line and restarting the gateway restores the callback.
+
+    Only called when a Rahmat secret is present — a Payme-only gateway has no callback
+    mounted and no scheme to get wrong. Outside production nothing is checked, so a dev box
+    keeps whichever scheme its tests assume.
+    """
+    try:
+        refuse_an_unverifiable_callback_scheme(
+            rhmt_settings.rhmt_callback_scheme, is_production=is_production
+        )
+    except ConfigError as exc:
+        _LOGGER.critical(
+            "rahmat callback NOT attached: the callback scheme cannot verify Rahmat's payments",
+            extra={
+                "event": "rhmt.boot.callback_scheme_unverifiable",
+                "callback_scheme": rhmt_settings.rhmt_callback_scheme,
+                "variables": exc.context.get("variables"),
+                "detail": str(exc),
+            },
+        )
+        return False
+    return True
+
+
 def _lifespan_factory(
     preset_settings: PaymeSettings | None, preset_container: PaymeContainer | None
 ) -> Callable[[FastAPI], AbstractAsyncContextManager[None]]:
@@ -631,9 +652,40 @@ def _lifespan_factory(
         _refuse_disabled_gateway(settings)
         _refuse_a_blank_key(settings)
         _refuse_foreign_credentials(settings)
+        # Read BEFORE the container, so a refusal below opens no pool. The Rahmat callback
+        # verifies against this secret and grants credits on what verifies, so a placeholder
+        # one in production is a public credit mint (§4.0 F2); blank stays allowed, and
+        # leaves the route unmounted exactly as before.
+        rhmt_settings = RhmtSettings.from_env()
+        rhmt_secret = rhmt_settings.rhmt_secret.get_secret_value()
+        refuse_a_placeholder_rhmt_secret(rhmt_secret, is_production=settings.is_production)
+        is_rhmt_verifiable = bool(rhmt_secret) and _is_rhmt_scheme_verifiable(
+            rhmt_settings, is_production=settings.is_production
+        )
         container = preset_container or await build_payme_container(settings)
         application.state.settings = settings
         application.state.container = container
+        if is_rhmt_verifiable:
+            application.state.rhmt_service = RhmtWebhookService(
+                session_factory=container.session_factory,
+                secret=rhmt_secret,
+                scheme=rhmt_settings.rhmt_callback_scheme,
+                # Pins legacy callbacks to OUR store (§4.0 F4). 0 — unset in ``.env.rhmt`` —
+                # checks nothing, so a gateway file that predates this keeps settling.
+                store_id=rhmt_settings.rhmt_store_id or None,
+                notifier=QueuedNotifier(container.redis),
+                clock=container.clock,
+            )
+
+        # UNCONDITIONAL, unlike the Rahmat service above, because the gate holds no secret: it
+        # reads one row and enqueues one deterministic job id. A deployment that never sold on
+        # checkout.uz simply never finds an order on file, and answers 200 with nothing queued.
+        setattr(
+            application.state,
+            CHECKOUTUZ_GATE_STATE_ATTR,
+            CheckoutUzWebhookGate(container.session_factory, container.redis),
+        )
+
         _LOGGER.info(
             "payme gateway started",
             extra={

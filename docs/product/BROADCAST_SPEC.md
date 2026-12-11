@@ -348,11 +348,21 @@ Indexes: templated `ix_broadcasts_state`, `ix_broadcasts_scheduled_for`, `ix_bro
 | `broadcast_id` | `sa.Uuid` NOT NULL, FK `broadcasts.id` ON DELETE CASCADE, indexed |
 | `language` | `enum_type(Language)` NOT NULL |
 | `text` | `String(BROADCAST_BODY_LENGTH)` NOT NULL — `BROADCAST_BODY_LENGTH = 4096`, matching `delivery.MAX_MESSAGE_CHARS` |
+| `media_storage_key` | `String(512)` NULL — the optional image's object-store key (§2.4) |
+| `media_file_id` | `String(128)` NULL — Telegram's id for that image, written by the worker after the first send |
+| `video_storage_key` | `String(512)` NULL — the optional `.mp4`'s object-store key (rev 0046, §2.4) |
+| `video_file_id` | `String(128)` NULL — Telegram's id for that video, written by the worker after the first send (rev 0046) |
 | `button_label` | `String(64)` NULL |
 | `button_url` | `String(512)` NULL |
 | `created_at` / `updated_at` | mixin |
 
-Constraints: `uq_broadcast_bodies_broadcast_id_language`, `ck_broadcast_bodies_text_not_empty` (`length(text) > 0`), `ck_broadcast_bodies_button_pair` (`(button_label IS NULL) = (button_url IS NULL)`).
+Constraints: `uq_broadcast_bodies_broadcast_id_language`, `ck_broadcast_bodies_text_not_empty` (`length(text) > 0`), `ck_broadcast_bodies_button_pair` (`(button_label IS NULL) = (button_url IS NULL)`), and the five attachment CHECKs:
+
+- `ck_broadcast_bodies_caption_length` — `media_storage_key IS NULL OR length(text) <= 1024`;
+- `ck_broadcast_bodies_media_pair` — `media_file_id IS NULL OR media_storage_key IS NOT NULL`;
+- `ck_broadcast_bodies_video_caption_length` — `video_storage_key IS NULL OR length(text) <= 1024` (rev 0046);
+- `ck_broadcast_bodies_video_pair` — `video_file_id IS NULL OR video_storage_key IS NOT NULL` (rev 0046);
+- `ck_broadcast_bodies_one_attachment` — `media_storage_key IS NULL OR video_storage_key IS NULL` (rev 0046).
 
 `broadcast_recipients` — one row per (campaign, account). The progress ledger.
 
@@ -386,6 +396,54 @@ Rev 0024 also adds `purge_runs.broadcast_recipients_deleted INTEGER NOT NULL DEF
 - Everything through `op.batch_alter_table`; templated names via `batch_op.f(...)`; composite names as module constants spelled identically in `__table_args__`.
 - Real `downgrade()` — drop indexes in `reversed()` order, then the `purge_runs` column, then the tables child-first.
 - Register all three models in `src/bayram/db/models/__init__.py` (import **and** `__all__`) **in the same commit**, or the whole suite passes against a schema that lacks the tables.
+
+### 2.4 Attachments: an image or a video (rev 0046)
+
+A body carries **at most one** attachment — an image (`sendPhoto`) or a video (`sendVideo`, with `supports_streaming`) — or none (`sendMessage`). Both are stored the same way:
+
+- **The key** (`media_storage_key` / `video_storage_key`) names a file in the worker's object store, `<worker data root>/archive/<key>`. The panel cannot mint a Telegram `file_id` (it holds no bot token, D10), so it composes with a key.
+- **The cached id** (`media_file_id` / `video_file_id`) is what Telegram answers the first successful upload with. The worker writes it once (a guarded `UPDATE … WHERE … IS NULL`) and every later message — in this chunk, later chunks and the test send — quotes the id instead of re-uploading. One upload **per language**: four languages sharing one file upload it four times.
+
+Separate video columns rather than a `kind` beside `media_*`: a worker one release behind ignores columns it does not know (it sends the body as text), whereas it would push an `.mp4` stored under `media_storage_key` through `sendPhoto` and fail every recipient.
+
+**Limits, and where each is enforced.**
+
+| Rule | Schema (422) | Router (422) | Database | Upload tool |
+| --- | --- | --- | --- | --- |
+| image XOR video | `BroadcastBodyInput` | — | `ck_…_one_attachment` | — |
+| caption ≤ 1 024 characters (raw and rendered) with either attachment | `BroadcastBodyInput` | — | `ck_…_caption_length`, `ck_…_video_caption_length` | — |
+| video key is a storage key ending `.mp4` (any case) | `BroadcastBodyInput` | — | — | refuses other extensions |
+| the video file exists | — | `Storage.size()` on create and revise | — | — |
+| video ≤ 50 MB (Telegram's bot upload ceiling) | — | `Storage.size()` on create and revise | — | refuses before reading |
+| photo ≤ 10 MB | — | — | — | refuses |
+
+**`.mp4` only, on purpose.** `sendVideo` documents MPEG‑4. A `.mov` arrives as a `document`, so the reply has no `video`. The same happens to an `.mp4` with **no audio track**, which Telegram may return as an `animation`. The worker then logs an ERROR and persists nothing in `video_file_id`. Within one chunk it quotes the returned `animation` or `document` id through `sendAnimation` or `sendDocument`, so the bytes go up once per chunk per language and never once per recipient. Uploading for every recipient would push a 200-row chunk past `broadcast_chunk_timeout_s`, and the rows it had claimed would be retired as `unknown`. Each later chunk still uploads once more, and recipients get a silent clip or a file rather than a video. A test send reports the problem as the failure `video_not_returned_as_video`, which is why step 5 below is a gate.
+
+Refusals on a video send are classified exactly as on a photo or a text (§4.5): the one `try` around the send covers all three methods.
+
+**Operator steps: getting the promo video into a campaign.** The panel cannot upload files: its archive mount is read-only by design (`ProtectSystem=strict` with no write path). The file goes in on the host, as the worker's user, through `python -m bayram.tools.broadcast_media put`. The tool refuses to overwrite an existing key, because a campaign that already cached Telegram's id for that key would keep sending the old file.
+
+1. **Prepare the file on the Mac.** Move the `moov` box to the front so the clip can stream, and make sure it has an audio track (a silent track is enough):
+   ```bash
+   ffmpeg -i promo.mp4 -c copy -movflags +faststart promo-fs.mp4
+   # silent screen recording? add a silent track instead:
+   ffmpeg -i promo.mp4 -f lavfi -i anullsrc=r=44100:cl=stereo -shortest \
+     -c:v copy -c:a aac -movflags +faststart promo-fs.mp4
+   ```
+2. **Copy it to the host:** `scp promo-fs.mp4 aizu:/tmp/`.
+3. **Store it under the worker's data root.** Run the tool from the worker's working directory, with the interpreter its unit uses. Read both off the host first, because the unit file in the repository and the host disagree: the host units run as `hbd` in `/var/lib/hbd` (05-operations), not as the `bayram` user the repository unit names:
+   ```bash
+   systemctl show -p WorkingDirectory -p ExecStart bayram-worker
+   sudo -u hbd sh -c 'cd "$(systemctl show -p WorkingDirectory --value bayram-worker)" \
+     && /opt/bayram/venv/bin/python -m bayram.tools.broadcast_media put /tmp/promo-fs.mp4'
+   ```
+   (`/opt/bayram/venv` is the release venv. Use whichever interpreter `ExecStart` names.) The tool prints `key: broadcasts/YYYY/MM/<hex>.mp4`, the size and the sha256. It also prints a `WARNING` for a missing audio track or a non-fast-start file. Copy the key. Then `rm /tmp/promo-fs.mp4`.
+4. **Compose.** Paste the key into the wizard's **Video** field (§5.4) for every language that should carry it. Keep the text within 1 024 characters. The button URL may be the Mini App deep link, for example `https://t.me/bayram_uzbot/app?startapp=ref_promo202612`.
+5. **Test send, then check the cache.** Run a test send. The campaign's detail screen must then say the video is **already uploaded once** for **every** language before anyone presses send. If a language still says it will be uploaded on the first send, Telegram did not take the file as a video. Fix the file (step 1), store it under a new key and revise the campaign.
+
+A `422` on create or revise reading *"the video key names no stored file"* means the panel and the worker disagree about the archive root (`BAYRAM_ADMIN_DATA_ROOT` versus the worker's `<cwd>/var`), or the key was mistyped.
+
+**Deploy order.** Rev 0046 must be applied before the panel accepts `videoStorageKey`, and every unit must run the new wheel before a video campaign is sent. `bayram-release` upgrades them together.
 
 ---
 
@@ -758,7 +816,7 @@ type WizardPhase =
 | Step | Contents | Advance gate |
 | --- | --- | --- |
 | **1 Audience** | `<SegmentBuilder showSort={false} />` + live preview: matched / reachable / skipped-blocked / by-language table | `reachable > 0` |
-| **2 Message** | Campaign title, `kind` (service/marketing) — a label on the record, suppressing nothing today (§6.3) — one body editor per language present in the breakdown, escaped char counter against 4096, optional button, an HTML preview panel | every language in the breakdown has a non-empty body |
+| **2 Message** | Campaign title, `kind` (service/marketing) — a label on the record, suppressing nothing today (§6.3) — one body editor per language present in the breakdown, escaped char counter against 4096 (1 024 with an attachment), an optional image key **or** video key (§2.4; each field is disabled while the other is filled), optional button, an HTML preview panel | every language in the breakdown has a non-empty body; no body names both an image and a video |
 | **3 Review** | Frozen summary, the dry-run count restated, "send now" vs a scheduled instant, required `reasonCode` + optional `reasonRef`/`reasonText`, and a typed confirmation of the audience size (the operator types the number) | reason present, confirmation matches |
 
 Submit → `POST /broadcasts` (if new) → `POST /schedule` carrying `expectedAudienceSize`. A `403 STEP_UP_REQUIRED` moves to `stepUp` and **replays the identical body** with `subjectId` verbatim after re-auth — never a second password form, always the existing `StepUpDialog` inside `DialogShell`. A `409 AUDIENCE_DRIFTED` moves to `drifted`, shows both numbers, and offers "review again" or "send to the current audience".

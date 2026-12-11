@@ -266,3 +266,30 @@ export const PUBLIC_REF_PATTERN = /^[0-9a-f]{24}$/;
  * cabinet. Stored, compared and echoed as text and never parsed as a number.
  */
 export const PAYME_TRANSACTION_ID_PATTERN = /^[0-9a-fA-F]{24}$/;
+
+/* -------------------------------------------------------------------------- */
+/* Runtime Configuration                                                      */
+/* -------------------------------------------------------------------------- */
+
+/** `bayram.admin.routers.config.CONFIG_PATH`. */
+export const CONFIG_PREFIX = "/api/config";
+
+/** `bayram.admin.routers.config.CONFIG_MUSIC_PROVIDER_PATH`. */
+export const CONFIG_MUSIC_PROVIDER_PATH = "/api/config/music-provider";
+
+/**
+ * `bayram.admin.routers.config.CONFIG_CHECKOUT_RAILS_PATH` — the owner's per-rail sale switch
+ * (DECISIONS.md D28). GET for every role, POST for the owner only.
+ */
+export const CONFIG_CHECKOUT_RAILS_PATH = "/api/config/checkout-rails";
+
+
+/**
+ * `bayram.admin.routers.commerce.COMMERCE_PATH` — prices, sale switches and the welcome gift
+ * (DECISIONS.md D34). GET for every role; POST for the owner, behind a `commerce.write`
+ * step-up on the subject `commerce`.
+ */
+export const CONFIG_COMMERCE_PATH = "/api/config/commerce";
+
+/** `bayram.admin.routers.commerce.COMMERCE_HISTORY_PATH` — the saved versions, newest first. */
+export const CONFIG_COMMERCE_HISTORY_PATH = "/api/config/commerce/history";

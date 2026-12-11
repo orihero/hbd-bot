@@ -607,8 +607,14 @@ class _Clock:
 
     def __init__(self) -> None:
         self.offset_s: int = 0
+        #: When set, the handler's ``now`` is exactly this instant, whatever the wall clock
+        #: says — so a test can stand a known distance from a grant's own ``grantedAt``
+        #: without the request's latency eating into the margin.
+        self.fixed: datetime | None = None
 
     def __call__(self) -> datetime:
+        if self.fixed is not None:
+            return self.fixed
         return utc_now() + timedelta(seconds=self.offset_s)
 
 
@@ -782,10 +788,15 @@ async def test_a_grant_inside_the_grace_still_admits_a_second_reveal(panel: Pane
     """Grants are not single-use, which is exactly why the budget is the volume bound."""
     # Arrange
     await signed_in(panel)
-    assert (await step_up(panel, subject=_SUBJECT_A)).status_code == 200
+    granted = await step_up(panel, subject=_SUBJECT_A)
+    assert granted.status_code == 200
 
-    # Act
-    panel.clock.offset_s = panel.container.settings.admin_step_up_grace_seconds - 1
+    # Act - one second before the grant's OWN expiry. Measured from ``grantedAt``, not from
+    # the wall clock: a slow first request on a CI runner once took ~1 s before reaching the
+    # check and turned a 1-second margin into an expired grant.
+    granted_at = datetime.fromisoformat(granted.json()["grantedAt"])
+    grace_s = panel.container.settings.admin_step_up_grace_seconds
+    panel.clock.fixed = granted_at + timedelta(seconds=grace_s - 1)
     first = await reveal(panel, subject=_SUBJECT_A)
     second = await reveal(panel, subject=_SUBJECT_A)
 

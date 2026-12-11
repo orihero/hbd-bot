@@ -36,7 +36,8 @@ from bayram.db.credit_sql import (
     stale_debits,
     write_entry,
 )
-from bayram.db.enums import CreditEntryKind, CreditReason
+from bayram.db.enums import CreditEntryKind, CreditReason, ShareLinkRevokeReason
+from bayram.db.share_links import revoke_for_order
 from bayram.entitlements import (
     DEFAULT_ENTITLEMENT_POLICY,
     EntitlementPolicy,
@@ -125,6 +126,11 @@ async def refund(
     ):
         return False
     await add_credits(session, telegram_user_id=telegram_user_id, credits=-net, lifetime=0, now=now)
+    # A refunded song is no longer the customer's to show the world: its public link dies in
+    # THIS transaction, so a rollback of the refund keeps the link and a committed refund
+    # cannot leave it live (FR-104, WEB_AND_MINI_APP_BUILD_PLAN §4.4). Zero rows is the
+    # ordinary answer — a refund follows a terminal failure, which never had a song to share.
+    await revoke_for_order(session, order_id=order_id, reason=ShareLinkRevokeReason.REFUND, now=now)
     return True
 
 

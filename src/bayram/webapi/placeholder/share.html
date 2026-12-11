@@ -1,0 +1,35 @@
+<!doctype html>
+<!--
+  The web API's DEVELOPMENT share page, served for /g/<code> only when src/bayram/webapi/static/
+  holds no built share.html and BAYRAM_ENVIRONMENT is not prod (bayram.webapi.app). Production
+  serves the built webapp/share.html or a 404, never this file. It carries every token the
+  server fills (bayram.webapi.share_page) so the fill is exercised without a bundle.
+-->
+<html lang="uz">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="csp-nonce" content="__BAYRAM_CSP_NONCE__" />
+    <meta property="og:type" content="music.song" />
+    <meta property="og:title" content="__BAYRAM_OG_TITLE__" />
+    <meta property="og:description" content="__BAYRAM_OG_DESCRIPTION__" />
+    <meta property="og:url" content="__BAYRAM_OG_URL__" />
+    <meta property="og:image" content="__BAYRAM_OG_IMAGE__" />
+    <title>__BAYRAM_OG_TITLE__</title>
+    <style nonce="__BAYRAM_CSP_NONCE__">
+      body { margin: 0; font-family: system-ui, sans-serif; background: #00163a; color: #f4f1e8; }
+      main { max-width: 35rem; margin: 15vh auto; padding: 0 16px; }
+      audio { width: 100%; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Siz uchun maxsus qoʻshiq</h1>
+      <audio controls preload="none" src="__BAYRAM_AUDIO_URL__"></audio>
+      <p>No web SPA bundle is built; this is the development share page.</p>
+    </main>
+    <script id="bayram-share" type="application/json">__BAYRAM_SHARE_DATA__</script>
+  </body>
+</html>

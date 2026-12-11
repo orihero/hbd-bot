@@ -12,14 +12,16 @@ The branch is exactly one decision (``use_fake_providers``), and everything down
 it is the same objects wired the same way, because a demo path that exercises different
 code proves nothing about the thing you are demonstrating.
 
-**This process also refuses to start on three configurations that would be silently
-expensive** — see :func:`refuse_an_unsafe_checkout_rail`. They run before anything is built,
-they are about configuration alone, and each of them protects a failure that nothing else in
-the process could ever notice: a live payment rail feeding a credit meter that is switched
-off, another process's credential within reach of this one in production, and a checkout link
-that outlives the draft it was sold against. Refusing a boot is a heavy answer and is the
-right one here for the same reason ``verify_host`` is: the alternative is one customer at a
-time discovering it.
+**This process also refuses to start on configurations that would be silently expensive**
+— see :func:`refuse_an_unsafe_checkout_rail`. They run before anything is built, they are
+about configuration alone, and each of them protects a failure that nothing else in the
+process could ever notice: a live payment rail feeding a credit meter that is switched off,
+another process's credential within reach of this one in production, a checkout link that
+outlives the draft it was sold against, and — in production only — any wiring that hands out
+a song for nothing (the stub rail, placeholder Rahmat credentials, a no-op render gate;
+``bayram.free_song_guard``, ``WEB_AND_MINI_APP_BUILD_PLAN §4.0 F2``). Refusing a boot is a
+heavy answer and is the right one here for the same reason ``verify_host`` is: the
+alternative is one customer at a time discovering it.
 """
 
 from __future__ import annotations
@@ -27,7 +29,6 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import os
-from collections.abc import Awaitable, Callable
 from pathlib import Path
 
 from aiogram import Bot
@@ -48,19 +49,31 @@ from bayram.bot.app import (
 from bayram.bot.chatlog import ChatLogOutboundMiddleware, ChatRecorder
 from bayram.bot.deps import BotDeps
 from bayram.bot.ports import OrderSubmitter, SupportTicketEraser
-from bayram.bot.pricing import Pricing
 from bayram.checkout import STUB_PROVIDER_NAME
+from bayram.checkout_rails import publish_wired_rails, wired_rails
+from bayram.commerce.published import publish_env_defaults
+from bayram.commerce.settings import CommerceSettings, commerce_defaults
 from bayram.config import FOREIGN_SECRET_ENV_VARS, Settings, env_file, load_settings
+from bayram.db.channel_attributions import SqlChannelAttributions
 from bayram.db.support_tickets import SqlSupportTickets
+from bayram.db.web_erasure import web_erasure_arms
+from bayram.db.welcome_credits import SqlWelcomeCredits
 from bayram.errors import BayramError, ConfigError
+from bayram.free_song_guard import (
+    refuse_a_free_rail,
+    refuse_a_free_render_gate,
+    refuse_placeholder_rhmt_credentials,
+)
 from bayram.logging import configure_logging, get_logger
-from bayram.payme.pause import is_paused
 from bayram.pipeline.content import LlmContentWriter
+from bayram.rhmt.settings import build_rhmt_settings
 from bayram.runtime.container import AppContainer, build_container
+from bayram.runtime.flags import music_provider_reader, pause_reader, rail_switch_reader
 from bayram.runtime.jobs import (
     BOT_CTX_KEY,
     CONTAINER_CTX_KEY,
     STORAGE_CTX_KEY,
+    deliver_to_library,
     generate_and_deliver,
 )
 from bayram.runtime.startup import verify_host
@@ -77,6 +90,12 @@ __all__ = [
 ]
 
 _LOG = get_logger(__name__)
+
+#: Old names of the Redis flag readers, which moved to ``bayram.runtime.flags``
+#: (WEB_AND_MINI_APP_BUILD_PLAN §4.5). Kept so existing imports keep working.
+_pause_reader = pause_reader
+_rail_switch_reader = rail_switch_reader
+_music_provider_reader = music_provider_reader
 
 
 def _reachable_foreign_secrets() -> tuple[str, ...]:
@@ -115,7 +134,7 @@ def _reachable_foreign_secrets() -> tuple[str, ...]:
 
 
 def refuse_an_unsafe_checkout_rail(settings: Settings) -> None:
-    """Three boot refusals about money. Raises ``ConfigError``; returns ``None`` when safe.
+    """Boot refusals about money. Raises ``ConfigError``; returns ``None`` when safe.
 
     Called before anything is built, because each of these is a statement about configuration
     alone and none of them needs a database, a Redis or a vendor. A process that is going to
@@ -149,16 +168,32 @@ def refuse_an_unsafe_checkout_rail(settings: Settings) -> None:
     not start being checked then. It cannot fail today — the field is bounded at 24 hours and
     the draft clock is fourteen days — and it is here for the day either number moves, which
     is precisely when nobody will be thinking about the other one.
+
+    **5. A free song in production** (``WEB_AND_MINI_APP_BUILD_PLAN §4.0 F2``). The stub as the
+    only rail, a dark credit meter, and a Rahmat rail built on placeholder credentials — each
+    refused only when ``environment`` is ``prod``, and LAST, so a host that is wrong in one of
+    the ways above is told about that first. The checks live in ``bayram.free_song_guard``
+    because the worker and the Payme gateway run their own halves of them.
     """
+    # TWO predicates, and keeping them apart is what lets a stub + checkout.uz deployment boot
+    # (DECISIONS.md D28). ``takes_money`` is "any rail can charge a card", which is what the
+    # dark-meter refusal is about. ``is_live_rail`` stays "Payme-or-Rahmat is selected",
+    # which is what the sandbox refusal below is about: ``payme_is_sandbox`` defaults to True,
+    # and folding checkout.uz into it would refuse every production deployment that sells on
+    # checkout.uz alone and has, rightly, never configured Payme at all.
     is_live_rail = settings.checkout_provider != STUB_PROVIDER_NAME
-    if is_live_rail and not settings.credits_enforced:
+    takes_money = is_live_rail or settings.checkoutuz_enabled
+    if takes_money and not settings.credits_enforced:
         raise ConfigError(
-            f"BAYRAM_CHECKOUT_PROVIDER is '{settings.checkout_provider}' but "
+            f"BAYRAM_CHECKOUT_PROVIDER is '{settings.checkout_provider}' "
+            f"(BAYRAM_CHECKOUTUZ_ENABLED={settings.checkoutuz_enabled}) but "
             "BAYRAM_CREDITS_ENFORCED is false: a rail taking real money into a meter nobody "
             "reads sells the song for nothing and charges for it anyway. Set "
-            "BAYRAM_CREDITS_ENFORCED=true in the same edit, or set BAYRAM_CHECKOUT_PROVIDER=stub.",
+            "BAYRAM_CREDITS_ENFORCED=true in the same edit, or set BAYRAM_CHECKOUT_PROVIDER=stub "
+            "and BAYRAM_CHECKOUTUZ_ENABLED=false.",
             context={
                 "checkout_provider": settings.checkout_provider,
+                "checkoutuz_enabled": settings.checkoutuz_enabled,
                 "credits_enforced": settings.credits_enforced,
             },
         )
@@ -221,6 +256,11 @@ def refuse_an_unsafe_checkout_rail(settings: Settings) -> None:
             },
         )
 
+    # **5.** Prod only; see ``bayram.free_song_guard`` for why each one cannot trip a host that
+    # is actually selling. The Rahmat check reads ``.env.rhmt`` exactly as the builder will.
+    refuse_a_free_rail(settings)
+    refuse_placeholder_rhmt_credentials(settings)
+
 
 def _fsm_storage(settings: Settings) -> BaseStorage:
     """Redis in production so a restart does not throw away a half-typed wizard.
@@ -254,23 +294,6 @@ async def build_queue_pool(settings: Settings) -> ArqRedis | None:
     return await create_pool(RedisSettings.from_dsn(settings.redis_url))
 
 
-def _pause_reader(pool: ArqRedis | None) -> Callable[[], Awaitable[bool]] | None:
-    """The pause switch as ``build_checkout`` wants it: one argument-free awaitable.
-
-    ``None`` when there is no pool, which is the demo path — a rail nobody operates is a rail
-    that is always open, and inventing a switch there would be a control that reports itself
-    deployed when it is not. :func:`bayram.payme.pause.is_paused` never raises and answers "open"
-    when Redis cannot be read, so nothing on the checkout path can fail because of this.
-    """
-    if pool is None:
-        return None
-
-    async def read() -> bool:
-        return await is_paused(pool)
-
-    return read
-
-
 async def build_submitter(
     settings: Settings,
     container: AppContainer,
@@ -297,9 +320,16 @@ async def build_submitter(
             summary = await generate_and_deliver(ctx, order_id, chat_id, progress_message_id)
             _LOG.info("inline job finished", extra=summary)
 
+        async def run_library_inline(order_id: str) -> None:
+            summary = await deliver_to_library(ctx, order_id)
+            _LOG.info("inline library job finished", extra=summary)
+
         return (
             InProcessOrderSubmitter(
-                container.repository, run_inline, is_production=settings.is_production
+                container.repository,
+                run_inline,
+                is_production=settings.is_production,
+                library_runner=run_library_inline,
             ),
             None,
         )
@@ -348,17 +378,96 @@ def support_eraser(store: object | None) -> SupportTicketEraser | None:
     return None
 
 
+async def resolve_return_urls(settings: Settings, bot: Bot) -> Settings:
+    """Fill blank rail return links with ``https://t.me/<this bot's username>``.
+
+    The return link must lead back to the bot the customer paid in. Fixed defaults once named
+    the production bot, so a tester paying through a dev bot was handed to a different one.
+    Asking Telegram (``getMe``) makes every deployment point at itself. Covers checkout.uz and
+    Rahmat, each only when wired and not set explicitly (for Rahmat, in neither ``bot.env``
+    nor ``.env.rhmt``). A failed lookup logs and leaves them blank; both clients then omit the
+    field rather than send it empty.
+    """
+    rails = wired_rails(settings)
+    needs: list[str] = []
+    if "checkoutuz" in rails and not settings.checkoutuz_return_url.strip():
+        needs.append("checkoutuz_return_url")
+    if (
+        "rhmt" in rails
+        and not settings.rhmt_return_url.strip()
+        and not build_rhmt_settings().rhmt_return_url.strip()
+    ):
+        needs.append("rhmt_return_url")
+    if not needs:
+        return settings
+    try:
+        me = await bot.get_me()
+    except Exception as exc:
+        _LOG.warning(
+            "could not learn this bot's username; payment pages get no return link",
+            extra={"event": "checkout.return_url_unresolved", "failure": type(exc).__name__},
+        )
+        return settings
+    if not me.username:
+        return settings
+    link = f"https://t.me/{me.username}"
+    return settings.model_copy(update=dict.fromkeys(needs, link))
+
+
+def welcome_credits_port(
+    container: AppContainer, defaults: CommerceSettings
+) -> SqlWelcomeCredits | None:
+    """The bot's welcome-credit claimer (DECISIONS.md D34), or ``None`` without a database.
+
+    A function of its own so a test can pin the wiring: dropping it from :func:`run` would
+    stop every welcome gift silently, and no screen test would notice.
+    """
+    if container.session_factory is None:
+        return None
+    return SqlWelcomeCredits(container.session_factory, defaults=defaults)
+
+
 async def run(settings: Settings, *, data_root: Path | None = None) -> None:
     """Build everything, poll until interrupted, then release it all."""
-    # Before anything is built: three statements about configuration alone, each of which
+    # Before anything is built: statements about configuration alone, each of which
     # would otherwise fail silently and on the money path. See the function's docstring.
     refuse_an_unsafe_checkout_rail(settings)
     verify_host(settings)
     # The queue pool first, so the container can be handed a pause reader over it. See
     # :func:`build_queue_pool` for why one connection serves both and why earlier is better.
     pool = await build_queue_pool(settings)
-    container = await build_container(settings, data_root=data_root, paused=_pause_reader(pool))
+    # ONE reader, handed to the rail AND — through the container's ``AppServices`` — to the
+    # buttons below, and one rail list computed from the same settings both times, so a button
+    # is drawn exactly when the provider behind it will sell (DECISIONS.md D28).
+    rail_switch = rail_switch_reader(pool)
     bot = build_bot(settings)
+    settings = await resolve_return_urls(settings, bot)
+    container = await build_container(
+        settings,
+        data_root=data_root,
+        paused=pause_reader(pool),
+        music_provider_resolver=music_provider_reader(pool, default=settings.music_provider),
+        rail_enabled=rail_switch,
+    )
+    # The render gate as built, not as configured: refused in production when it would be the
+    # bare no-op provider (§4.0 F2). After the container because that is the only place the
+    # gate exists; the container is released before the refusal propagates.
+    try:
+        refuse_a_free_render_gate(container)
+    except ConfigError:
+        await container.aclose()
+        raise
+    # Published for the admin panel, which cannot read ``bot.env`` and so cannot otherwise
+    # tell a rail switched off by the owner from one this deployment never wired. Best-effort
+    # and never raises: a missing value only greys the panel's switches as "unknown".
+    services = container.services(rail_enabled=rail_switch)
+    await publish_wired_rails(pool, services.checkout_rails)
+    # The same, for the commerce settings (DECISIONS.md D34): what each key falls back to in
+    # THIS process's env, so the panel can show "default from bot env" beside an override.
+    # Advisory and never raises. ``services.commerce`` is the container's ONE reader for this
+    # process — the paywall, ``/balance`` and the checkout press all read through it.
+    commerce_env = commerce_defaults(settings)
+    await publish_env_defaults(pool, commerce_env)
     storage = _fsm_storage(settings)
     submitter, closeable = await build_submitter(settings, container, bot, storage, pool=pool)
     chat_recorder = ChatRecorder(container.session_factory) if container.session_factory else None
@@ -374,7 +483,13 @@ async def run(settings: Settings, *, data_root: Path | None = None) -> None:
         if container.session_factory is not None
         else None
     )
-    deps = BotDeps(
+    # The domain half — render gate and its quote, meter, lyric budget, profiles, rail,
+    # intents, purchases, price list, wired rails and their switch — is the container's
+    # ``AppServices`` bundle (WEB_AND_MINI_APP_BUILD_PLAN §4.5); why each port is what it
+    # is, is written where the bundle is built (``AppContainer.services``). Below is the
+    # Telegram half only.
+    deps = BotDeps.from_services(
+        services,
         settings=settings,
         submitter=submitter,
         # The wizard writes the lyric before the order is queued, so it needs the same
@@ -382,56 +497,7 @@ async def run(settings: Settings, *, data_root: Path | None = None) -> None:
         # worker's unattended retries, and a customer waiting on a screen is better served
         # by a quick "please try again" than by a second slow vendor call.
         content=LlmContentWriter(container.require_providers().llm, settings),
-        # ``container.payment`` is the PLAIN no-op provider. The credit-gated decorator is
-        # built per job inside ``AppContainer._render_gate`` and deliberately never reaches
-        # here: the bot must not be able to write a debit, because its three early returns
-        # after the gate cannot compensate one. What the bot gets instead is the line below.
-        payment=container.payment,
-        # Read on every gate, spent by none of them. ``handlers.confirm._entitlement_refusal``
-        # and ``handlers.balance`` call exactly one method — ``balance_for`` — so a customer
-        # learns what they have on the Confirm screen and from ``/balance`` rather than after
-        # the progress bar has been running, and nothing on this side spends anything. The
-        # only write the bot makes through this seam is ``/forget``, which removes rows and
-        # therefore cannot be turned into a free song.
-        entitlements=container.credits,
-        # The one meter the bot writes. A lyric write is an LLM call made on the
-        # customer's screen before any gate the worker enforces, and the per-draft cap
-        # is reset by ``/start`` — so without this the free tier had no per-person
-        # ceiling at all. It cannot spend a credit or refuse an order; it only bounds
-        # how many times a day one account may bill the writer.
-        lyric_budget=container.lyric_budget,
-        # The onboarding record. Written by the bot and by nothing else — the worker has no
-        # customer in front of it — and the one handle ``handle_forget`` needs to erase a
-        # phone number and a face along with the credit record.
-        profiles=container.profiles,
-        # ``amount_minor`` is what the RENDER gate is quoted at — ``confirm._is_authorized``
-        # authorises this amount against the plain ``NoopPaymentProvider`` above — while
-        # ``pricing`` below is what the CHECKOUT screen quotes on its buttons. They are the
-        # same number today and are allowed to diverge: one is per order, the other is a
-        # catalogue, and a deployment that discounted the catalogue must not thereby change
-        # what the worker's gate authorises.
-        amount_minor=settings.single_song_price_minor,
-        currency=settings.kit_currency,
-        # The purchase rail. A different question from ``payment`` above: that authorises a
-        # render, this takes money for one. The shipped provider contacts nothing — and so
-        # does the Payme one, which is the surprising part: a redirect rail's ``charge``
-        # writes a row and builds a base64 URL, because Payme has no create-payment-link API
-        # for the standard checkout. See ``bayram.payme.provider``.
-        checkout=container.checkout,
-        # The redirect rail's intent port, ``None`` on an inline rail. THE SAME OBJECT the
-        # provider above already holds, handed over separately and typed as the narrow
-        # ``PaymentIntentOpener`` so that this process can open a payment and structurally
-        # cannot settle, cancel or force-settle one — the identical asymmetry ``purchases``
-        # below states against the meter, applied one level out against the rail.
-        intents=container.intents,
-        # THE ONE PLACE THE BOT MAY CAUSE A CREDIT TO BE MINTED, and it only ever happens
-        # after ``deps.checkout`` has reported the purchase paid. The port carries no
-        # ``charge`` and no ``settle``, so the asymmetry stated on ``payment`` above survives
-        # intact: the bot grants what was paid for, and only the worker spends it.
-        purchases=container.purchases,
-        # What the buttons say. Resolved ONCE, here, so no handler reads ambient settings.
-        pricing=Pricing.from_settings(settings),
-        # Churn. Note the asymmetry against the two fields above it: ``profiles`` is the
+        # Churn. Note the asymmetry against two ports in the bundle: ``profiles`` is the
         # bot's alone because the worker never learns anything new about a customer, and the
         # render gate is the worker's alone because the bot may not spend — but BOTH
         # processes hold this one, because a block is learned in two places. The bot gets the
@@ -464,6 +530,19 @@ async def run(settings: Settings, *, data_root: Path | None = None) -> None:
         # ``my_chat_member`` and reads the selection on every group update, and the worker reads
         # the selection for a card sync and is the only process that can prove the bot may post.
         bot_chats=container.bot_chats,
+        channel_attributions=(
+            SqlChannelAttributions(container.session_factory)
+            if container.session_factory is not None
+            else None
+        ),
+        order_reader=container.repository,
+        # ``/forget`` also erases what the website holds — drafts, sessions, share links
+        # (WEB_AND_MINI_APP_BUILD_PLAN §4.4). Empty tables for a bot-only customer.
+        erasure_arms=web_erasure_arms(container.session_factory),
+        # The new-user welcome credits, claimed on the first language choice (DECISIONS.md
+        # D34). Reads the switch FRESH in its own transaction — it writes money-equivalent
+        # value — so it takes the env defaults, not the cached reader. ``None`` without a DB.
+        welcome_credits=welcome_credits_port(container, commerce_env),
     )
     # The lock that makes a state filter a real gate. Built from the same Redis as the
     # storage, so it holds across every process that could handle this chat.

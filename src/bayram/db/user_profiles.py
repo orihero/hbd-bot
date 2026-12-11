@@ -185,6 +185,7 @@ async def upsert_language(
                 "user_id": user_id,
                 "telegram_user_id": telegram_user_id,
                 "language_chosen_at": now,
+                "onboarded_at": now,
                 "created_at": now,
                 "updated_at": now,
             },
@@ -194,6 +195,7 @@ async def upsert_language(
                 "updated_at": now,
                 # The stored value wins whenever there is one — see the docstring.
                 "language_chosen_at": sa.func.coalesce(UserProfileRow.language_chosen_at, now),
+                "onboarded_at": sa.func.coalesce(UserProfileRow.onboarded_at, now),
             },
         )
     )
@@ -454,6 +456,7 @@ class SqlUserProfiles:
                 ui_language=ui_language,
                 now=now,
                 is_language_authoritative=True,
+                is_bot_chat=True,  # onboarding happens in the bot chat
             )
             await upsert_language(
                 session, user_id=user_id, telegram_user_id=telegram_user_id, now=now
@@ -486,6 +489,7 @@ class SqlUserProfiles:
                 ui_language=None,
                 now=now,
                 is_language_authoritative=False,
+                is_bot_chat=True,  # onboarding happens in the bot chat
             )
             await upsert_contact(
                 session,

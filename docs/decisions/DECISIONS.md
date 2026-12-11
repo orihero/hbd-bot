@@ -533,6 +533,12 @@ The render's identity is the UUID5 `order_id_for` already takes over the draft, 
 
 **Known weaknesses.** (1) No per-chat lock, as above. (2) A crash between claim and enqueue renders nothing, with no automated recovery — a `payme` CLI arm or a sweep over `settled_at IS NOT NULL AND resume_order_id IS NOT NULL AND resumed_at IS NULL` would close it and is deliberately not in this cut. (3) The in-flight order cap is 1, so an auto-render takes the account's only slot for the run and a Confirm press during it is refused; acceptable only because the render is for the draft the customer was looking at. (4) `WIZARD_STATE_TTL` (14 d) has no boot check of its own — `main.refuse_an_unsafe_checkout_rail` refuses `payme_intent_ttl_s >= WIZARD_STATE_TTL`, but shortening the module constant would silently stop auto-renders with nothing going red.
 
+**Amended 2026-11-27 — settle → render → notify, per surface** (WEB_AND_MINI_APP_BUILD_PLAN §4.2 item 3). The resume is now three steps. **Settle** is the rail's and is unchanged. **Render** runs for an order from any surface. **Notify** is the payment message, best effort, per surface. The surface decides the order of the last two:
+- **Bot orders: notify, then render — exactly as shipped.** The customer reads "your payment landed" and then sees the progress frame. A chat Telegram refuses (`Forbidden`) still gets no render, because the kit cannot arrive and `entitlements` would spend the credit on it anyway.
+- **Web and Mini App orders: render, then notify.** The song goes to the buyer's library, so a DM that cannot be delivered must not stop it. Before the split, a web buyer who had never started the bot got `Forbidden` on the DM, and that returned above the render: they paid and got no song. The message after the render has no keyboard, because the bot's buttons act on the bot's wizard. A retry of the job may reach the render again; it finds the draft parked on the paid order (`already_queued`), the order row already written (`order_exists`) or the `resumed_at` claim taken (`already_claimed`), and starts nothing. Any of those three still sends the "starting your song" message, so a retry after a failed send does not tell the buyer they have a song waiting when that credit is already rendering.
+
+The draft is read through a `DraftStore` port (`bayram.app.drafts.store`): `FsmDraftStore` is the bot's, with the same reads and the same park as before. `WebDraftStore` is a protocol slot whose implementation lands with `web_drafts` in M1, and the library's progress target lands with the render-job split (§4.3). `payment_intents` records no channel yet (R4), so `render_resume.sale_channel_of` answers "bot" for every intent, and production takes only the bot's order. The fallback and trigger above are unchanged: `BAYRAM_AUTO_RENDER_ON_PAYMENT=false` turns the render off on every surface.
+
 
 ### D18 — The ⚠️ button becomes a ticket queue, the support group is a first-class staff surface, and the body is kept indefinitely
 
@@ -600,6 +606,238 @@ The render's identity is the UUID5 `order_id_for` already takes over the draft, 
 
 **Known weaknesses.** (1) Nothing alarms on a stale date; the date is rendered and a human must look at it. (2) The price mirror can drift silently — `extra="ignore"` means writing the worker's spelling into the admin file is a no-op with no error, and nothing cross-checks the two processes. (3) Setting three of the four variables takes the panel off the air in a crash loop rather than degrading, which is the correct refusal but an unkind one to walk into; the procedure in `02-configuration.md` states it in capitals for that reason. (4) The rate applies to every historical card at once, so correcting a wrong rate changes what past periods appear to have earned — the as-of date is the only record that they were ever read differently.
 
+
+### D27 — Gemini shows SPEND, not a balance, and an empty prepay balance fails over per call
+
+*(D20–D26 are taken by the image/video plan on `feat/media-products`; this entry skips them so the two branches cannot collide.)*
+
+**Decision.** The panel reports what Gemini has **cost** (all Gemini calls: Lyria music, and the LLM leg when it runs on Gemini). `GET /api/metrics/gemini-spend` returns today and month to date (UTC), summed from `vendor_usage` at our per-request price (`LYRIA_USD_PER_REQUEST`, $0.08 per `lyria-3.5` song) by `bayram.db.gemini_spend`. It also returns **`isDepleted`**: the latest Gemini call was refused with `QUOTA_EXHAUSTED`, meaning Google answered 402 "prepayment credits are depleted". While that holds, **each render is re-issued on the default provider** (ElevenLabs) inside `DynamicMusicProvider`. The Redis switch is not flipped, so the next successful Gemini call after a top-up clears the state by itself. Gemini writes **no** `vendor_balances` row.
+
+**Reasoning.** Google gives no programmatic access to a Gemini prepay balance or to the credits bought into it. Its billing docs (updated 2026-09-28) say the balance "must be" managed in AI Studio, the Cloud Billing charging-cycle page says prepay transactions never reach Cloud Billing, and neither the Cloud Billing API nor budgets nor the BigQuery export records a purchase. Postpay was removed on 2026-09-14, so this cannot be avoided by changing billing mode. A balance would need either a person typing it in or scraping AI Studio's private RPC with the owner's session cookies. **The owner rejected manual entry on 2026-09-30**, and scraping was rejected for its terms-of-service risk to the owner's Google account and for its fragility. Spend we can measure exactly; Google's own refusal is the one balance fact we can read.
+
+**Fallback and switch trigger.** Turn on AI Studio **auto-reload** with a monthly auto-charge limit (UI only; there is no API for it), so `isDepleted` should stay false. Revisit if Google publishes a balance or purchases API, or if the BigQuery export ever records prepay purchases; either would make a true balance a subtraction. Gmail receipt parsing was considered as an automatic source of purchases, but Google sending a receipt per top-up is unverified, and it would need read access to a mailbox.
+
+**Cost.** One read-only SQL module, one admin route, no migration, no new secret, no Redis key.
+
+**Confidence.** HIGH that no balance API exists as of 2026-09-30. MEDIUM on the spend figure: per-request pricing was read from Google's pricing page and has not been reconciled against Cloud Billing. MEDIUM on the 402 signal: forum reports show Google's own prepay state occasionally lagging after a top-up.
+
+**Reversibility.** Cheap. The route and module are additive; the failover is a few lines in `DynamicMusicProvider` and applies only to `QUOTA_EXHAUSTED`.
+
+### D28 — checkout.uz is an added rail whose webhook is believed for nothing, and the owner switches each rail off without a restart
+
+*(Decided 2026-10-03. The owner answered the plan's open questions the same day: the switch covers all three real rails, checkout.uz is listed after Rahmat and Payme, and a payment confirmed after the intent's 12-hour expiry is honoured. The runbook is `docs/deployment/12-checkoutuz.md`.)*
+
+**Decision.** checkout.uz is a third redirect rail. Its hosted page offers Click and Payme. Eighteen rules define it.
+
+1. **It is a separate env flag, not a `CheckoutRail` value.** `BAYRAM_CHECKOUTUZ_ENABLED` is a bool that composes with every value of `BAYRAM_CHECKOUT_PROVIDER`. The `stub | payme | rhmt | both` literal is unchanged.
+2. **The bot sells on one ordered rail list**, `bayram.checkout_rails.wired_rails`: `stub` → (), `payme` → (payme), `rhmt` → (rhmt), `both` → (rhmt, payme), and then `checkoutuz` is appended when the flag is on **and** the key is non-blank. An empty list is the stub. One rail is that rail's provider, bare. Several rails are a `CompositeCheckoutProvider`. The container builds the providers and the bot draws its buttons from this one list. A stub is never placed inside a composite.
+3. **The composite routes exactly.** A button that names a rail goes to that rail. An unknown name is an `Err(CheckoutError)` and never falls through. A press with no rail named goes to the first rail. A stale checkout.uz button therefore cannot quietly open a Rahmat payment. Because one wired rail is the BARE provider, which ignores the named rail, the bot's `_settle` also refuses up front any press naming a rail that is not in `BotDeps.checkout_rails` (`checkout.unavailable`, then a redraw), before anything is charged — so a stale 💸 button after the fallback below cannot open a Payme payment either.
+4. **The API key goes in the bot's dotenv only** (`/etc/bayram/bayram.env`, read by the bot and the worker). It is in `VENDOR_SECRET_FIELDS` and not in `REQUIRED_VENDOR_SECRET_FIELDS`. There is no `.env.checkoutuz`. The admin process and the Payme gateway refuse to boot in production if they can reach the key, and neither of them needs it. Turning the flag on with a blank key is a **boot refusal** naming `BAYRAM_CHECKOUTUZ_API_KEY`. It does not silently leave the button off.
+5. **The webhook body is never trusted.** Money moves only after the worker calls `status_payment(id)` itself and every one of these checks holds:
+   - the answer is `status == "paid"` for that exact `id`;
+   - the paid amount equals the soʻm amount recorded when the link was minted;
+   - that amount × 100 equals the intent's `amount_minor`;
+   - the intent was opened for this rail.
+6. **The poller is the source of truth, and the webhook only makes settlement sooner.** The worker cron `run_checkoutuz_poll` runs every `BAYRAM_CHECKOUTUZ_POLL_MINUTES` (5 by default, at :01, :06, … so it never shares a minute with another cron). The gateway route `POST /checkoutuz/callback[/<public_ref>]` does one SELECT and, for a known pending order, enqueues `reconcile_checkoutuz_order` under a deterministic job id. It answers `200 {"ok":true}` to everything. The reconcile is registered with `keep_result=0`: ARQ refuses an id while a RESULT is kept under it, so with the worker-wide one-hour TTL an early or forged webhook would have left a `not_paid` result that swallowed the real webhook's enqueue for an hour. The id therefore only dedupes reconciles queued at the same moment.
+7. **A side table records every link: `checkoutuz_payments` (migration 0030).** One intent can carry several payments, because a link lives 3 600 s and an intent lives 12 h. A press within the hour returns the same link. A press after the link has lapsed (or will within 60 s) mints a new link beside the old one. Every `order_id` stays pollable. The expiry column is `link_valid_until`, not `…_expires_at`, because `test_audit_retention` treats any `*expires_at` column as a retention clock. The FK to `payment_intents` is `ON DELETE RESTRICT`, not CASCADE: an expired intent can sit behind an `orphan_paid` link (an amount mismatch leaves the intent to expire), and that link is the only record of a refund owed. The 400-day intent purge skips any intent with a `paid` or `orphan_paid` link and deletes the remaining links child-first.
+   - **Every failed `status_payment` is stamped** (`last_polled_at`), and both poll batches order `last_polled_at NULLS FIRST`, so an order checkout.uz will not answer for rotates to the back instead of filling the head of every batch. A non-retryable error (4xx, malformed reply, answer about another order) is logged at ERROR. **The final check gives up** `FINAL_CHECK_GIVE_UP_S` (24 h) after the link's end: the row is closed `expired` with an ERROR `checkoutuz.final_check_unresolved` naming the order, for a manual check. A time cap rather than "close on the first non-retryable error", because a revoked key turns every answer into a non-retryable 401 and would otherwise expire every lapsed link in one pass.
+8. **A late payment is honoured, for this rail only.** An intent in `PENDING`, `AWAITING` **or `EXPIRED`** can be claimed. A paid link whose intent was already paid through another link becomes `orphan_paid`, is logged at ERROR, and is never granted twice. **A paid amount that does not match is also closed as `orphan_paid`**, rather than left pending to raise an ERROR on every poll. Both cases are refunded by hand. The same applies one level down: a **link** the final check already closed as `expired` is still settled when its webhook arrives and checkout.uz confirms `paid`.
+9. **The owner switch is per rail**, for `rhmt`, `payme` and `checkoutuz`. The Redis key is `bayram:config:checkout_rail:<name>`, and it is always written explicitly as `"1"` or `"0"`, never deleted: deleting it would make "off" and "never set" the same state. A missing key, an unrecognised value or a Redis error all read as **on**: the switch fails open, like the Payme pause. Only the OWNER can write it (`CONFIG_MANAGE`, `POST /api/config/checkout-rails`, with a reason and an audit row). The audit row's `subject_id` is `checkout_rail:<rail>:on|off` and it records the client IP, because the Redis value is overwritten by the next write and the audit log is the switch's only history. Every role can read it.
+10. **A rail is on sale only if the env wires it AND its switch is on AND checkout is not globally paused.** The switch is read only by `charge()` and by the bot when it draws buttons. Settlement never reads it.
+11. **Rahmat and Payme get the switch inside their existing `paused` callable** (`_gated`). There is no wrapper, so the `isinstance`/`._opener` wiring pins hold, and a stale press shows the "paused" copy. checkout.uz instead gets an explicit `enabled=` reader and returns `CheckoutRailDisabledError` with its own copy, `checkout.rail_disabled`.
+12. **Settlement runs whenever the key is present.** Sales need the flag AND the key AND the switch. The poll cron is registered when the key is non-blank, whatever the flag says. Turning the flag off therefore never strands a payment, and no drain procedure is needed.
+13. **The idempotency key is rail-qualified when a button names a rail:** `…:{seq}:{rail}`. The plain first-rail button keeps the old key, so intents minted before this change still match. The double-tap window is keyed on (product, rail). As a second guard, the checkout.uz provider refuses any intent whose `provider` is not `checkoutuz`.
+14. **Amounts are whole soʻm:** `amount_minor // 100`. A price with a tiyin remainder, or outside 1 000..10 000 000 soʻm, is refused before any intent is opened. Amounts are never rounded. If checkout.uz echoes a different amount on `create_payment`, the page is withheld and an ERROR is logged.
+15. **An intent that is not `PENDING` is refused with `Err`.** No payment is created and no "paid" receipt is returned. Answering `is_paid=True` would send the bot down its fulfil path under the request key, and the customer could be granted twice.
+16. **The bot publishes its wired rails** to `bayram:checkout:wired_rails` at boot, comma-joined with no TTL. The admin panel reads that key to mark a rail "Not live in env", because the panel cannot read `bot.env`. A missing key reads as "unknown", not as "nothing wired".
+17. **Two counts now filter on provider, and force-settle keeps the provider.**
+    - `settlement_counts` counts settled keys only when `provider == "payme"`. Without the filter, every Rahmat or checkout.uz sale would raise a `receipts_over` alarm.
+    - The panel's `settlement_snapshot` filters its operator-settlement count the same way, so that "Payme transactions + operator settlements = receipts" still holds.
+    - `_write_sale` stamps a receipt with the intent's own `provider` instead of a hard-coded `payme`, so a force-settled Rahmat or checkout.uz receipt is no longer labelled Payme.
+18. **The link screen shows one button per payment method** (owner-approved, 2026-10-03). `create_payment` returns `_pay_via`, a page per enabled method (`click`, `payme`, `card`, `plum`, `paylov`, `xazna`, `oson` for this merchant). The bot draws them as URL buttons, two per row, under brand names that are not translated (`keyboards.PAY_METHOD_LABELS`), in checkout.uz's order. Below them is 🌐 "All payment methods", which opens the general `_url` page, and then 🏠. The price screen is unchanged. `_pay_via` is parsed leniently: entries with a bad key or a non-https value are dropped, a missing block leaves only the general page, and the list is capped at 12. It is stored as `checkoutuz_payments.pay_via` (JSON, nullable), so a re-press within the hour draws the same buttons. `get_payment_methods` is never called per charge. Every other rail passes no methods, and its keyboard is byte-identical to before.
+
+**Reasoning.** checkout.uz documents no signature on its webhook, no retry, and no statuses other than `pending` and `paid`. It also has no sandbox. So the webhook can be neither believed nor relied on. The only trustworthy fact is the answer to our own authenticated `status_payment` call, which makes the poller the mechanism and the webhook a hint. Because the vendor takes the money on its own page without asking us first, refusing a late payment would not stop the payment. It would only guarantee the customer got nothing for it. That is why `EXPIRED → PAID` is allowed here and nowhere else.
+
+The switch is per rail because the three rails fail independently: one cabinet can be frozen while the others are fine. The env flag stays the hard off because the panel's process must never hold the key. The two predicates in `bayram.main` are kept apart on purpose:
+- `takes_money = checkout_provider != stub OR checkoutuz_enabled` gates the dark-meter refusal, so `BAYRAM_CREDITS_ENFORCED=true` is required whenever checkout.uz sells.
+- The Payme sandbox refusal still keys on `checkout_provider != stub` alone. Folding checkout.uz into it would refuse every stub + checkout.uz production deployment, because `payme_is_sandbox` defaults to true in the bot.
+
+**Fallback and switch trigger.** The fallback is `BAYRAM_CHECKOUTUZ_ENABLED=false` and a restart of the bot and the worker. The button disappears and no new links are minted. Settlement continues for as long as the key is left in place, so keep it until one hour (link life) plus 15 minutes (poll grace) after the last link was issued. For a pause with no restart, the owner turns the `checkoutuz` switch off in the panel. **Trigger to revisit:**
+- checkout.uz adds a webhook signature, at which point the webhook could settle directly and the poll could slow down;
+- checkout.uz documents statuses beyond `pending`/`paid` (refunded, cancelled, partial), which the settlement does not recognise today;
+- any evidence of a double grant, or of a paid order that no poll ever saw.
+
+**Alternatives rejected.**
+- *A fifth `CheckoutRail` value* (`all`, `payme+checkoutuz`, …). This multiplies the literal for every combination and breaks the pinned rail-name tests.
+- *Columns on `payment_intents`, replaced when a link expires.* This overwrites the old `order_id`, so a page left open past its hour and then paid would arrive as an unknown order: money taken, no credit.
+- *A gating wrapper around each provider.* This breaks the Payme wiring pins and adds a second place where "paused" is decided.
+- *Gating the poller on the env flag.* This strands every payment in flight on the day the rail is turned off.
+- *Settling straight from the webhook body.* Anyone on the internet can POST it.
+- *One MGET for the three switches.* The admin test double has no `mget`, and three GETs cost nothing.
+
+**Cost.**
+- One migration (0030, additive: one table, two indexes, no backfill).
+- One new credential, in one file.
+- Two worker functions and one cron.
+- One gateway route.
+- Three Redis switch keys and one published key.
+- One owner-only admin endpoint and a panel row per rail.
+- Five locale keys in each bot catalogue.
+- One edge route: the Cloudflare Tunnel ingress for `pay.bayrambot.uz` must deliver `/checkoutuz/*` to the gateway on `127.0.0.1:8091`. The Caddy handle in `deploy/caddy/pay.bayrambot.uz.caddy` does this when the tunnel route still ends at Caddy on `:80`.
+
+**Confidence.**
+- HIGH on the settlement's safety. Every write is a conditional `UPDATE` whose rowcount is the lock, and money moves only on our own authenticated read.
+- MEDIUM on the vendor's contract. The API was read from checkout.uz's public docs on 2026-10-03 and has never been exercised against a live key. `_lifteme` (sic) is parsed leniently, falling back to 3 600 s with a warning. No status beyond `pending`/`paid` is documented.
+- UNVERIFIED on the edge route. Nobody has confirmed that the tunnel delivers `/checkoutuz/*` on the host.
+
+**Reversibility.** Behaviour: CHEAP (one variable, or one owner click). Structure: MEDIUM. Removing the table needs a down-migration and loses the record of which links were ever issued, so do not remove it while any row is `pending`.
+
+**Known weaknesses.**
+1. **A link paid after its final check is credited only if its webhook arrives.** The poll asks one last time 15 minutes after the link's hour and then closes it as `expired`, and never polls it again. The webhook gate still queues a reconcile for an `expired` link, and the settlement moves it `expired → paid` once checkout.uz confirms (ERROR `checkoutuz.paid_after_expiry`). If that one unretried webhook is lost, recovery is manual (`12-checkoutuz.md` §7.2).
+2. **No sandbox**, so the first live test is real money. It needs the owner's explicit yes, at the 1 000 soʻm floor.
+3. **The webhook needs the Payme gateway running.** Its lifespan refuses to boot unless Payme is enabled with a key. A deployment selling checkout.uz alone has no webhook and settles on the poll only, within one poll interval.
+4. **Refunds for `orphan_paid` are by hand in the checkout.uz dashboard**, with no API and no agreed SLA (an open question for the owner).
+5. **Fiscal receipts (`get_fiscal`, OFD) are out of scope.** Whether they are legally required is an open question.
+6. **Migration 0030 collides by number** with `feat/media-products`' own 0030. Whichever branch merges second re-chains.
+7. **The one-tap paywall stays out of scope** (owner, 2026-10-03). `charge()` makes an HTTP call and cannot run at render time.
+
+
+### D30 — Rahmat is the only rail on the web and in the Mini App: soʻm only, no Stars, and the §6.2 risk is accepted
+
+*(Decided by the owner 2026-11-26, WEB_AND_MINI_APP_PLAN §0. Numbered D30 because D20–D26 are taken on `feat/media-products` and D29 on `feat/postcards`.)*
+
+**Decision.** The two new surfaces, the website (`app.bayrambot.uz`) and the Telegram Mini App, sell through **Rahmat (rhmt.uz / MultiCard) only**. Payme and checkout.uz stay on the chat bot and are not offered on the new surfaces. Prices are in **soʻm only**: 15 000 soʻm a song. **Telegram Stars (XTR) is not used anywhere**, not in the Mini App and not in the chat bot. The Mini App opens Rahmat's hosted page with `openLink` and polls `/api/payments/{ref}` when the buyer returns. The return URL is derived on the server from `(channel, public_ref)` (WEB_AND_MINI_APP_BUILD_PLAN §4.2 item 1). The web API refuses to boot on the stub rail or on placeholder Rahmat credentials (§4.0 F2).
+
+**Reasoning.** One rail on the new surfaces means one settlement path to secure for a buyer who may never have opened the bot. Rahmat is the rail with a per-purchase return URL, a reconcile poll for lost callbacks (§4.0 F5) and a confirmed live invoice-status shape (§9). Soʻm-only keeps one price list and one ledger currency across all three surfaces. Stars would add a second currency, a `/paysupport` duty, `refundStarPayment` wiring, a 21-day hold and Telegram's commission, for a market that pays by card.
+
+**The risk accepted, stated plainly.** Telegram Bot Developer Terms §6.2 say digital goods sold inside a bot or Mini App must be paid "exclusively" in Stars. A personalised AI song is a digital good. Opening an outside checkout with `openLink` is still an "alternative payment system". Telegram's stated remedy is to make the app "inaccessible from store versions of Telegram" or to remove it from the Bot Platform. Press reports dated 2026-11-17 say Telegram has told developers this covers "access to third-party AI models"; no primary Telegram document or effective date was found. The owner accepts this for the Mini App, as D11 accepted it for the chat bot's Payme paywall. **The website is outside §6.2**: it is not a Telegram app, and Telegram sign-in on it is an identity step, not a payment surface. That is why the web ships first (M1) and the Mini App second (M2).
+
+**Fallback.** Switch the **Mini App** checkout to Telegram Stars: `createInvoiceLink` (currency `XTR`, empty `provider_token`) → `Telegram.WebApp.openInvoice`, plus `pre_checkout_query` / `successful_payment` handling in the bot process, a `/paysupport` command and `refundStarPayment` on the refund path (WEB_AND_MINI_APP_PLAN §3.1). The website keeps Rahmat. If Telegram's action covers the bot as well, D11's paywall faces the same question and is decided separately. Until the Stars rail is built, the interim fallback is to turn off the Mini App's pay step (`BotFather` menu button and direct link removed, or the Mini App routes buyers to the website). The website keeps selling, and no settlement already in flight is touched, because settlement never reads the surface.
+
+**Switch trigger**, any one of:
+- Telegram warns this bot, the Mini App or the developer account about payments;
+- the bot or the Mini App is hidden from, or stops opening in, store builds of Telegram (iOS App Store, Google Play);
+- Telegram publishes a primary document or an effective date for the 2026-11 Stars-only rule that covers this product;
+- App Store or Play review rejects or flags a Telegram build over this Mini App.
+
+**Cost.** Nothing new for the rail: Rahmat is already contracted and settled live on 2026-09-30. The work is the per-purchase return URL and the boot refusals, both in the build plan.
+
+**Confidence.** HIGH that Rahmat can carry the volume and that the server-side return URL closes open-redirects. LOW on how and when Telegram enforces §6.2. That is the risk accepted, not a gap in the analysis.
+
+**Reversibility.** CHEAP for the website (nothing to reverse). MEDIUM for the Mini App: the Stars rail is roughly a milestone of work (an XTR price, an intent rail value, refunds), and the interim switch-off is one configuration change.
+
+**Known weaknesses.** (1) A buyer whose Mini App is hidden by Telegram loses the surface with no warning to us; the triggers above are only noticed if someone watches for them. (2) Rahmat is a single point of failure on the new surfaces: a Rahmat outage stops web and Mini App sales, while the bot still sells through Payme and checkout.uz. (3) The rail callbacks still live in the Payme gateway, which refuses to boot without a Payme merchant key, so Rahmat depends on Payme config staying alive (WEB_AND_MINI_APP_BUILD_PLAN §4.2 item 4, deferred).
+
+
+### D31 — The web API may now spend a balance, but only by asking the worker to run the bot's own Confirm
+
+*(Decided by the owner 2026-12-07 for the free-credit campaign, D32. Built on `feat/promo-free-credit`.)*
+
+**Decision.** A signed-in website or Mini App account with a song on its balance can start a song from it. `GET /api/balance` returns `{songs, planSongsLeft, canSpend}` for the caller only. `POST /api/checkout/credit` checks the session, the draft's owner, that the draft is complete with approved lyrics, and a read-only balance check. It then moves the draft to its last step, enqueues the worker job `start_web_song` under the fixed id `webspend:<order_id>`, and waits for the answer (`bayram.app.ordering.queued`). The worker re-reads the draft through its owner and runs the **same** `OrderingService.confirm` the bot's Confirm button runs, with `sells=True`, so a zero balance is refused even while `BAYRAM_CREDITS_ENFORCED` is off. It writes the order with the session's channel (`web` or `miniapp`) and queues the library render. The single debit is still taken by the render job (`credits.charge`, keyed on the order id), which refunds it on a terminal failure.
+
+**What changed against the `RedirectOnly` invariant.** Under D30 the web API could not write a credit or a plan: its fulfiller (`RedirectOnly`) refuses every call. That stays true. The web process still writes no ledger row and no order. It gained only the right to *ask* the worker to spend, through the code path the bot already uses. The invariant narrows from "the web cannot cause a debit" to "the web cannot write the ledger, and a debit happens only inside the render job, as it does for the bot". `RedirectOnly` itself is unchanged and still guards the Rahmat rail.
+
+**Reasoning.** The campaign's credit is worthless if the broadcast's button opens a Mini App that can only sell. Re-implementing ordering in the web API would create a second debit path to keep in step with the bot; asking the worker keeps one. The web API is the public process, unauthenticated at the edge, so keeping ledger writes out of it keeps the attack surface where D30 put it.
+
+**Idempotency guarantee.** One draft gives at most one order and one debit. The order id is the UUID5 over the whole draft (`order_id_for`). It is reused as the order row's key, the render job id, the spend job id (`webspend:<order_id>`) and the ledger's already-paid check. A double tap, two tabs, a retry after a timeout and a Rahmat payment on the same draft all name the same order. ARQ refuses a second enqueue under a live id, so a retry joins the first job. A refusal's result is deleted on read, so a press after a top-up is not answered by an old `no_balance`. A FAILED result that ARQ stored for an expired job is deleted, and the press is enqueued afresh, once. Nothing is debited before the render, so a start that fails costs nothing and needs no compensation.
+
+**Fallback.** Remove the spend card. The SPA shows it only when `canSpend` is true, and `canSpend` is false whenever the web API has no song starter wired. Credits are then spent in the bot, where the campaign broadcast is read anyway. There is no migration to reverse.
+
+**Switch trigger**, any one of:
+- a ledger debit is found without a matching order, or two debits for one order id (`verify_balances` or runbook 14's §8 queries);
+- spend presses return 503 `still_starting` for a sustained period after a broadcast, or the queue depth in runbook 14 §10 keeps rising (the render backlog starving the shared queue; see weakness 1);
+- the web API is found able to put any job it was not built to enqueue on the worker's queue.
+
+**Cost.** One worker job, two routes and the checkout card. No migration and no new setting: the wait (`DEFAULT_SONG_WAIT_S`, 45 s) and the queue lifetime (`WEB_SONG_JOB_EXPIRES_S`, 900 s) are module constants.
+
+**Confidence.** HIGH on single debit. It rests on the order id the bot already relies on, and it is tested end to end on a real ledger: after a charge, a delivery uses up the credit, and a terminal failure refunds it. MEDIUM on availability under campaign load, for the reason in weakness 1.
+
+**Reversibility.** CHEAP. Turn the card off as above. Orders already started finish or refund on the existing render path.
+
+**Known weaknesses.** (1) The spend job shares the single ARQ queue and `worker_concurrency` with the music renders. Right after a broadcast to everyone, a press can wait behind a render backlog past the 45 s wait. That case has its own answer: 503 `still_starting` with `Retry-After: 5`, and the screen says the song is in the queue and to press again, with the button still usable. Nothing has been taken. The job stays queued for up to 900 s, a second press joins the same job (one job id, one order id per draft), and if nobody presses again the job still starts the song when it reaches the front. A plain 503 `service_unavailable` now means only that Redis or the worker is down. The real fix is a separate control-plane queue and worker for `start_web_song`, `write_web_lyrics` and `prepare_share_message`. Until that exists, send the broadcast in one go at the default pace and watch the queue depth (runbook 14 §10); raise `worker_concurrency` only if the providers' rate limits have room. (2) One account with one credit pressing on two different drafts at the same moment can pass both read-only checks. The second render's `credits.charge` refuses it only when `BAYRAM_CREDITS_ENFORCED=true`; with it off, that render is a free song. The bot has the same gap. (3) The button says "use 1 song from my balance", not "free", because the API does not tell a promo credit from a bought one.
+
+
+### D32 — The 2026-12 free-credit campaign: one song credit to every reachable account, announced by a marketing broadcast sent without a consent record
+
+*(Decided by the owner 2026-12-07, explicitly and in writing. It answers, for this one campaign, the open question that BROADCAST_SPEC §6.3 and §7 Q10 left for a human.)*
+
+**Decision.** Every reachable account gets **one free song credit** (campaign `promo-2026-12`, `python -m bayram.tools.credits grant-campaign`, deployment runbook 14). "Reachable" is the broadcast's own definition: the account pressed Start in the bot, is not barred by an operator, and has not blocked the bot. The grant list is the broadcast's PENDING audience, and a test holds the two equal. Each grant has `reason = promo_grant` and the key `grant:campaign:<campaign>:<telegram_user_id>`, so a re-run grants nobody twice. Then a **`marketing` broadcast** goes to that same audience: a 17-second video of the Mini App, with a button that opens the Mini App (`startapp=ref_promo202612`), where the credit can be spent (D31). **The owner explicitly accepted sending this marketing broadcast to every reachable user with no consent flag, no opt-out command and no revocation line.** It was a conscious owner decision and is recorded as one; the system did not clear it. There is still no consent record (BROADCAST_SPEC §6.3).
+
+**Reasoning.** The bot's audience is people who already pressed Start, and most of them never paid; the user funnel shows the paywall is where they stop. A free song removes that step once, and a video of the Mini App shows where to spend it. A credit nobody hears about does nothing, so the grant and the broadcast are one decision. Building consent first would put the campaign behind a consent table, a `/stop` handler, a localised revocation line in every body and a lawful-basis answer (LR-42/D-4), all for a single message whose content is a gift.
+
+**The risk accepted, stated plainly.** (1) Legal: LR-42 asks for separate, affirmative, revocable consent for marketing use, and D-4's lawful basis for marketing messages is unresolved. This message goes out without either. (2) Platform: Telegram can treat unsolicited bulk promotion as spam. Recipients can report the bot, and enough reports can get it limited or banned. Every block is recorded (`record_bot_blocked`) and narrows the next campaign, but that customer is also lost for every later service message. (3) Money: each grant is a liability of one render at provider cost. A spent promo credit also raises the Finances "derived revenue" estimate (delivered songs × price) with no receipt behind it; recorded revenue is unaffected. A grant cannot be revoked, because no reversal path exists. (4) Accounts erased with `/forget` stay reachable and are granted too, which keeps the grant list identical to the audience.
+
+**Fallback.** Build opt-out before the next marketing broadcast. That means a consent or suppression record, a `/stop` (or equivalent) handler that writes it, a send-time predicate that reads it, and a revocation line the create validator requires in every `marketing` body; BROADCAST_SPEC §6.3 lists exactly these. Until it exists, every further `marketing` campaign needs its own explicit owner decision recorded here. This one does not carry over.
+
+**Switch trigger** (any one makes opt-out the blocker for the next marketing send):
+- the block rate on this campaign (recipients settled as blocked, against messages sent) is clearly above that of earlier campaigns, or Telegram warns, limits or flags the bot for spam;
+- a customer or a regulator complains about unsolicited messages or asks to stop receiving them;
+- legal answers LR-42/D-4 with "consent required" for marketing messages;
+- a second `marketing` campaign is proposed.
+
+**Cost.** One credit per reachable account, costing one render when spent, and one video upload per language per send chunk. The build: migration 0046 (video on broadcast bodies), the `grant-campaign` CLI with runbook 14, and the web spend path (D31).
+
+**Confidence.** HIGH that the grant reaches exactly the broadcast's audience, once, and that the ledger stays consistent (tested on SQLite and Postgres). LOW on how recipients and Telegram will react to an unsolicited marketing message. That is the risk accepted, not a gap in the analysis.
+
+**Reversibility.** IRREVERSIBLE for the message once sent and for credits once granted. CHEAP to stop: a broadcast can be cancelled before it finishes, and the opt-out work above is additive.
+
+**Known weaknesses.** (1) Someone whose bot chat starts while the broadcast is still EXPANDING can get the message without the credit if the re-apply runs too early. Runbook 14 §7 orders the re-apply after the broadcast reaches READY. (2) Rate limits on the lyric LLM and the music providers decide how many promo songs can render per day, and a burst of spends queues behind them (D31 weakness 1). (3) Nothing measures the campaign's conversion beyond the `ref_promo202612` attribution and the `promo_grant` spend query.
+
+### D33 — Uzbek Cyrillic titles may use the spelling people type (`кушик`, `тугилган`); the H1 and body stay correctly spelt, and there is one page per topic, not one per spelling
+
+*(Decided by the owner 2026-12-07. Asked for by KEYWORD_RESEARCH_2026-12 §3.3 and §3.10. Numbered D33 because D31 is taken on `feat/postcards` and D31–D32 on `feat/promo-free-credit`.)*
+
+**Context.** People in Uzbekistan type Uzbek Cyrillic on a Russian keyboard, which has no `қ ў ғ ҳ`. They search `исмига кушик` and `тугилган кун табриги`. The correct spellings (`исмига қўшиқ`, `туғилган кун табриги`) barely appear: `исмига қўшиқ` returned zero in all three sources the research checked, while `тугилган кун табриги` is Google #1 and YouTube #1 as its own seed and has the highest Wordstat count of any Uzbek phrase measured (KEYWORD_RESEARCH_2026-12 §1 #17, §2.1.1, §3.3). Until now the site followed the §3.3 fallback: the typed form appeared once, quoted, in the description and the first paragraph, and every title was correctly spelt.
+
+**Decision.** On uz-Cyrl pages the `<title>` may use the spelling people type. It is applied to two pages:
+- `/uz-cyrl/`: `Исмига кушик — буюртма қилинг · Bayram`;
+- `/uz-cyrl/tugilgan-kun`: `Тугилган кун табриги — исми билан қўшиқ · Bayram`.
+
+The H1, every heading, the FAQ (which the FAQPage JSON-LD quotes word for word) and the body stay correctly spelt. The body may still quote the typed form once, as before. **There are no separate pages or slugs per spelling**: two pages that differ only in `қ`/`к` would be duplicate content and would split the same query between them. `/uz-cyrl/onamga` keeps its correctly spelt title for now. This decision would allow the typed form there too, but nobody has asked for it.
+
+**Reasoning.** The title is the strongest on-page signal and the line the reader sees in the results. A title that matches what the reader typed earns the click. Spelling the H1 and the body correctly keeps the page readable and credible to an Uzbek reader, and keeps the FAQ rich result correctly spelt. Search engines already treat `к`/`қ` and `г`/`ғ` as close variants in snippets, so the correct spelling in the body still supports the page.
+
+**Fallback.** Restore the correctly spelt titles (`Исмига қўшиқ — буюртма қилинг · Bayram`, `Туғилган кун табриги — исми билан қўшиқ · Bayram`) and go back to the §3.3 fallback: the typed form in the description and the first paragraph only. It is a two-line copy change: `web.seo.home.title` in the uz_cyrl catalogue (then `make i18n-export`) and the uz_cyrl `title` in the birthday hub. The test that pins the titles changes with it.
+
+**Trigger to revisit.** Google Search Console, over at least 28 days, shows the correctly spelt form (`исмига қўшиқ`, `туғилган кун табриги`) getting more impressions than the typed form on either page. Also revisit if a native reader or a customer complains that the title is misspelt.
+
+**Cost.** Two copy strings and one test. No route, slug, sitemap or hreflang change.
+
+**Confidence.** MEDIUM. The typed form clearly dominates the suggest data and the Wordstat counts (§1, §2.1.1), but that data has no click figures, and Google may already fold the two spellings together, in which case the change is neutral.
+
+**Reversibility.** CHEAP. Titles are re-crawled within days, and no URL changes.
+
+**Known weaknesses.** (1) A careful Uzbek reader sees a misspelt title in the results and in the browser tab. (2) Nothing alarms on the trigger. Someone must look at GSC's query report for these two pages.
+
+### D34 — Prices, sale switches and a new-user welcome gift are owner-editable in the panel, stored in Postgres and read through a 10-second cache
+
+*(Requested by the owner 2026-12-09. Built on `feat/runtime-settings`.)*
+
+**Decision.** The owner can change, from the admin panel and without a restart, the song's price, whether the song is on sale, and a **welcome gift** of N free song credits for new users (off by default; N from 1 to 5). Keys for the postcard (price, on sale) and the New Year name video (on, price in credits) exist and are editable now; their branches read them when they merge.
+
+1. **Storage: Postgres, not Redis.** One append-only table, `commerce_settings_versions` (migration 0047). Each save inserts the next version; the newest is in force; `UNIQUE(version)` turns two owners saving from the same base into a 409, not a lost write. Money settings must survive `FLUSHDB` and eviction (ADMIN_PANEL_PLAN §8.2), which the music and rail switches, as Redis keys, do not.
+2. **Env fallback, key by key.** A version stores only the keys an operator has set. An absent key keeps using the reading process's env value, so this release changes nothing until somebody saves. A stored value that is the wrong type or out of bounds falls back to env for that key and logs an ERROR. Write bounds: prices 1 000 to 1 000 000 soʻm in whole soʻm; credits 0 to 5; daily cap 1 to 10 000. A price can therefore never resolve to 0.
+3. **Propagation: a 10-second TTL per process.** The bot, worker and webapi each hold one `CommerceSettingsReader`. A cache hit costs nothing. On a database error a process keeps its last good snapshot, or with none its env values, and never falls back to free. The admin process reads fresh on every request. There is no pub/sub: a change reaches every process within about 10 seconds, and the panel says so.
+4. **One point of sale.** The live price is read when the customer presses pay (`CheckoutService.start`) and becomes the payment intent's amount. Rahmat, Payme and checkout.uz already charge and settle by the intent, so no rail code changes. An intent already open keeps its amount until it expires. The render gate's amount only authorises a credit, not money, and stays on env.
+5. **The postcard and name-video switches are AND-gated with boot-time wiring.** An override can switch a wired feature off, never turn on a feature the host did not wire (`overlay_settings`). A name-video price above 0 keeps name videos off until paid name videos ship (NEW_YEAR_NAME_VIDEO_SPEC §2.4), and the panel warns about it.
+6. **Welcome gift rules.** One ledger grant per Telegram account for ever, key `grant:welcome:{telegram_user_id}`, reason `welcome_grant` (promotional liability, never revenue). It is claimed on the bot's first language choice, on web sign-in and on Mini App sign-in, all through one function. Only accounts whose `users` row was created after the switch was last turned on qualify; blocked accounts and accounts with any ledger history are excluded; a soft per-UTC-day cap (default 300) bounds it. `/forget` keeps the idempotency key, so erasing an account cannot replay the gift; toggling the switch or changing N never re-gifts anyone.
+7. **Who may change it.** Reading is every role. Saving is the owner only, with a step-up (`commerce.write` on the subject `commerce`), a reason code, a base version and one `CONFIG_COMMIT` audit row naming the changed keys and the version. `CONFIG_WRITE` is not used: its FRESH cell (max age 0) cannot be satisfied by the panel's two-request step-up flow.
+
+**Risk accepted.** The owner asked for the welcome gift on 2026-12-09, knowing that one person can open several Telegram accounts and collect it on each. That multi-account abuse risk is accepted. It is bounded by the per-day cap, N ≤ 5, and the "new accounts only" rule, and it is not eliminated. The gift ships **off**, so it costs nothing until the owner switches it on in the panel.
+
+**Reasoning.** Prices changed by editing three env files by hand and restarting (webapi.env is mirrored by hand), and the panel's Finances card was blank whenever the mirror was missing. A database row closes both: one source of truth, readable by every process, auditable, and versioned so "what did a song cost on 3 March?" has an answer.
+
+**Fallback.** Downgrade migration 0047: every process returns to its env values within 10 seconds, with the welcome gift off. To stop only the gift, switch it off in the panel; no gift is ever taken back.
+
+**Switch trigger.** Move to push invalidation (pub/sub) if a 10-second window between a price change and every process seeing it becomes a support problem. Tighten the welcome gift (phone verification, a lower cap) if `welcome_grant` rows per day approach the cap on days with no campaign, or if welcome credits are spent by accounts that never order again at a rate the owner considers abuse.
+
+**Cost.** One small table, one indexed read per process every 10 seconds, one ledger grant per new account while the gift is on.
+
+**Confidence.** HIGH on storage, bounds, fallback and audit (tested on SQLite and Postgres). MEDIUM on the welcome gift's abuse resistance: throwaway Telegram accounts remain the residual risk, bounded by the daily cap.
+
+**Reversibility.** CHEAP. Revert any key to its env default in the panel, or downgrade 0047. Credits already given stay given.
+
+**Known weaknesses.** (1) For up to 10 s after a save, processes can quote different prices; money stays correct because the intent's amount is charged and shown on the last screen before payment. (2) Until an operator saves a price, each process still uses its own env, so web and bot can disagree as they could before. (3) The SEO-prerendered price stays at the build's value until the next release. (4) Concurrent welcome claims can overshoot the daily cap by the number in flight. (5) The settings history has no retention clock; it holds no personal data.
 
 ---
 

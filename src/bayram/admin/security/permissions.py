@@ -150,6 +150,12 @@ class Permission(StrEnum):
     #: Repointing where every future ticket card lands. ADMIN and OWNER, **not** SUPPORT, and
     #: a plain ``W`` with no step-up — see the matrix note, which argues both halves.
     SUPPORT_GROUP_WRITE = "support.group.write"
+    #: Managing runtime configuration (e.g. music generation provider switch). OWNER only.
+    CONFIG_MANAGE = "config.manage"
+    #: Saving the commerce settings — prices, sale switches, the welcome gift (D34). The
+    #: step-up half of a pair whose role half is ``CONFIG_MANAGE`` on the router. See the
+    #: matrix note beside it.
+    COMMERCE_WRITE = "commerce.write"
 
 
 class StepUpAction(StrEnum):
@@ -179,6 +185,10 @@ class StepUpAction(StrEnum):
     ORDER_EVIDENCE_EXPORT = "order.evidence_export"
     AUDIT_EXPORT = "audit.export"
     ADMIN_MANAGE = "admin.manage"
+    #: Its own action for the reason ``CREDIT_GRANT`` is: a step-up collected to comp one
+    #: customer must not also authorise changing what every customer pays. The subject is the
+    #: fixed string ``commerce`` — there is one settings document, not one per product.
+    COMMERCE_WRITE = "commerce.write"
 
 
 class StepUpRequirement(StrEnum):
@@ -656,6 +666,23 @@ RBAC_MATRIX: Final[Mapping[Permission, Mapping[AdminRole, Grant]]] = MappingProx
         # ``SUPPORT_GROUP_SELECT`` step-up enforced in the handler on the chat id it has read,
         # with this row left on the router — and NEVER adding a step-up here.
         Permission.SUPPORT_GROUP_WRITE: _row(admin=_W, owner=_W),
+        # ── Runtime configuration management (e.g. music generation provider switch). ──
+        # OWNER only, and a plain W with no step-up so it is safe as a router-level guard.
+        Permission.CONFIG_MANAGE: _row(owner=_W),
+        # ── The commerce settings (D34): prices, sale switches and the welcome gift. ──────
+        # OWNER only, and a ``W+S`` cell enforced in the handler on the subject ``commerce``,
+        # with ``CONFIG_MANAGE`` (plain W) as the router guard — the CREDIT_GRANT /
+        # CREDIT_GRANT_WRITE split, for the router-guard reason argued at length above.
+        #
+        # **Not ``CONFIG_WRITE``, although that is §12.2's row for "runtime config".** Its cell
+        # is ``_WSF``: FRESH, ``STEP_UP_FRESH_MAX_AGE_S = 0``, which only a grant minted by the
+        # deciding request itself satisfies. The SPA's flow is two requests — ``/auth/step-up``
+        # then the replayed save — so a FRESH cell answers ``STEP_UP_REQUIRED`` to a correctly
+        # re-authenticated owner for ever, and no route in this package uses it. The ordinary
+        # step-up grace is the strength chosen for money settings: owner-only, a password typed
+        # minutes ago for this action on this subject, a reason code, a base version and a
+        # tamper-evident audit row per save.
+        Permission.COMMERCE_WRITE: _row(owner=_WS),
     }
 )
 
@@ -687,6 +714,7 @@ STEP_UP_ACTIONS: Final[Mapping[Permission, StepUpAction]] = MappingProxyType(
         Permission.ORDER_EVIDENCE_EXPORT: StepUpAction.ORDER_EVIDENCE_EXPORT,
         Permission.AUDIT_EXPORT: StepUpAction.AUDIT_EXPORT,
         Permission.ADMIN_MANAGE: StepUpAction.ADMIN_MANAGE,
+        Permission.COMMERCE_WRITE: StepUpAction.COMMERCE_WRITE,
     }
 )
 

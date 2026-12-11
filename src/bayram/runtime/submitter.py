@@ -11,6 +11,14 @@ repository by design.
 * :class:`InProcessOrderSubmitter` runs the job as a background task in the bot process.
   It exists so the whole product can be demonstrated with no Redis and no worker — one
   command, one terminal — and it is refused outright in production.
+
+**Where the kit goes is the target** (WEB_AND_MINI_APP_BUILD_PLAN §4.3 item 5):
+``submit(order, target=TelegramTarget(chat_id, progress_message_id))`` queues the bot's
+``generate_and_deliver``; ``submit(order, target=LibraryTarget())`` queues
+``deliver_to_library``. Both use the same ``job_id_for(order.id)``, so two submits for one
+order collapse into one job whichever surface made them. The bot's original call shape,
+``submit(order, chat_id=…, progress_message_id=…)``, still works and means a
+:class:`TelegramTarget` — the ``bayram.bot.ports.OrderSubmitter`` protocol is unchanged.
 """
 
 from __future__ import annotations
@@ -25,9 +33,19 @@ from arq import ArqRedis
 from bayram.contracts import Err, KitRepository, Order, Result, err, ok
 from bayram.errors import ConfigError, StorageError
 from bayram.logging import get_logger
-from bayram.pipeline.worker import KIT_JOB_NAME, job_id_for
+from bayram.pipeline.worker import KIT_JOB_NAME, LIBRARY_JOB_NAME, job_id_for
+from bayram.runtime.render.targets import LibraryTarget, RenderTarget, TelegramTarget
 
-__all__ = ["ArqOrderSubmitter", "InProcessOrderSubmitter", "JobRunner"]
+__all__ = [
+    "ArqOrderSubmitter",
+    "InProcessOrderSubmitter",
+    "JobRunner",
+    "LibraryJobRunner",
+    "LibraryTarget",
+    "RenderTarget",
+    "TelegramTarget",
+    "resolve_target",
+]
 
 _LOG = get_logger(__name__)
 
@@ -36,6 +54,30 @@ _INLINE_HANDLE: Final[str] = "inline"
 
 #: ``(order_id, chat_id, progress_message_id) -> None``. What the queue would have called.
 type JobRunner = Callable[[str, int, int], Awaitable[None]]
+
+#: ``(order_id) -> None``. What the queue would have called for a :class:`LibraryTarget`.
+type LibraryJobRunner = Callable[[str], Awaitable[None]]
+
+
+def resolve_target(
+    *,
+    target: RenderTarget | None,
+    chat_id: int | None,
+    progress_message_id: int | None,
+) -> RenderTarget:
+    """One target from either call shape. Mixing the two, or half of the old one, is a bug.
+
+    Raises ``TypeError`` — a programming error at the call site, like a wrong keyword, and not
+    a run-time failure a customer could cause.
+    """
+    legacy = (chat_id, progress_message_id)
+    if target is not None:
+        if legacy != (None, None):
+            raise TypeError("submit() takes either target= or chat_id/progress_message_id")
+        return target
+    if chat_id is None or progress_message_id is None:
+        raise TypeError("submit() needs target=, or both chat_id and progress_message_id")
+    return TelegramTarget(chat_id=chat_id, progress_message_id=progress_message_id)
 
 
 async def _persist(repository: KitRepository, order: Order) -> Result[Order]:
@@ -53,20 +95,35 @@ class ArqOrderSubmitter:
         self._redis = redis
         self._repository = repository
 
-    async def submit(self, order: Order, *, chat_id: int, progress_message_id: int) -> Result[str]:
+    async def submit(
+        self,
+        order: Order,
+        *,
+        target: RenderTarget | None = None,
+        chat_id: int | None = None,
+        progress_message_id: int | None = None,
+    ) -> Result[str]:
+        resolved = resolve_target(
+            target=target, chat_id=chat_id, progress_message_id=progress_message_id
+        )
         created = await _persist(self._repository, order)
         if isinstance(created, Err):
             return created
 
+        # ONE job id for every target, so a bot job and a library job for the same order
+        # collapse into whichever was queued first (WEB_AND_MINI_APP_BUILD_PLAN §4.3 item 1).
         job_id = job_id_for(order.id)
         try:
-            job = await self._redis.enqueue_job(
-                KIT_JOB_NAME,
-                str(order.id),
-                chat_id,
-                progress_message_id,
-                _job_id=job_id,
-            )
+            if isinstance(resolved, TelegramTarget):
+                job = await self._redis.enqueue_job(
+                    KIT_JOB_NAME,
+                    str(order.id),
+                    resolved.chat_id,
+                    resolved.progress_message_id,
+                    _job_id=job_id,
+                )
+            else:
+                job = await self._redis.enqueue_job(LIBRARY_JOB_NAME, str(order.id), _job_id=job_id)
         except (TimeoutError, OSError) as exc:
             return err(
                 StorageError(
@@ -95,6 +152,7 @@ class InProcessOrderSubmitter:
         runner: JobRunner,
         *,
         is_production: bool = False,
+        library_runner: LibraryJobRunner | None = None,
     ) -> None:
         if is_production:
             raise ConfigError(
@@ -104,21 +162,44 @@ class InProcessOrderSubmitter:
             )
         self._repository = repository
         self._runner = runner
+        self._library_runner = library_runner
         self._tasks: set[asyncio.Task[None]] = set()
 
     @property
     def in_flight(self) -> int:
         return len(self._tasks)
 
-    async def submit(self, order: Order, *, chat_id: int, progress_message_id: int) -> Result[str]:
+    async def submit(
+        self,
+        order: Order,
+        *,
+        target: RenderTarget | None = None,
+        chat_id: int | None = None,
+        progress_message_id: int | None = None,
+    ) -> Result[str]:
+        resolved = resolve_target(
+            target=target, chat_id=chat_id, progress_message_id=progress_message_id
+        )
+        if isinstance(resolved, LibraryTarget) and self._library_runner is None:
+            # Refused BEFORE the write: a persisted order nobody will ever run is worse than
+            # an honest refusal the caller can report.
+            return err(
+                ConfigError(
+                    "the in-process submitter was built without a library runner",
+                    context={"order_id": str(order.id)},
+                )
+            )
         created = await _persist(self._repository, order)
         if isinstance(created, Err):
             return created
 
-        task = asyncio.create_task(
-            self._run(order.id, chat_id, progress_message_id),
-            name=f"{KIT_JOB_NAME}:{order.id}",
-        )
+        if isinstance(resolved, TelegramTarget):
+            run = self._run(order.id, resolved.chat_id, resolved.progress_message_id)
+            name = f"{KIT_JOB_NAME}:{order.id}"
+        else:
+            run = self._run_library(order.id)
+            name = f"{LIBRARY_JOB_NAME}:{order.id}"
+        task = asyncio.create_task(run, name=name)
         # Held so the loop cannot garbage-collect a running task mid-flight, and
         # discarded on completion so the set does not grow for the life of the process.
         self._tasks.add(task)
@@ -139,3 +220,13 @@ class InProcessOrderSubmitter:
                 "in-process job failed",
                 extra={"order_id": str(order_id), "chat_id": chat_id},
             )
+
+    async def _run_library(self, order_id: UUID) -> None:
+        """:meth:`_run`'s twin for a :class:`LibraryTarget`. Logs every failure in full."""
+        runner = self._library_runner
+        if runner is None:  # refused in ``submit``; kept so the type checker can see it
+            return
+        try:
+            await runner(str(order_id))
+        except Exception:
+            _LOG.exception("in-process library job failed", extra={"order_id": str(order_id)})

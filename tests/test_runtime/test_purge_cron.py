@@ -472,6 +472,8 @@ def test_the_new_container_field_is_optional_at_every_construction_site() -> Non
     # Arrange / Act
     declared = {field.name: field for field in fields(AppContainer)}
 
-    # Assert: last in the signature, and optional when it gets there.
-    assert list(declared)[-1] == "profiles"
+    # Assert: at the tail of the signature, and optional when it gets there. ``commerce``
+    # (the live commerce-settings reader, DECISIONS.md D34) followed ``profiles`` there.
+    assert list(declared)[-2:] == ["profiles", "commerce"]
     assert declared["profiles"].default is None
+    assert declared["commerce"].default is None

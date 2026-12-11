@@ -15,7 +15,7 @@
  * store; there is no route that serves it to this panel and `mediaFileId` is worker-owned and
  * never published. So the preview states that an image is attached and which key it is, and the
  * caption ceiling underneath (1 024, not 4 096) is the part that actually changes what can be
- * sent.
+ * sent. A video (BROADCAST_SPEC §2.4) is the same kind of placeholder, for the same reason.
  */
 
 import type { JSX, ReactNode } from "react";
@@ -36,6 +36,7 @@ export function MessagePreview({ body, language }: MessagePreviewProps): JSX.Ele
   const { t } = useI18n();
   const scan = scanBody(body.text);
   const mediaKey = body.mediaStorageKey.trim();
+  const videoKey = body.videoStorageKey.trim();
   const buttonLabel = body.buttonLabel.trim();
   const buttonUrl = body.buttonUrl.trim();
 
@@ -51,6 +52,11 @@ export function MessagePreview({ body, language }: MessagePreviewProps): JSX.Ele
         {mediaKey === "" ? null : (
           <p className="m-0 rounded-field border border-dashed border-stroke px-3 py-4 text-center text-[12px] text-ink-400">
             {t("broadcasts.wizard.message.previewImage", { key: mediaKey })}
+          </p>
+        )}
+        {videoKey === "" ? null : (
+          <p className="m-0 rounded-field border border-dashed border-stroke px-3 py-4 text-center text-[12px] text-ink-400">
+            {t("broadcasts.wizard.message.previewVideo", { key: videoKey })}
           </p>
         )}
 

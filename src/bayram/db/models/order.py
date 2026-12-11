@@ -14,7 +14,7 @@ from uuid import UUID
 import sqlalchemy as sa
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from bayram.contracts import OrderState
+from bayram.contracts import OrderState, SaleChannel
 from bayram.db.base import Base, TimestampMixin, UtcDateTime, enum_type
 
 if TYPE_CHECKING:
@@ -83,6 +83,22 @@ class OrderRow(TimestampMixin, Base):
     delivered_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True, index=True)
     failed_reason: Mapped[str | None] = mapped_column(
         sa.String(FAILED_REASON_LENGTH), nullable=True
+    )
+    #: The surface the order was placed on (revision 0041, WEB_AND_MINI_APP_BUILD_PLAN §4.4).
+    #: NOT NULL with a server default of ``bot``: every order before the column was the bot's.
+    channel: Mapped[SaleChannel] = mapped_column(
+        enum_type(SaleChannel),
+        nullable=False,
+        default=SaleChannel.BOT,
+        server_default=SaleChannel.BOT.value,
+    )
+    #: The marketing touch this order is credited to, when one is known. ``ON DELETE SET
+    #: NULL``: an attribution row may be pruned without taking the order's history with it.
+    attribution_id: Mapped[UUID | None] = mapped_column(
+        sa.Uuid,
+        sa.ForeignKey("channel_attributions.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
     )
 
     brief: Mapped[BriefRow | None] = relationship(

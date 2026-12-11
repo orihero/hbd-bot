@@ -49,7 +49,7 @@ is absent from the bytes rather than withheld by a renderer.
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from datetime import datetime
 from typing import Annotated, Final
 from uuid import UUID
@@ -57,6 +57,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query
 
 from bayram.admin import audit_sink
+from bayram.admin.container import AdminContainer
 from bayram.admin.deps import (
     API_PREFIX,
     Admin,
@@ -69,6 +70,7 @@ from bayram.admin.deps import (
 from bayram.admin.errors import AdminErrorCode, AdminProblem, ProblemError, problem, unwrap
 from bayram.admin.schemas.actions import ReasonedRequest
 from bayram.admin.schemas.broadcasts import (
+    BroadcastBodyInput,
     BroadcastCreateRequest,
     BroadcastDetailView,
     BroadcastRecipientsPage,
@@ -89,7 +91,13 @@ from bayram.admin.security.permissions import Permission, StepUpAction
 from bayram.admin.security.tokens import sha256_hex
 from bayram.admin.serializers.redaction import mask_telegram_user_id
 from bayram.admin.window import resolve_window
-from bayram.contracts import BroadcastKind, BroadcastRecipientState, BroadcastState, Language
+from bayram.contracts import (
+    BroadcastKind,
+    BroadcastRecipientState,
+    BroadcastState,
+    Language,
+    is_err,
+)
 from bayram.db.admin.audit import AuditEntry
 from bayram.db.admin.broadcasts import (
     BroadcastFilters,
@@ -119,7 +127,8 @@ from bayram.db.broadcasts import pause as pause_broadcast
 from bayram.db.broadcasts import resume as resume_broadcast
 from bayram.db.enums import AuditAction, AuditReasonCode
 from bayram.db.models.admin_audit import ACTOR_USERNAME_LENGTH, AuditOutcome
-from bayram.errors import ErrorCode, StorageError
+from bayram.db.models.broadcast_body import TELEGRAM_BOT_UPLOAD_BYTES
+from bayram.errors import ErrorCode, NotFoundError, StorageError
 
 __all__ = [
     "BROADCASTS_PATH",
@@ -392,11 +401,16 @@ def build_broadcast_actions_router() -> APIRouter:
         entry and the enqueue, so the instant the segment was evaluated at is the instant
         every chunk of the expansion will compile it against.
         """
+        await _refuse_unsendable_videos(container, body.bodies)
         now = utc_now()
         compiled = unwrap(
             compile_segment(to_segment(body.segment), now=now, capabilities=segment_capabilities())
         )
-        audience_size = await count_segment_exactly(db, filters=UserFilters(segment=compiled))
+        # The same reachable population ``expand_chunk`` walks: web-only accounts have no bot
+        # chat and are in no campaign (WEB_AND_MINI_APP_BUILD_PLAN §4.4).
+        audience_size = await count_segment_exactly(
+            db, filters=UserFilters(segment=compiled, bot_chat_only=True)
+        )
         _refuse_on_drift(
             body.expected_audience_size,
             audience_size,
@@ -418,6 +432,7 @@ def build_broadcast_actions_router() -> APIRouter:
                         media_storage_key=item.media_storage_key,
                         button_label=item.button_label,
                         button_url=item.button_url,
+                        video_storage_key=item.video_storage_key,
                     )
                     for item in body.bodies
                 ),
@@ -463,6 +478,7 @@ def build_broadcast_actions_router() -> APIRouter:
         send job runs in another process and the gap between a ``SELECT`` and an ``UPDATE`` is
         exactly long enough for the first message to leave under the old text.
         """
+        await _refuse_unsendable_videos(container, body.bodies)
         now = utc_now()
         detail = await _found(db, broadcast_id)
         accepted = await revise_broadcast(
@@ -476,6 +492,7 @@ def build_broadcast_actions_router() -> APIRouter:
                     media_storage_key=item.media_storage_key,
                     button_label=item.button_label,
                     button_url=item.button_url,
+                    video_storage_key=item.video_storage_key,
                 )
                 for item in body.bodies
             ],
@@ -820,6 +837,47 @@ def _refuse_on_drift(expected: int | None, actual: int, *, tolerance: float) -> 
             details={"expectedAudienceSize": expected, "audienceSize": actual},
         )
     )
+
+
+async def _refuse_unsendable_videos(
+    container: AdminContainer, bodies: Sequence[BroadcastBodyInput]
+) -> None:
+    """Refuse a body whose video is missing from the object store or too big for a bot.
+
+    ``BROADCAST_SPEC §2.4``. Here rather than in
+    :class:`~bayram.admin.schemas.broadcasts.BroadcastBodyInput` because it is I/O: the size is
+    the stored object's, read with :meth:`~bayram.contracts.Storage.size`, which only stats the
+    file and so works on the panel's read-only mount of the archive. Called before anything is
+    compiled, counted or written, so a refusal costs the database nothing.
+
+    A missing file is a 422 naming the language and never the ``NotFoundError`` itself, which
+    the shared table renders as a 404 that would read as "no such campaign". Any other storage
+    failure is the 503 it already is. 50 MB is Telegram's ceiling on a bot upload; past it the
+    first ``sendVideo`` of every language would be refused and the campaign would fail whole.
+    """
+    for item in bodies:
+        key = item.video_storage_key
+        if key is None:
+            continue
+        size = await container.storage.size(key)
+        if is_err(size):
+            if isinstance(size.error, NotFoundError):
+                raise ProblemError(
+                    AdminProblem(
+                        code=ErrorCode.INVALID_INPUT,
+                        message="the video key names no stored file",
+                        details={"language": item.language.value},
+                    )
+                )
+            raise ProblemError(size.error)
+        if size.value > TELEGRAM_BOT_UPLOAD_BYTES:
+            raise ProblemError(
+                AdminProblem(
+                    code=ErrorCode.INVALID_INPUT,
+                    message="the video is larger than the 50 MB a bot may upload",
+                    details={"language": item.language.value, "sizeBytes": size.value},
+                )
+            )
 
 
 def _entry(

@@ -1,0 +1,55 @@
+/* The 404 page: language-neutral, so one prerendered file serves every reader. */
+.page {
+  flex: 1;
+  width: 100%;
+  max-width: var(--content-max);
+  margin: 0 auto;
+  padding: var(--space-8) var(--gutter);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-5);
+}
+
+.robot {
+  border-radius: 50%;
+}
+
+.code {
+  margin: 0;
+  font-size: clamp(3rem, 12vw, 5rem);
+  line-height: 1;
+  font-weight: 900;
+  color: var(--color-accent);
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.title {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 900;
+}
+
+.body {
+  margin: 0;
+  color: var(--color-text-muted);
+}
+
+.home {
+  font-weight: 800;
+  color: var(--color-accent-text);
+}

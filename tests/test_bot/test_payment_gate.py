@@ -99,8 +99,9 @@ async def test_the_gate_is_told_which_telegram_user_is_paying(
     A provider that meters or blocks per person is handed ``telegram_user_id`` and nothing
     else that names a human; passing the wrong one — or a plausible-looking id re-derived
     from somewhere other than the tap — would charge one customer for another's song with
-    no symptom at all. ``_build_order`` sets it from ``callback.from_user.id``, and this
-    asserts the gate receives exactly that.
+    no symptom at all. ``app.ordering.service.build_order`` sets it from the ``Account``
+    that Confirm builds out of ``callback.from_user.id``, and this asserts the gate receives
+    exactly that.
     """
     # Arrange
     payment = RecordingPaymentProvider()

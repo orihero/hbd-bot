@@ -177,6 +177,8 @@ export interface NavTranslations {
     readonly broadcasts: string;
     /** The ticket queue. One rail entry, last above the rule, after Campaigns. */
     readonly support: string;
+    /** Sales & promotions (DECISIONS.md D34). First below the rule, above Audit. */
+    readonly config: string;
     readonly audit: string;
     readonly admins: string;
   };
@@ -395,6 +397,20 @@ export interface DashboardTranslations {
     readonly pollerFreshness: { readonly title: string };
     readonly songConsumption: { readonly title: string };
     readonly costProvenance: { readonly title: string };
+    readonly channels: {
+      readonly heading: string;
+      readonly subtitle: string;
+      readonly emptyTitle: string;
+      readonly emptyMessage: string;
+      readonly colChannel: string;
+      readonly colClicks: string;
+      readonly colNewUsers: string;
+      readonly colOnboarded: string;
+      readonly colOrders: string;
+      readonly colPaying: string;
+      readonly colRevenue: string;
+      readonly colConversion: string;
+    };
   };
   /** A failed read, as something an operator can act on. `{subject}` is one of the above. */
   readonly note: {
@@ -413,6 +429,21 @@ export interface DashboardTranslations {
     readonly unavailable: string;
     readonly notPolled: string;
     readonly notPolledTitle: string;
+  };
+  /**
+   * Gemini (Lyria) spend on Finances. Google has no balance API, so these are our own metered
+   * spend at a flat per-request price — every figure is an estimate and the words must say so.
+   */
+  readonly gemini: {
+    readonly heading: string;
+    readonly monthLabel: string;
+    /** `{songs}` priced calls this month · `{today}` spent today. */
+    readonly monthSub: string;
+    readonly outOfCredit: string;
+    readonly estimateHint: string;
+    /** `{period}` is the figure picker's own word for the window. */
+    readonly spendLabel: string;
+    readonly notPriced: string;
   };
   readonly fx: {
     /* `unavailable` and `noRate` were here: the header now prints no rate rather than a
@@ -731,6 +762,7 @@ export interface UsersTranslations {
     readonly firstOrder: string;
     readonly lastOrder: string;
     readonly wizardSession: string;
+    readonly acquisitionChannel: string;
   };
   /** The identity panel's field notes, each one a fact the masked value cannot carry. */
   /** The three readings of `isProfilePresent`, and what each one can and cannot claim. */
@@ -750,6 +782,7 @@ export interface UsersTranslations {
     readonly username: string;
     readonly phone: string;
     readonly phoneShared: string;
+    readonly acquisitionChannel: string;
   };
   /** The orders panel, which pages a customer's own orders. */
   readonly ordersPanel: {
@@ -1342,6 +1375,7 @@ export interface RevealTranslations {
     readonly auditExport: string;
     readonly adminManage: string;
     readonly broadcastSend: string;
+    readonly commerceWrite: string;
   };
   readonly reasons: {
     readonly customerRequest: string;
@@ -1877,6 +1911,9 @@ export interface BroadcastsTranslations {
       readonly imageCached: string;
       readonly imageNotCached: string;
       readonly noImage: string;
+      readonly video: string;
+      readonly videoCached: string;
+      readonly videoNotCached: string;
       readonly button: string;
       readonly noButton: string;
       readonly none: string;
@@ -2024,6 +2061,10 @@ export interface BroadcastsTranslations {
       readonly markupHint: string;
       readonly imageLabel: string;
       readonly imageHint: string;
+      readonly videoLabel: string;
+      readonly videoHint: string;
+      /** Why one attachment field is disabled: the other one is filled. */
+      readonly videoExclusiveHint: string;
       readonly buttonLabelLabel: string;
       readonly buttonHint: string;
       readonly buttonUrlLabel: string;
@@ -2033,6 +2074,7 @@ export interface BroadcastsTranslations {
       readonly previewAria: string;
       readonly previewEmpty: string;
       readonly previewImage: string;
+      readonly previewVideo: string;
       readonly previewSpoiler: string;
       readonly previewUnparsed: string;
       readonly incomplete: string;
@@ -2052,6 +2094,8 @@ export interface BroadcastsTranslations {
         readonly badUrl: string;
         readonly buttonPair: string;
         readonly badStorageKey: string;
+        readonly bothMedia: string;
+        readonly badVideoKey: string;
       };
       readonly testSend: {
         readonly action: string;
@@ -2332,6 +2376,39 @@ export interface BillingTranslations {
     readonly resumePending: string;
     readonly reasonLabel: string;
     readonly reasonHint: string;
+  };
+  /**
+   * The owner's per-rail sale switch (DECISIONS.md D28). Rail names are brands and stay
+   * untranslated, but they live here so the panel holds no literal copy at all.
+   */
+  readonly rails: {
+    readonly heading: string;
+    readonly names: {
+      readonly rhmt: string;
+      readonly payme: string;
+      readonly checkoutuz: string;
+    };
+    readonly on: string;
+    readonly off: string;
+    readonly notWired: string;
+    readonly notWiredHint: string;
+    readonly wiredUnknownHint: string;
+    readonly turnOn: string;
+    readonly turnOff: string;
+    readonly turnOnAria: string;
+    readonly turnOffAria: string;
+    readonly offTitle: string;
+    readonly offBody: string;
+    readonly offLabel: string;
+    readonly offPending: string;
+    readonly onTitle: string;
+    readonly onBody: string;
+    readonly onLabel: string;
+    readonly onPending: string;
+    readonly reasonLabel: string;
+    readonly reasonHint: string;
+    readonly failedTitle: string;
+    readonly loadFailed: string;
   };
   readonly calls: {
     readonly title: string;
@@ -2734,6 +2811,106 @@ export interface SupportTranslations {
 }
 
 /* -------------------------------------------------------------------------- */
+/* Sales & promotions (DECISIONS.md D34)                                      */
+/* -------------------------------------------------------------------------- */
+
+interface CommerceProductCopy {
+  readonly title: string;
+  readonly body: string;
+}
+
+export interface CommerceTranslations {
+  readonly title: string;
+  readonly subtitle: string;
+  readonly neverSaved: string;
+  /** `{version}`, `{username}`, `{at}`. */
+  readonly lastSaved: string;
+  /** `{seconds}`. */
+  readonly ttlNote: string;
+  readonly openIntentsNote: string;
+  readonly readOnly: string;
+  readonly envUnknown: string;
+  readonly loadFailed: string;
+  readonly failedTitle: string;
+  readonly conflict: string;
+  /** `{version}`. */
+  readonly saved: string;
+  readonly prepared: string;
+  readonly preparedHint: string;
+  readonly wiringNote: string;
+  readonly namevideoPriceWarning: string;
+  readonly products: {
+    readonly song: CommerceProductCopy;
+    readonly postcard: CommerceProductCopy;
+    readonly namevideo: CommerceProductCopy;
+    readonly welcome: CommerceProductCopy;
+  };
+  readonly fields: {
+    readonly songPriceMinor: string;
+    readonly songSaleEnabled: string;
+    readonly postcardPriceMinor: string;
+    readonly postcardSaleEnabled: string;
+    readonly namevideoEnabled: string;
+    readonly namevideoPriceCredits: string;
+    readonly welcomeCreditsEnabled: string;
+    readonly welcomeCredits: string;
+    readonly welcomeDailyCap: string;
+  };
+  readonly inForce: string;
+  readonly envDefault: string;
+  readonly unknown: string;
+  readonly overridden: string;
+  readonly tracksDefault: string;
+  readonly unsaved: string;
+  readonly revert: string;
+  readonly undo: string;
+  readonly on: string;
+  readonly off: string;
+  readonly som: string;
+  /** `{min}`, `{max}`. */
+  readonly outOfRange: string;
+  readonly save: string;
+  /** `{count}`. */
+  readonly saveCount: string;
+  readonly discard: string;
+  readonly welcome: {
+    /** `{at}`. */
+    readonly since: string;
+    readonly neverOn: string;
+    /** `{count}`, `{cap}`. */
+    readonly grantedToday: string;
+    /** `{amount}`. */
+    readonly liability: string;
+    readonly liabilityUnknown: string;
+    readonly rules: string;
+  };
+  readonly dialog: {
+    readonly title: string;
+    /** `{seconds}`. */
+    readonly body: string;
+    /** `{count}`. */
+    readonly confirm: string;
+    readonly pending: string;
+    readonly reasonLabel: string;
+    readonly reasonHint: string;
+    readonly stepUpNote: string;
+    /** `{field}`, `{from}`, `{to}`. */
+    readonly changeLine: string;
+    /** `{value}`. */
+    readonly toDefault: string;
+  };
+  readonly history: {
+    readonly title: string;
+    readonly empty: string;
+    readonly version: string;
+    readonly when: string;
+    readonly by: string;
+    readonly reason: string;
+    readonly changed: string;
+  };
+}
+
+/* -------------------------------------------------------------------------- */
 /* Top-Level Canonical TranslationSchema                                      */
 /* -------------------------------------------------------------------------- */
 
@@ -2753,6 +2930,7 @@ export interface TranslationSchema {
   readonly broadcasts: BroadcastsTranslations;
   readonly billing: BillingTranslations;
   readonly support: SupportTranslations;
+  readonly commerce: CommerceTranslations;
 }
 
 /* -------------------------------------------------------------------------- */

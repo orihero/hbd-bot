@@ -61,6 +61,10 @@ coverage.xml
 # src/bayram/admin/static/, which `npm run build` writes; committing it would let the served
 # bundle drift from admin-dashboard/ with nothing to notice.
 src/bayram/admin/static/
+# The web + Mini App SPA's build output (webapp/ -> vite build), served by bayram.webapi.
+src/bayram/webapi/static/
+# Its prerender's server bundle (webapp/vite.config.ts SSR_OUT_DIR): a build step, never shipped.
+webapp/dist-ssr/
 admin-dashboard/coverage/
 
 # Editors / OS

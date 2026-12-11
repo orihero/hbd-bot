@@ -445,7 +445,7 @@ function BodyCard({
   readonly body: BroadcastBodyView;
   readonly t: Translate;
 }): JSX.Element {
-  const limit = broadcastBodyLimit(body.hasMedia);
+  const limit = broadcastBodyLimit(body.hasMedia || body.hasVideo);
   const isOverLimit = body.renderedLength > limit;
 
   return (
@@ -485,7 +485,13 @@ function BodyCard({
                   ? t("broadcasts.detail.body.imageCached")
                   : t("broadcasts.detail.body.imageNotCached")
               }`
-            : t("broadcasts.detail.body.noImage")}
+            : body.hasVideo
+              ? `${t("broadcasts.detail.body.video")} — ${
+                  body.isVideoCached
+                    ? t("broadcasts.detail.body.videoCached")
+                    : t("broadcasts.detail.body.videoNotCached")
+                }`
+              : t("broadcasts.detail.body.noImage")}
         </span>
         <span className="break-all">
           {body.buttonLabel !== null && body.buttonUrl !== null

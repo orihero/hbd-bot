@@ -8,14 +8,18 @@ fixed clock.
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from typing import Final
+from typing import TYPE_CHECKING, Final
 
+from bayram.app.erasure import ErasureArm
+from bayram.app.services import AppServices
 from bayram.bot.chatlog import ChatRecorder
 from bayram.bot.payment import DEFAULT_CURRENCY, FREE_AMOUNT_MINOR, NoopPaymentProvider
-from bayram.bot.ports import Clock, OrderSubmitter, SupportTicketEraser, utc_now
+from bayram.bot.ports import Clock, OrderReader, OrderSubmitter, SupportTicketEraser, utc_now
 from bayram.bot.pricing import Pricing
 from bayram.bot_chats import BotChatDirectory
+from bayram.channels import ChannelAttributionStore
 from bayram.checkout import (
     CheckoutProvider,
     PaymentIntentOpener,
@@ -31,6 +35,12 @@ from bayram.pipeline.ports import ContentWriter
 from bayram.support import SupportTicketStore
 from bayram.user_profiles import UserProfileStore
 
+if TYPE_CHECKING:
+    # Annotation-only: ``bayram.commerce.reader`` loads the DB stack, and the handlers that
+    # import this module are imported by tests that wire neither port.
+    from bayram.commerce.ports import WelcomeCreditClaimer
+    from bayram.commerce.reader import CommerceSettingsReader
+
 __all__ = ["BotDeps", "DEPS_KEY"]
 
 #: Workflow-data key. Also the handler parameter name, because aiogram injects by name.
@@ -40,6 +50,16 @@ DEPS_KEY: Final[str] = "deps"
 @dataclass(frozen=True, slots=True)
 class BotDeps:
     """Immutable handler dependencies.
+
+    **Two halves.** The DOMAIN half — the render gate and its quote, the meter, the lyric
+    budget, the profile store, the rail, the intent port, the purchase ledger, the price list
+    and the wired rails with their switch — is the application layer's
+    :class:`~bayram.app.services.AppServices` (WEB_AND_MINI_APP_BUILD_PLAN §4.5).
+    ``bayram.main`` builds it from the container and spreads it here with
+    :meth:`from_services`, and the handlers build their app-layer services back out of it
+    through :attr:`app_services`. The rest is the Telegram half: the queue, the writer, the
+    clock, and the stores only the bot process holds. The fields stay flat, by keyword and
+    defaulted, because the whole bot suite constructs ``BotDeps`` that way.
 
     ``content`` is required and has no default: the wizard writes the lyric itself now,
     because the customer approves it before anything is queued. The worker is handed a
@@ -85,7 +105,7 @@ class BotDeps:
     #: ``bayram.main`` passes ``container.credits`` here and ``container.payment`` — the plain
     #: no-op provider, NOT the credit-gated one — to ``payment`` above. That asymmetry is
     #: the design: the bot reads and refuses, the worker DEBITS. See
-    #: ``handlers.confirm._entitlement_refusal`` and ``runtime.container._render_gate``.
+    #: ``app.ordering.gates.entitlement_refusal`` and ``runtime.container._render_gate``.
     entitlements: EntitlementStore | None = None
     #: The daily lyric-write ceiling. A meter the bot genuinely WRITES to, and a separate
     #: seam from ``entitlements`` for exactly that reason: a lyric write is not a credit,
@@ -272,3 +292,146 @@ class BotDeps:
     #: half of the support feature is simply off — the ticket is still written, the customer is
     #: still answered and the panel board is still populated.
     bot_chats: BotChatDirectory | None = None
+    #: Records inbound traffic attribution from /start parameters. TRAILING and DEFAULTED.
+    channel_attributions: ChannelAttributionStore | None = None
+    #: THE RAILS THIS DEPLOYMENT WIRED, in the order the paywall draws them
+    #: (``bayram.checkout_rails.wired_rails``): ``()`` on a stub deployment, otherwise some
+    #: ordered subset of ``("rhmt", "payme", "checkoutuz")``. The first entry is the rail the
+    #: generic 💳/🌟 buttons reach, because ``CompositeCheckoutProvider`` sends a press that
+    #: names no rail to its first provider (``DECISIONS.md D28``).
+    #:
+    #: A VALUE resolved at the composition root and not re-derived from ``settings`` in a
+    #: handler, for the reason ``pricing`` gives: a handler that reached for ambient settings
+    #: is one no test can wire differently. It has to agree with the composite ``checkout``
+    #: above, and ``bayram.main`` builds both from the same list.
+    #:
+    #: TRAILING and DEFAULTED for the reason measured on ``profiles``. ``()`` reads as "the
+    #: stub", which is what every ``BotDeps`` built outside ``bayram.main`` is.
+    checkout_rails: tuple[str, ...] = ()
+    #: Reads the owner's per-rail sale switch (``bayram.checkout_rails.read_rail_enabled``).
+    #: ``None`` means no switch is wired and every wired rail sells. Read ONLY to decide which
+    #: price buttons to draw; the rails themselves read the same switch inside ``charge`` so a
+    #: button drawn before the owner flipped it still cannot sell (``DECISIONS.md D28``).
+    #: TRAILING and DEFAULTED.
+    rail_enabled_reader: Callable[[str], Awaitable[bool]] | None = None
+    #: Reads past orders to enable editing finished songs. TRAILING and DEFAULTED.
+    order_reader: OrderReader | None = None
+    #: The web surface's ``/forget`` arms — web drafts, web sessions, share links
+    #: (WEB_AND_MINI_APP_BUILD_PLAN §4.4). A customer may have used the website, so the bot's
+    #: ``/forget`` erases what the web holds too. ``()`` (every ``BotDeps`` built outside
+    #: ``bayram.main``) reaches none of those tables. TRAILING and DEFAULTED.
+    erasure_arms: tuple[ErasureArm, ...] = ()
+    #: The operator's LIVE commerce settings — the song price and its sale switch, edited in
+    #: the admin panel (``DECISIONS.md D34``) — behind a per-process TTL cache. Read once per
+    #: press through :meth:`live_pricing`; never cached on this frozen container, which is why
+    #: ``pricing`` above is now only the boot-time fallback. ``None`` (every ``BotDeps`` built
+    #: outside ``bayram.main``) prices from ``pricing`` exactly as before. TRAILING and
+    #: DEFAULTED.
+    commerce: CommerceSettingsReader | None = None
+    #: Grants the new-user welcome credits on the first language choice (``DECISIONS.md D34``).
+    #: ``None`` means no welcome gift is ever claimed from the bot. TRAILING and DEFAULTED.
+    welcome_credits: WelcomeCreditClaimer | None = None
+
+    @classmethod
+    def from_services(
+        cls,
+        services: AppServices,
+        *,
+        settings: Settings,
+        submitter: OrderSubmitter,
+        content: ContentWriter,
+        clock: Clock = utc_now,
+        bot_blocks: BotBlockRecorder | None = None,
+        chat_recorder: ChatRecorder | None = None,
+        support: SupportTicketStore | None = None,
+        support_erasure: SupportTicketEraser | None = None,
+        bot_chats: BotChatDirectory | None = None,
+        channel_attributions: ChannelAttributionStore | None = None,
+        order_reader: OrderReader | None = None,
+        erasure_arms: tuple[ErasureArm, ...] = (),
+        welcome_credits: WelcomeCreditClaimer | None = None,
+    ) -> BotDeps:
+        """The bot's dependencies: the domain half from ``services``, the Telegram half given.
+
+        ``settings`` is passed separately because the bot holds the whole :class:`Settings`
+        while the bundle carries only its :class:`~bayram.config.DomainSettings` half; they
+        are the same object at the composition root.
+        """
+        return cls(
+            settings=settings,
+            submitter=submitter,
+            content=content,
+            payment=services.payment,
+            clock=clock,
+            amount_minor=services.amount_minor,
+            currency=services.currency,
+            entitlements=services.credits,
+            lyric_budget=services.lyric_budget,
+            profiles=services.profiles,
+            checkout=services.checkout,
+            purchases=services.purchases,
+            pricing=services.pricing,
+            bot_blocks=bot_blocks,
+            chat_recorder=chat_recorder,
+            intents=services.intents,
+            support=support,
+            support_erasure=support_erasure,
+            bot_chats=bot_chats,
+            channel_attributions=channel_attributions,
+            checkout_rails=services.checkout_rails,
+            rail_enabled_reader=services.rail_enabled,
+            order_reader=order_reader,
+            erasure_arms=erasure_arms,
+            commerce=services.commerce,
+            welcome_credits=welcome_credits,
+        )
+
+    @property
+    def app_services(self) -> AppServices:
+        """The domain half of these deps, as the application layer's bundle.
+
+        Built on every read from the fields above — not stored — so a test that swaps a port
+        on ``deps`` with ``dataclasses.replace`` is honoured by every service a handler builds.
+        """
+        return AppServices(
+            settings=self.settings,
+            payment=self.payment,
+            checkout=self.checkout,
+            amount_minor=self.amount_minor,
+            currency=self.currency,
+            pricing=self.pricing,
+            credits=self.entitlements,
+            lyric_budget=self.lyric_budget,
+            profiles=self.profiles,
+            purchases=self.purchases,
+            intents=self.intents,
+            checkout_rails=self.checkout_rails,
+            rail_enabled=self.rail_enabled_reader,
+            commerce=self.commerce,
+        )
+
+    async def live_pricing(self) -> Pricing | None:
+        """What a checkout quotes RIGHT NOW, or ``None`` when this deployment does not sell.
+
+        ``AppServices.live_pricing`` over these deps: the boot-time ``pricing`` when no
+        commerce reader is wired, otherwise the env catalogue overlaid with the operator's
+        live settings. Never raises — the reader serves the last good snapshot, then env.
+        """
+        return await self.app_services.live_pricing()
+
+    async def enabled_rails(self) -> tuple[str, ...]:
+        """The wired rails the owner's switch currently allows, in wired order.
+
+        Fails OPEN, like the switch itself and like the Payme pause: no reader, or a reader
+        that raises, answers every wired rail. Failing closed would take the whole paywall
+        off the screen on a Redis blip, and a button drawn for a rail that has in fact been
+        switched off is harmless — that rail refuses inside ``charge`` with its own copy.
+        """
+        reader = self.rail_enabled_reader
+        if reader is None or not self.checkout_rails:
+            return self.checkout_rails
+        try:
+            allowed = [rail for rail in self.checkout_rails if await reader(rail)]
+        except Exception:
+            return self.checkout_rails
+        return tuple(allowed)

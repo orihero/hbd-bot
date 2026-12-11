@@ -63,6 +63,8 @@ export const PATH = {
   railIntents: "/billing/intents",
   /** The router's PATTERN. Never navigate to this — call `intentDetailPath`. */
   railIntentDetail: "/billing/intents/:intentId",
+  /** Sales & promotions: prices, sale switches and the welcome gift (DECISIONS.md D34). */
+  config: "/config",
   audit: "/audit",
   admins: "/admins",
 } as const;

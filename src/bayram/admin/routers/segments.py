@@ -179,7 +179,10 @@ def build_segments_router() -> APIRouter:
 
         No ``?limit=`` and no cursor: there is nothing here to page.
         """
-        filters = UserFilters(segment=compiled_segment(segment, now=utc_now()))
+        # Only accounts with a real bot chat: this count is the ``expectedAudienceSize`` the
+        # create endpoint recounts with the same filter, and ``expand_chunk`` walks the same
+        # population (WEB_AND_MINI_APP_BUILD_PLAN §4.4).
+        filters = UserFilters(segment=compiled_segment(segment, now=utc_now()), bot_chat_only=True)
         return to_segment_preview_view(await segment_breakdown(db, filters=filters))
 
     return router

@@ -106,6 +106,7 @@ from bayram.contracts import (
     Vendor,
     VendorOperation,
 )
+from bayram.db.admin.channels import ChannelPerformance
 from bayram.db.admin.sql import TimeWindow
 from bayram.db.admin.views import (
     AccountTotals,
@@ -159,6 +160,7 @@ __all__ = [
     "LanguageMixEntryView",
     "LanguageMixView",
     "ActivityPointView",
+    "ChannelPerformanceView",
     "AudienceResponse",
     "DerivedRevenueView",
     "CostPerSongView",
@@ -617,6 +619,21 @@ class AudienceResponse(ApiModel):
     #: False means the nightly snapshot job has not run, so there is no HISTORICAL active
     #: series to draw — even though the live DAU/WAU/MAU gauge above answers perfectly well.
     is_activity_history: bool
+    #: Traffic and conversion performance aggregated per marketing acquisition channel.
+    channels: list[ChannelPerformanceView] = Field(default_factory=list)
+
+
+class ChannelPerformanceView(ApiModel):
+    """Acquisition metrics for one marketing channel."""
+
+    channel: str
+    clicks: int
+    new_users: int
+    onboarded_users: int
+    orders_count: int
+    paying_users: int
+    revenue_minor: int
+    conversion_rate: float
 
 
 # ---------------------------------------------------------------------------
@@ -1225,6 +1242,7 @@ def to_audience_response(
     activity: tuple[ActivityPoint, ...],
     activity_bucket: SeriesBucket,
     capabilities: ReadCapabilities,
+    channels: list[ChannelPerformance] | None = None,
 ) -> AudienceResponse:
     """Assemble the Audience section. Keyword-only: eight aggregates of eight shapes.
 
@@ -1276,6 +1294,19 @@ def to_audience_response(
         ],
         activity_bucket=activity_bucket,
         is_activity_history=capabilities.is_activity_history,
+        channels=[
+            ChannelPerformanceView(
+                channel=c.channel,
+                clicks=c.clicks,
+                new_users=c.new_users,
+                onboarded_users=c.onboarded_users,
+                orders_count=c.orders_count,
+                paying_users=c.paying_users,
+                revenue_minor=c.revenue_minor,
+                conversion_rate=c.conversion_rate,
+            )
+            for c in (channels or [])
+        ],
     )
 
 
@@ -1343,15 +1374,20 @@ def _total_accounts_trend(totals: AccountTotals) -> TrendView:
     return to_trend_view(Trend(current=totals.total, previous=previous))
 
 
-def _to_derived_revenue(*, delivered: int, settings: AdminSettings) -> DerivedRevenueView:
-    """Delivered × the mirrored price, or an explicit refusal to guess at one.
+def _to_derived_revenue(
+    *, delivered: int, unit_price_minor: int | None, currency: str | None
+) -> DerivedRevenueView:
+    """Delivered × the CURRENT unit price, or an explicit refusal to guess at one.
 
-    ``AdminSettings`` binds the price and its currency both-or-neither, so one check covers
-    both. Unset means this deployment has not published its price, and the honest answer is
-    the count with no money beside it — never the bot model's default, which would publish a
-    price this deployment may not be charging.
+    The price and currency arrive resolved (``routers.commerce.resolve_song_price``: the
+    owner's saved override, else the bot's published env default, else the mirrored
+    ``BAYRAM_ADMIN_SINGLE_SONG_PRICE_MINOR``; D34), always both or neither. ``None`` means
+    nobody published a price, and the honest answer is the count with no money beside it —
+    never the bot model's default, which would publish a price this deployment may not be
+    charging. It is an estimate at TODAY's price: recorded revenue (the receipts) already
+    carries what each customer actually paid.
     """
-    price, currency = settings.admin_single_song_price_minor, settings.admin_kit_currency
+    price, currency = unit_price_minor, currency
     if price is None or currency is None:
         return DerivedRevenueView(
             delivered_songs=delivered,
@@ -1453,6 +1489,7 @@ def to_finance_response(
     fake_calls: FakeCallGuard,
     capabilities: ReadCapabilities,
     settings: AdminSettings,
+    song_price: tuple[int, str] | None,
     run_rate_window: TimeWindow,
     run_rate_revenue: tuple[RevenueTotal, ...],
     run_rate_spend: VendorUsageTotals,
@@ -1463,7 +1500,11 @@ def to_finance_response(
         window=to_window_view(window),
         revenue=[_to_money_total(item) for item in revenue],
         unpriced_topups=UnpricedTopupsView(unpriced=unpriced.unpriced, priced=unpriced.priced),
-        derived_revenue=_to_derived_revenue(delivered=delivered.current, settings=settings),
+        derived_revenue=_to_derived_revenue(
+            delivered=delivered.current,
+            unit_price_minor=None if song_price is None else song_price[0],
+            currency=None if song_price is None else song_price[1],
+        ),
         vendor_spend=to_usd_cost(
             amount_usd=spend.cost_usd,
             costed_calls=spend.costed_calls,

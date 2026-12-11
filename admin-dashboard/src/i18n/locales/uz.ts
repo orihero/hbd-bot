@@ -96,6 +96,7 @@ export const uz: TranslationSchema = {
       billing: "Billing",
       broadcasts: "Xabarnomalar",
       support: "Qoʻllab-quvvatlash",
+      config: "Savdo va aksiyalar",
       audit: "Audit",
       admins: "Administratorlar",
     },
@@ -298,6 +299,20 @@ export const uz: TranslationSchema = {
       costProvenance: {
         title: "Narx qanday belgilangan",
       },
+      channels: {
+        heading: "Marketing kanallari",
+        subtitle: "Telegram deep linklaridan kelgan trafik (?start=channel yoki utm_source=channel)",
+        emptyTitle: "Kanallar boʻyicha trafik yoʻq",
+        emptyMessage: "Foydalanuvchilar kanal havolalari orqali (masalan, https://t.me/<bot>?start=utm_source_kanal yoki ?start=kanal) botga kirganda maʼlumotlar bu yerda koʻrinadi.",
+        colChannel: "Kanal",
+        colClicks: "Oʻtishlar",
+        colNewUsers: "Yangi foydalanuvchilar",
+        colOnboarded: "Onbording",
+        colOrders: "Qoʻshiqlar",
+        colPaying: "Toʻlovchilar",
+        colRevenue: "Tushum",
+        colConversion: "Konv. %",
+      },
     },
     note: {
       noCorrelationId: "correlation id yoʻq",
@@ -317,6 +332,15 @@ export const uz: TranslationSchema = {
       notPolled: "balanslar soʻralmadi",
       notPolledTitle:
         "Ushbu konfiguratsiyada hech qaysi provayder balans hisobotini bermaydi.",
+    },
+    gemini: {
+      heading: "Gemini xarajati",
+      monthLabel: "Gemini xarajati · shu oy (taxminiy)",
+      monthSub: "{songs} ta qoʻshiq · bugun {today}",
+      outOfCredit: "Gemini krediti tugadi — renderlar ElevenLabs'ga oʻtadi. AI Studio'da toʻldiring.",
+      estimateHint: "Soʻrov boshiga narximiz boʻyicha taxmin; Google balansni koʻrsatmaydi.",
+      spendLabel: "Gemini xarajati · {period}",
+      notPriced: "chaqiruvlar bor, narxlanmagan",
     },
     fx: {
       rate: "1 USD = {rate} soʻm",
@@ -524,12 +548,12 @@ export const uz: TranslationSchema = {
     },
     paginationSubtitle:
       "{total} ta foydalanuvchidan {start}–{end} koʻrsatilmoqda",
-    searchLabel: "Telegram ID boʻyicha qidirish",
-    searchPlaceholder: "Telegram ID, toʻliq yoki qisman…",
+    searchLabel: "Foydalanuvchilarni qidirish",
+    searchPlaceholder: "Telegram ID, username, telefon yoki ism boʻyicha qidirish…",
     searchHint:
-      "Qidiruv faqat Telegram ID qismiga mos keladi. Ismlar, yuzerlar va telefon raqamlari barcha rollar uchun niqoblangan va qidiruvga berilmaydi — ular boʻyicha qidirish qayta autentifikatsiyasiz maʼlumotni ochish hisoblanar edi.",
+      "Telegram ID, username, telefon raqami, ism yoki familiya boʻyicha qidiradi.",
     noMatchHint:
-      "Ushbu roʻyxat faqat Telegram ID boʻyicha qidiradi, ism yoki taxallus bu yerda topilmaydi.",
+      "Telegram ID, username, telefon raqami yoki ism boʻyicha qidirib koʻring.",
     subject: "Maʻlumotnoma",
     notes: {
       forbiddenMessage:
@@ -542,7 +566,7 @@ export const uz: TranslationSchema = {
     filtersAria: "Foydalanuvchi filtrlari",
     tableCaption: "Foydalanuvchilar, eng yangi hisobdan boshlab",
     chips: {
-      query: "Telegram id tarkibida",
+      query: "Qidiruv tarkibida",
       blocked: "Bloklangan",
       creditBalance: "Kredit balansi",
       language: "Til",
@@ -665,6 +689,7 @@ export const uz: TranslationSchema = {
       firstOrder: "ilk buyurtma",
       lastOrder: "oxirgi buyurtma",
       wizardSession: "Vizard sessiyasi",
+      acquisitionChannel: "jalb qilish kanali",
     },
     profileStanding: {
       onFile: "profil bor",
@@ -690,6 +715,8 @@ export const uz: TranslationSchema = {
         "Maskada mamlakat kodi ataylab yoʻq. Raqamning oʻzi hech qaysi rolda simdan oʻtmaydi — uni faqat ochish beradi.",
       phoneShared:
         "Mijoz Telegramdagi “kontakt ulashish” tugmasini qachon bosgani. Boʻsh boʻlsa — hech qachon bosmagan.",
+      acquisitionChannel:
+        "Ushbu hisobning ilk /start murojaatida qayd etilgan marketing trafigi kanali parametri.",
     },
     ordersPanel: {
       noun: "bu mijozning buyurtmalari",
@@ -1296,6 +1323,7 @@ export const uz: TranslationSchema = {
       adminManage: "administrator hisoblarini boshqarish",
       broadcastSend:
         "bu xabarnomani yaratilishida qotirilgan auditoriyaga yuborish",
+      commerceWrite: "narxlar, sotuv va xush kelibsiz sovgʻasini oʻzgartirish",
     },
     reasons: {
       customerRequest: "mijoz soʻradi",
@@ -1620,6 +1648,11 @@ export const uz: TranslationSchema = {
         imageNotCached:
           "hali yuklanmagan — yuklash uchun birinchi qabul qiluvchi kutadi",
         noImage: "Rasmsiz",
+        video: "Video biriktirilgan",
+        videoCached:
+          "bir marta yuklangan — keyingi yuborish yuklashga tushmaydi",
+        videoNotCached:
+          "hali yuklanmagan — sinov nusxasini joʻnating va bu yerda «yuklangan» deb yozilganini tekshiring",
         button: "Tugma: {label} → {url}",
         noButton: "Tugmasiz",
         none: "Bu xabarnomada xabar matni yoʻq.",
@@ -1794,6 +1827,11 @@ export const uz: TranslationSchema = {
         imageLabel: "Rasm (ixtiyoriy)",
         imageHint:
           "Bu tizim allaqachon saqlagan faylning kaliti. Rasm biriktirilsa, chegara 1 024 belgigacha tushadi.",
+        videoLabel: "Video (ixtiyoriy)",
+        videoHint:
+          "Operator broadcast_media vositasi bilan yuklagan .mp4 faylning kaliti. 50 MB gacha; chegara 1 024 belgigacha tushadi.",
+        videoExclusiveHint:
+          "Xabarda rasm yoki video boʻladi, ikkalasi emas. Bu maydonni toʻldirish uchun boshqasini tozalang.",
         buttonLabelLabel: "Tugma yozuvi (ixtiyoriy)",
         buttonHint:
           "Tugmaga ham yozuv, ham havola kerak — yo ikkalasi, yo hech biri.",
@@ -1805,6 +1843,7 @@ export const uz: TranslationSchema = {
         previewAria: "{language} tilidagi xabar koʻrinishi",
         previewEmpty: "Hali hech narsa yozilmagan.",
         previewImage: "Rasm biriktirilgan: {key}",
+        previewVideo: "Video biriktirilgan: {key}",
         previewSpoiler: "Qabul qiluvchi Telegramda bosmaguncha yashirin.",
         previewUnparsed:
           "Quyidagi belgilash tuzatilmaguncha koʻrinishni chizib boʻlmaydi.",
@@ -1829,6 +1868,9 @@ export const uz: TranslationSchema = {
           buttonPair:
             "Tugmaga ham yozuv, ham havola kerak — yo ikkalasi, yo hech biri.",
           badStorageKey: "Bu tizim yozgan saqlash kaliti emas.",
+          bothMedia: "Xabarda rasm yoki video boʻladi, ikkalasi emas.",
+          badVideoKey:
+            "Video kaliti .mp4 bilan tugaydigan saqlash kaliti boʻlishi kerak.",
         },
         testSend: {
           action: "Sinov nusxasini joʻnatish",
@@ -2309,6 +2351,35 @@ export const uz: TranslationSchema = {
       reasonHint:
         "Audit qatoriga sizning nomingiz bilan tushadi. Bitta qator yetarli.",
     },
+    rails: {
+      heading: "Toʻlov kanallari",
+      names: { rhmt: "Rahmat", payme: "Payme", checkoutuz: "checkout.uz" },
+      on: "Yoqilgan",
+      off: "Oʻchirilgan",
+      notWired: "Env’da ulanmagan",
+      notWiredHint:
+        "Bot muhiti oxirgi ishga tushishda bu kanalni ulamagan, shuning uchun kanal ulanmaguncha kalit hech narsaga taʼsir qilmaydi.",
+      wiredUnknownHint:
+        "Bot muhitida qaysi kanallar ulanganini xabar qilmagan, shuning uchun faqat kalit koʻrsatilgan.",
+      turnOn: "Yoqish",
+      turnOff: "Oʻchirish",
+      turnOnAria: "{rail}’ni yoqish",
+      turnOffAria: "{rail}’ni oʻchirish",
+      offTitle: "{rail} orqali sotuv toʻxtatilsinmi?",
+      offBody:
+        "Bot {rail} tugmalarini koʻrsatmaydi va yangi {rail} toʻlovlarini rad etadi. Boshlangan toʻlovlar baribir oʻtkaziladi va hisobga yoziladi. Boshqa kanallarga taʼsir qilmaydi.",
+      offLabel: "{rail}’ni oʻchirish",
+      offPending: "Oʻchirilyapti…",
+      onTitle: "{rail} orqali sotuv qayta yoqilsinmi?",
+      onBody:
+        "Agar kanal muhitda ulangan boʻlsa va toʻlovlar toʻxtatilmagan boʻlsa, bot {rail}’ni yana taklif qiladi.",
+      onLabel: "{rail}’ni yoqish",
+      onPending: "Yoqilyapti…",
+      reasonLabel: "Nega kanal kaliti oʻzgartirilyapti",
+      reasonHint: "Audit qatoriga sizning nomingiz bilan tushadi. Bitta qator yetarli.",
+      failedTitle: "Oʻzgartirib boʻlmadi",
+      loadFailed: "Toʻlov kanallarini oʻqib boʻlmadi",
+    },
     calls: {
       title: "Kiruvchi chaqiruvlar",
       subtitle:
@@ -2677,6 +2748,103 @@ export const uz: TranslationSchema = {
         workerMessage:
           "Guruh oʻzgartirildi va oʻzgarish saqlandi. Vorker ishlamayapti, shuning uchun sinov xabari yuborilmadi — vorker paydo boʻlmaguncha bu chat tekshirilmagan qoladi.",
       },
+    },
+  },
+  commerce: {
+    title: "Savdo va aksiyalar",
+    subtitle: "Narxlar, nima sotuvda va yangi foydalanuvchilar uchun xush kelibsiz sovgʻasi.",
+    neverSaved: "Hali saqlanmagan — barcha qiymatlar server env fayllaridan olinadi.",
+    lastSaved: "{version}-versiya, {username} saqlagan, {at}.",
+    ttlNote:
+      "Saqlangan oʻzgarishlar bot, sayt va Mini Appʼga taxminan {seconds} soniyada, qayta ishga tushirmasdan yetib boradi.",
+    openIntentsNote:
+      "Boshlangan toʻlov muddati tugaguncha ochilgan paytdagi narxini saqlaydi.",
+    readOnly: "Bu sozlamalarni faqat egasi oʻzgartira oladi. Siz amaldagi qiymatlarni koʻryapsiz.",
+    envUnknown:
+      "Bot oxirgi ishga tushgandan beri standart qiymatlarini eʼlon qilmagan, shuning uchun baʼzilari nomaʼlum.",
+    loadFailed: "Savdo sozlamalarini yuklab boʻlmadi",
+    failedTitle: "Sozlamalar saqlanmadi",
+    conflict:
+      "Siz tahrirlayotganingizda kimdir bu sozlamalarni saqladi. Ekran qayta yuklandi — oʻzgarishingizni qaytadan kiriting.",
+    saved: "{version}-versiya sifatida saqlandi.",
+    prepared: "Tayyorlangan",
+    preparedHint: "Funksiya chiqqanda kuchga kiradi.",
+    wiringNote:
+      "Tayyorlangan — funksiya chiqqanda kuchga kiradi. Bu kalit funksiyani oʻchira oladi, lekin serverda yoqilmagan funksiyani yoqa olmaydi.",
+    namevideoPriceWarning:
+      "0 dan yuqori narx pullik videolar chiqmaguncha Yangi yil videolarini OʻCHIQ holda ushlab turadi (NEW_YEAR_NAME_VIDEO_SPEC §2.4).",
+    products: {
+      song: {
+        title: "Qoʻshiq",
+        body: "Bitta shaxsiy qoʻshiq narxi. Oʻchiq: hech qayerda narx tugmasi yoʻq va qoʻshiq uchun toʻlov rad etiladi; krediti bor mijozlar baribir qoʻshiq yarata oladi.",
+      },
+      postcard: {
+        title: "Otkritka",
+        body: "Bitta otkritka narxi va otkritkalar sotuvdami.",
+      },
+      namevideo: {
+        title: "Ismli Yangi yil videosi",
+        body: "Ismli Yangi yil videolari taklif qilinadimi va ularning kreditdagi narxi (0 — bepul).",
+      },
+      welcome: {
+        title: "Xush kelibsiz kreditlari",
+        body: "Har bir yangi foydalanuvchiga bepul qoʻshiq kreditlari, har bir Telegram hisobiga bir marta.",
+      },
+    },
+    fields: {
+      songPriceMinor: "Qoʻshiq narxi",
+      songSaleEnabled: "Qoʻshiq sotuvda",
+      postcardPriceMinor: "Otkritka narxi",
+      postcardSaleEnabled: "Otkritkalar sotuvda",
+      namevideoEnabled: "Ismli videolar yoqilgan",
+      namevideoPriceCredits: "Ismli video narxi (kredit)",
+      welcomeCreditsEnabled: "Yangi foydalanuvchilarga bepul kredit berish",
+      welcomeCredits: "Har bir yangi foydalanuvchiga kredit",
+      welcomeDailyCap: "Kunlik chegara (kuniga sovgʻalar)",
+    },
+    inForce: "Amalda",
+    envDefault: "Standart",
+    unknown: "nomaʼlum",
+    overridden: "Qayta belgilangan",
+    tracksDefault: "Standart boʻyicha",
+    unsaved: "Saqlanmagan",
+    revert: "Standartga qaytarish",
+    undo: "Bekor qilish",
+    on: "Yoqilgan",
+    off: "Oʻchiq",
+    som: "soʻm",
+    outOfRange: "{min} dan {max} gacha butun son.",
+    save: "Oʻzgarishlarni saqlash",
+    saveCount: "Oʻzgarishlarni saqlash: {count}",
+    discard: "Bekor qilish",
+    welcome: {
+      since: "{at} dan beri yoqilgan: sovgʻani faqat shundan keyin yaratilgan hisoblar oladi.",
+      neverOn: "Hech qachon yoqilmagan.",
+      grantedToday: "Bugun berildi: {count} / {cap}",
+      liability: "Kuniga eng koʻpi: {amount} soʻm",
+      liabilityUnknown: "Kuniga eng koʻpi: nomaʼlum",
+      rules:
+        "Har bir Telegram hisobiga umrbod bitta sovgʻa. Bloklangan hisoblar va kredit tarixi bor hisoblar hech narsa olmaydi. Kunlik chegara qatʼiy emas.",
+    },
+    dialog: {
+      title: "Savdo sozlamalari saqlansinmi?",
+      body: "Bu mijozlar toʻlaydigan yoki oladigan narsani oʻzgartiradi. Oʻzgarish taxminan {seconds} soniyada kuchga kiradi va siz koʻrsatgan sabab bilan audit jurnaliga yoziladi.",
+      confirm: "Oʻzgarishlarni saqlash: {count}",
+      pending: "Saqlanmoqda…",
+      reasonLabel: "Nega (ixtiyoriy)",
+      reasonHint: "Audit jurnalida 90 kun saqlanadi. Hech qachon mijozning ismi emas.",
+      stepUpNote: "Narxlar va sovgʻalarni oʻzgartirish uchun parolingizni qayta kiriting.",
+      changeLine: "{field}: {from} → {to}",
+      toDefault: "standart ({value})",
+    },
+    history: {
+      title: "Tarix",
+      empty: "Hali hech narsa saqlanmagan",
+      version: "Versiya",
+      when: "Qachon",
+      by: "Kim",
+      reason: "Sabab",
+      changed: "Oʻzgargan",
     },
   },
 };

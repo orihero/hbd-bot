@@ -91,6 +91,8 @@ const ISSUE_KEY: Readonly<Record<BodyIssue["code"], TranslationPath>> = {
   badUrl: "broadcasts.wizard.message.issues.badUrl",
   buttonPair: "broadcasts.wizard.message.issues.buttonPair",
   badStorageKey: "broadcasts.wizard.message.issues.badStorageKey",
+  bothMedia: "broadcasts.wizard.message.issues.bothMedia",
+  badVideoKey: "broadcasts.wizard.message.issues.badVideoKey",
 };
 
 /** One refusal, in the words of the rule it broke. */
@@ -300,6 +302,8 @@ function BodyEditor({
   const renderedLength = scan.ok ? scan.renderedLength : rawLength;
   const measured = Math.max(rawLength, renderedLength);
   const issues = body.text === "" ? [] : bodyIssues(body);
+  const hasImageKey = body.mediaStorageKey.trim() !== "";
+  const hasVideoKey = body.videoStorageKey.trim() !== "";
 
   const textId = `wizard-body-${language}`;
   const countId = `${textId}-count`;
@@ -356,16 +360,41 @@ function BodyEditor({
           </ul>
         )}
 
-        <TextField
-          id={`${textId}-media`}
-          label={t("broadcasts.wizard.message.imageLabel")}
-          hint={t("broadcasts.wizard.message.imageHint")}
-          value={body.mediaStorageKey}
-          maxLength={MAX_BROADCAST_MEDIA_KEY_CHARS}
-          onChange={(mediaStorageKey) => {
-            onChange({ ...body, mediaStorageKey });
-          }}
-        />
+        {/* One attachment per message (BROADCAST_SPEC §2.4): each key field is disabled while
+            the other holds a value, and the `bothMedia` issue is the backstop for a draft
+            that arrived with both. */}
+        <div className="grid gap-3 sm:grid-cols-2">
+          <TextField
+            id={`${textId}-media`}
+            label={t("broadcasts.wizard.message.imageLabel")}
+            hint={
+              hasVideoKey
+                ? t("broadcasts.wizard.message.videoExclusiveHint")
+                : t("broadcasts.wizard.message.imageHint")
+            }
+            value={body.mediaStorageKey}
+            maxLength={MAX_BROADCAST_MEDIA_KEY_CHARS}
+            isDisabled={hasVideoKey && !hasImageKey}
+            onChange={(mediaStorageKey) => {
+              onChange({ ...body, mediaStorageKey });
+            }}
+          />
+          <TextField
+            id={`${textId}-video`}
+            label={t("broadcasts.wizard.message.videoLabel")}
+            hint={
+              hasImageKey
+                ? t("broadcasts.wizard.message.videoExclusiveHint")
+                : t("broadcasts.wizard.message.videoHint")
+            }
+            value={body.videoStorageKey}
+            maxLength={MAX_BROADCAST_MEDIA_KEY_CHARS}
+            isDisabled={hasImageKey && !hasVideoKey}
+            onChange={(videoStorageKey) => {
+              onChange({ ...body, videoStorageKey });
+            }}
+          />
+        </div>
 
         <div className="grid gap-3 sm:grid-cols-2">
           <TextField
@@ -410,6 +439,7 @@ function TextField({
   hint,
   value,
   maxLength,
+  isDisabled = false,
   onChange,
 }: {
   readonly id: string;
@@ -417,6 +447,7 @@ function TextField({
   readonly hint: string;
   readonly value: string;
   readonly maxLength: number;
+  readonly isDisabled?: boolean;
   readonly onChange: (next: string) => void;
 }): JSX.Element {
   const hintId = `${id}-hint`;
@@ -430,6 +461,7 @@ function TextField({
         type="text"
         value={value}
         maxLength={maxLength}
+        disabled={isDisabled}
         onChange={(event) => {
           onChange(event.target.value);
         }}

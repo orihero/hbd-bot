@@ -96,6 +96,7 @@ export const en: TranslationSchema = {
       billing: "Billing",
       broadcasts: "Campaigns",
       support: "Support",
+      config: "Sales & promotions",
       audit: "Audit",
       admins: "Admins",
     },
@@ -295,6 +296,20 @@ export const en: TranslationSchema = {
       costProvenance: {
         title: "How the cost was priced",
       },
+      channels: {
+        heading: "Marketing channels",
+        subtitle: "Traffic attribution from Telegram deep-links (?start=channel or utm_source=channel)",
+        emptyTitle: "No channel traffic recorded",
+        emptyMessage: "Traffic will appear here when users start the bot using channel links like https://t.me/<bot>?start=utm_source_channel_name or ?start=channel_name.",
+        colChannel: "Channel",
+        colClicks: "Starts",
+        colNewUsers: "New Users",
+        colOnboarded: "Onboarded",
+        colOrders: "Songs",
+        colPaying: "Paying",
+        colRevenue: "Revenue",
+        colConversion: "Conv. %",
+      },
     },
     note: {
       noCorrelationId: "no correlation id",
@@ -314,6 +329,15 @@ export const en: TranslationSchema = {
       notPolled: "balances not polled",
       notPolledTitle:
         "No vendor in this deployment reports a balance, so nothing is polled.",
+    },
+    gemini: {
+      heading: "Gemini spend",
+      monthLabel: "Gemini spend · this month (est.)",
+      monthSub: "{songs} songs · today {today}",
+      outOfCredit: "Gemini out of credit — renders fail over to ElevenLabs. Top up in AI Studio.",
+      estimateHint: "Estimated at our per-request price; Google exposes no balance.",
+      spendLabel: "Gemini spend · {period}",
+      notPriced: "calls recorded, not priced",
     },
     fx: {
       rate: "1 USD = {rate} soʻm",
@@ -517,12 +541,12 @@ export const en: TranslationSchema = {
       botBlocked: "Blocked the bot",
     },
     paginationSubtitle: "Showing {start}–{end} of {total} users",
-    searchLabel: "Search by Telegram id",
-    searchPlaceholder: "Search by Telegram ID or username…",
+    searchLabel: "Search users",
+    searchPlaceholder: "Search by Telegram ID, username, phone, or name…",
     searchHint:
-      "Matches a substring of the Telegram id and nothing else. Names, usernames and phone numbers are masked at every role and are deliberately not searchable — a substring filter over them would be a reveal with no step-up, no budget and no audit row.",
+      "Matches Telegram ID, username, phone number, first name, or last name.",
     noMatchHint:
-      "This list searches the Telegram id only, so a name or a handle can never match here.",
+      "Try searching by Telegram ID, username, phone number, or name.",
     subject: "The directory",
     notes: {
       forbiddenMessage:
@@ -535,7 +559,7 @@ export const en: TranslationSchema = {
     filtersAria: "User filters",
     tableCaption: "Users, newest account first",
     chips: {
-      query: "Telegram id contains",
+      query: "Search contains",
       blocked: "Blocked",
       creditBalance: "Credit balance",
       language: "Language",
@@ -654,6 +678,7 @@ export const en: TranslationSchema = {
       firstOrder: "first order",
       lastOrder: "last order",
       wizardSession: "Wizard session",
+      acquisitionChannel: "acquisition channel",
     },
     profileStanding: {
       onFile: "profile on file",
@@ -679,6 +704,8 @@ export const en: TranslationSchema = {
         "The mask carries no country prefix, by design. The number itself is on no wire at any role — only a reveal produces it.",
       phoneShared:
         "When the customer pressed Telegram's share-contact button. Absent means they never did.",
+      acquisitionChannel:
+        "The marketing traffic channel parameter recorded on this account's first /start interaction.",
     },
     ordersPanel: {
       noun: "this customer's orders",
@@ -1280,6 +1307,7 @@ export const en: TranslationSchema = {
       adminManage: "manage admin accounts",
       broadcastSend:
         "send this campaign to the audience frozen at its creation",
+      commerceWrite: "change prices, sale switches and the welcome gift",
     },
     reasons: {
       customerRequest: "the customer asked",
@@ -1602,6 +1630,11 @@ export const en: TranslationSchema = {
         imageNotCached:
           "not uploaded yet — the first recipient pays for the upload",
         noImage: "No image",
+        video: "Video attached",
+        videoCached:
+          "already uploaded once — the next send costs no upload",
+        videoNotCached:
+          "not uploaded yet — run a test send and check this says uploaded before sending",
         button: "Button: {label} → {url}",
         noButton: "No button",
         none: "This campaign has no message bodies.",
@@ -1776,6 +1809,11 @@ export const en: TranslationSchema = {
         imageLabel: "Image (optional)",
         imageHint:
           "The storage key of a file this deployment already holds. Attaching one lowers the ceiling to 1,024 characters.",
+        videoLabel: "Video (optional)",
+        videoHint:
+          "Storage key of an .mp4 the operator uploaded with the broadcast_media tool. Up to 50 MB; lowers the ceiling to 1,024 characters.",
+        videoExclusiveHint:
+          "A message carries an image or a video, not both. Clear the other field to use this one.",
         buttonLabelLabel: "Button label (optional)",
         buttonHint: "A button needs both a label and a link, or neither.",
         buttonUrlLabel: "Button link (optional)",
@@ -1786,6 +1824,7 @@ export const en: TranslationSchema = {
         previewAria: "Message preview in {language}",
         previewEmpty: "Nothing written yet.",
         previewImage: "Image attached: {key}",
+        previewVideo: "Video attached: {key}",
         previewSpoiler: "Hidden until the recipient taps it in Telegram.",
         previewUnparsed:
           "This message cannot be previewed until the markup below is fixed.",
@@ -1811,6 +1850,8 @@ export const en: TranslationSchema = {
             "The button link must be an absolute http(s) URL with a public host.",
           buttonPair: "A button needs both a label and a link, or neither.",
           badStorageKey: "That is not a storage key this deployment wrote.",
+          bothMedia: "A message carries an image or a video, not both.",
+          badVideoKey: "The video key must be a storage key ending in .mp4.",
         },
         testSend: {
           action: "Send a test copy",
@@ -2284,6 +2325,35 @@ export const en: TranslationSchema = {
       reasonHint:
         "Goes on the audit row against your name. One line is enough.",
     },
+    rails: {
+      heading: "Payment rails",
+      names: { rhmt: "Rahmat", payme: "Payme", checkoutuz: "checkout.uz" },
+      on: "On",
+      off: "Off",
+      notWired: "Not live in env",
+      notWiredHint:
+        "The bot's environment did not wire this rail at its last boot, so the switch has no effect until it does.",
+      wiredUnknownHint:
+        "The bot has not reported which rails its environment wired, so only the switch is shown.",
+      turnOn: "Turn on",
+      turnOff: "Turn off",
+      turnOnAria: "Turn on {rail}",
+      turnOffAria: "Turn off {rail}",
+      offTitle: "Stop selling through {rail}?",
+      offBody:
+        "The bot stops offering {rail} buttons and refuses new {rail} checkouts. Payments already started still settle and are credited. The other rails are unaffected.",
+      offLabel: "Turn off {rail}",
+      offPending: "Turning off…",
+      onTitle: "Sell through {rail} again?",
+      onBody:
+        "The bot offers {rail} again, provided its environment wires the rail and checkouts are not paused.",
+      onLabel: "Turn on {rail}",
+      onPending: "Turning on…",
+      reasonLabel: "Why the rail is being switched",
+      reasonHint: "Goes on the audit row against your name. One line is enough.",
+      failedTitle: "Switch failed",
+      loadFailed: "Payment rails could not be read",
+    },
     calls: {
       title: "Inbound calls",
       subtitle:
@@ -2648,6 +2718,103 @@ export const en: TranslationSchema = {
         workerMessage:
           "The group was changed and the change is saved. No worker is running, so nothing posted a test message — this chat stays unchecked until one does.",
       },
+    },
+  },
+  commerce: {
+    title: "Sales & promotions",
+    subtitle: "Prices, what is on sale, and the welcome gift for new users.",
+    neverSaved: "Never saved — every value comes from the server's env files.",
+    lastSaved: "Version {version}, saved by {username} on {at}.",
+    ttlNote:
+      "Saved changes reach the bot, the website and the Mini App within about {seconds} seconds, without a restart.",
+    openIntentsNote:
+      "A payment already started keeps the price it was opened at until it expires.",
+    readOnly: "Only the owner can change these settings. You are seeing what is in force.",
+    envUnknown:
+      "The bot has not published its env defaults since its last start, so some defaults read as unknown.",
+    loadFailed: "Could not load the sales settings",
+    failedTitle: "The settings were not saved",
+    conflict:
+      "Somebody saved these settings while you were editing. The screen has been reloaded — apply your change again.",
+    saved: "Saved as version {version}.",
+    prepared: "Prepared",
+    preparedHint: "Takes effect when the feature ships.",
+    wiringNote:
+      "Prepared — takes effect when the feature ships. This switch can turn the feature off; it cannot turn on a feature this server has not enabled.",
+    namevideoPriceWarning:
+      "A price above 0 keeps New Year videos OFF until paid videos ship (NEW_YEAR_NAME_VIDEO_SPEC §2.4).",
+    products: {
+      song: {
+        title: "Song",
+        body: "The price of one personalised song. Off: no price button anywhere and checkout refuses the song; customers with credits can still make songs.",
+      },
+      postcard: {
+        title: "Postcard",
+        body: "The price of one postcard, and whether postcards are on sale.",
+      },
+      namevideo: {
+        title: "New Year name video",
+        body: "Whether New Year name videos are offered, and their price in credits (0 is free).",
+      },
+      welcome: {
+        title: "Welcome credits",
+        body: "Free song credits for each new user, given once per Telegram account.",
+      },
+    },
+    fields: {
+      songPriceMinor: "Song price",
+      songSaleEnabled: "Song on sale",
+      postcardPriceMinor: "Postcard price",
+      postcardSaleEnabled: "Postcards on sale",
+      namevideoEnabled: "Name videos on",
+      namevideoPriceCredits: "Name video price (credits)",
+      welcomeCreditsEnabled: "Give new users free credits",
+      welcomeCredits: "Credits per new user",
+      welcomeDailyCap: "Daily cap (gifts per day)",
+    },
+    inForce: "In force",
+    envDefault: "Default",
+    unknown: "unknown",
+    overridden: "Overridden",
+    tracksDefault: "Follows default",
+    unsaved: "Unsaved",
+    revert: "Revert to default",
+    undo: "Undo",
+    on: "On",
+    off: "Off",
+    som: "soʻm",
+    outOfRange: "A whole number from {min} to {max}.",
+    save: "Save changes",
+    saveCount: "Save {count} change(s)",
+    discard: "Discard",
+    welcome: {
+      since: "On since {at}: only accounts created after this receive the gift.",
+      neverOn: "Never switched on.",
+      grantedToday: "Granted today: {count} of {cap}",
+      liability: "Worst case per day: {amount} soʻm",
+      liabilityUnknown: "Worst case per day: unknown",
+      rules:
+        "One gift per Telegram account, ever. Blocked accounts and accounts with any credit history receive nothing. The daily cap is soft.",
+    },
+    dialog: {
+      title: "Save the sales settings?",
+      body: "This changes what customers pay or receive. It takes effect within about {seconds} seconds and is recorded on the audit log with the reason you give.",
+      confirm: "Save {count} change(s)",
+      pending: "Saving…",
+      reasonLabel: "Why (optional)",
+      reasonHint: "Kept on the audit log for 90 days. Never a customer's name.",
+      stepUpNote: "Changing prices and gifts needs your password again.",
+      changeLine: "{field}: {from} → {to}",
+      toDefault: "default ({value})",
+    },
+    history: {
+      title: "History",
+      empty: "Nothing saved yet",
+      version: "Version",
+      when: "When",
+      by: "By",
+      reason: "Reason",
+      changed: "Changed",
     },
   },
 };
