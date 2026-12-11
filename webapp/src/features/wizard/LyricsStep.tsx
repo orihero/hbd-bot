@@ -1,7 +1,7 @@
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useState } from "react";
 
 import type { Lyrics } from "@/api/schemas";
-import { type Translate, useApp } from "@/app/AppContext";
+import { useApp } from "@/app/AppContext";
 import ui from "@/components/ui.module.css";
 
 import styles from "./Wizard.module.css";
@@ -36,46 +36,9 @@ export function highlightName(line: string, name: string | null): ReactNode {
   );
 }
 
-/**
- * The model labels sections with English structural tags (`verse-1`, `chorus`, `bridge`…).
- * Shown in the UI language; a tag this build does not know is shown tidied, never dropped.
- */
-export function sectionLabel(t: Translate, raw: string): string {
-  const tag = raw.trim().toLowerCase();
-  const number = /(\d+)/.exec(tag)?.[1];
-  if (/pre[\s_-]?chorus|предприпев/.test(tag)) return t("web.lyrics.section.pre_chorus");
-  if (/chorus|hook|refrain|припев|naqarot|нақарот/.test(tag)) return t("web.lyrics.section.chorus");
-  if (/verse|куплет|kuplet|band|банд/.test(tag)) {
-    return number === undefined
-      ? t("web.lyrics.section.verse_plain")
-      : t("web.lyrics.section.verse", { n: Number(number) });
-  }
-  if (/bridge|бридж|koʻprik|ko'prik/.test(tag)) return t("web.lyrics.section.bridge");
-  if (/intro|вступлен|kirish/.test(tag)) return t("web.lyrics.section.intro");
-  if (/outro|концовк|yakun|final/.test(tag)) return t("web.lyrics.section.outro");
-  const tidy = raw.replace(/[-_]+/g, " ").trim();
-  return tidy.charAt(0).toUpperCase() + tidy.slice(1);
-}
-
-const PHASES = [
-  "web.wizard.lyrics.phase_1",
-  "web.wizard.lyrics.phase_2",
-  "web.wizard.lyrics.phase_3",
-  "web.wizard.lyrics.phase_4",
-] as const;
-const PHASE_MS = 4_500;
-
-/** While the writer works: a pen over a page that writes itself, and what it is doing now. */
+/** While the writer works: a pen over a page that writes itself, and the one status line. */
 function WritingLyrics({ name, titleId }: { readonly name: string; readonly titleId: string }) {
   const { t } = useApp();
-  const [phase, setPhase] = useState(0);
-  useEffect(() => {
-    const timer = window.setInterval(
-      () => setPhase((current) => Math.min(current + 1, PHASES.length - 1)),
-      PHASE_MS,
-    );
-    return () => window.clearInterval(timer);
-  }, []);
   return (
     <section className={styles["writingCard"]} aria-busy="true" aria-labelledby={titleId}>
       <div className={styles["writingArt"]} aria-hidden="true">
@@ -89,16 +52,14 @@ function WritingLyrics({ name, titleId }: { readonly name: string; readonly titl
         <span className={`${styles["note"] ?? ""} ${styles["note2"] ?? ""}`}>♫</span>
         <span className={`${styles["note"] ?? ""} ${styles["note3"] ?? ""}`}>♪</span>
       </div>
-      <h1 id={titleId} className={styles["writing"]}>
-        {t("web.wizard.lyrics.writing", { name })}
-      </h1>
-      <p key={phase} className={styles["phase"]} role="status" aria-live="polite">
-        {t(PHASES[phase] ?? PHASES[0], { name })}
-      </p>
+      <div role="status">
+        <h1 id={titleId} className={styles["writing"]}>
+          {t("web.wizard.lyrics.writing", { name })}
+        </h1>
+      </div>
       <div className={styles["progress"]} aria-hidden="true">
         <span className={styles["progressFill"]} />
       </div>
-      <p className={ui["muted"]}>{t("web.wizard.lyrics.writing_hint")}</p>
     </section>
   );
 }
@@ -151,9 +112,7 @@ export function LyricsStep({
     const text = [
       lyrics.title,
       "",
-      ...lyrics.sections.map((section) =>
-        [sectionLabel(t, section.label), ...section.lines].join("\n"),
-      ),
+      ...lyrics.sections.map((section) => section.lines.join("\n")),
     ].join("\n\n");
     const clipboard = (navigator as Partial<Navigator>).clipboard;
     if (clipboard === undefined) return;
@@ -177,9 +136,8 @@ export function LyricsStep({
         {lyrics.sections.map((section, index) => (
           <article
             key={index}
-            className={section.isNameHook ? styles["sectionHook"] : styles["section"]}
+            className={styles["section"]}
           >
-            <h2 className={styles["sectionLabel"]}>{sectionLabel(t, section.label)}</h2>
             <p className={styles["sectionLines"]}>
               {section.lines.map((line, lineIndex) => (
                 <span key={lineIndex} className={styles["line"]}>

@@ -153,7 +153,6 @@ describe("Checkout — a song from the balance", () => {
 
     expect(await screen.findByRole("button", { name: USE })).toBeEnabled();
     expect(screen.getByText("Balansingizda: 1 ta qoʻshiq")).toBeInTheDocument();
-    expect(screen.getByText("Yoki karta orqali toʻlang")).toBeInTheDocument();
     const pay = screen.getByRole("button", { name: /15 000 soʻm/ });
     expect(pay).toHaveAttribute("aria-disabled", "false");
   });

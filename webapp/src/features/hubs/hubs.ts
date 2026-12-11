@@ -67,7 +67,6 @@ export const HUBS: Readonly<Record<HubId, HubConfig>> = {
 
 export const HUB_CHROME: Readonly<Record<Language, HubChrome>> = {
   uz_latn: {
-    payNote: "Soʻzlarni koʻrish bepul. Toʻlov — Telegram orqali kirib, bank kartasi bilan.",
     botCta: "Telegram botda ochish",
     faqTitle: "Koʻp soʻraladigan savollar",
     moreTitle: "Boshqa qoʻshiqlar",
@@ -76,7 +75,6 @@ export const HUB_CHROME: Readonly<Record<Language, HubChrome>> = {
     breadcrumbLabel: "Sahifa yoʻli",
   },
   uz_cyrl: {
-    payNote: "Сўзларни кўриш бепул. Тўлов — Телеграм орқали кириб, банк картаси билан.",
     botCta: "Телеграм ботда очиш",
     faqTitle: "Кўп сўраладиган саволлар",
     moreTitle: "Бошқа қўшиқлар",
@@ -85,7 +83,6 @@ export const HUB_CHROME: Readonly<Record<Language, HubChrome>> = {
     breadcrumbLabel: "Саҳифа йўли",
   },
   ru: {
-    payNote: "Посмотреть слова — бесплатно. Оплата — после входа через Telegram, банковской картой.",
     botCta: "Открыть бота в Telegram",
     faqTitle: "Частые вопросы",
     moreTitle: "Другие песни",
@@ -94,7 +91,6 @@ export const HUB_CHROME: Readonly<Record<Language, HubChrome>> = {
     breadcrumbLabel: "Навигация",
   },
   en: {
-    payNote: "Seeing the lyrics is free. To pay, you sign in with Telegram and pay by bank card.",
     botCta: "Open the bot in Telegram",
     faqTitle: "Frequently asked questions",
     moreTitle: "More songs",

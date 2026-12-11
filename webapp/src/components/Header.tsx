@@ -25,11 +25,6 @@ export function isInstagramInAppBrowser(userAgent: string): boolean {
 export const ROBOT_SMALL = "/assets/brand/robot-96-v1.png";
 export const ROBOT_LARGE = "/assets/brand/robot-480-v1.jpg";
 
-export interface HeaderProps {
-  /** The minimal header (checkout): no switcher, a trust word instead. */
-  readonly trailing?: string;
-}
-
 /** The signed-in account: the Telegram avatar, opening a menu (my songs, support, sign out). */
 function AccountMenu() {
   const { t, signOut, homePath } = useApp();
@@ -168,7 +163,7 @@ function LanguageSwitcher({ page }: { readonly page: PublicRoute | null }) {
 }
 
 /** The web header: robot mark + wordmark, the language switcher, and the account menu once signed in. */
-export function Header({ trailing }: HeaderProps) {
+export function Header() {
   const { t, session, platform, homePath } = useApp();
   const { pathname } = useLocation();
   const route = matchRoute(pathname);
@@ -201,11 +196,7 @@ export function Header({ trailing }: HeaderProps) {
             </span>
           </Link>
           <nav className={styles["nav"]} aria-label={t("web.header.home")}>
-            {trailing === undefined ? (
-              <LanguageSwitcher page={route.name === "public" ? route.route : null} />
-            ) : (
-              <span className={styles["trailing"]}>{trailing}</span>
-            )}
+            <LanguageSwitcher page={route.name === "public" ? route.route : null} />
             {session?.isSignedIn === true ? <AccountMenu /> : null}
           </nav>
         </div>

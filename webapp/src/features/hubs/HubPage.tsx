@@ -83,10 +83,9 @@ export function HubPage({ route, onStart }: PublicPageProps) {
                   <li aria-current="page">{copy.navLabel}</li>
                 </ol>
               </nav>
-              <p className={landing["eyebrow"]}>{copy.eyebrow}</p>
               <h1 className={landing["title"]}>{copy.h1}</h1>
               <p className={landing["lead"]}>{copy.lead}</p>
-              <TryItForm occasion={config.occasion} onSubmit={start} hint={chrome.payNote} />
+              <TryItForm occasion={config.occasion} onSubmit={start} />
               <a className={`${landing["telegramCta"] ?? ""} ${styles["botCta"] ?? ""}`} href={bot} rel="noopener">
                 {chrome.botCta}
               </a>
@@ -152,8 +151,6 @@ export function HubPage({ route, onStart }: PublicPageProps) {
           <div className={landing["price"]}>
             <span className={landing["priceLabel"]}>{t("web.common.one_song")}</span>
             <strong className={landing["priceAmount"]}>{t("web.common.price", { price })}</strong>
-            <p className={landing["priceHonesty"]}>{t("web.landing.price.honesty")}</p>
-            <span className={landing["priceRail"]}>{t("web.landing.price.rail")}</span>
             <button type="button" className={landing["priceCta"]} onClick={startBlank}>
               {t("web.landing.cta")}
             </button>
@@ -168,12 +165,7 @@ export function HubPage({ route, onStart }: PublicPageProps) {
           <div className={landing["telegramInner"]}>
             <div className={landing["telegramCopy"]}>
               <img className={landing["telegramLogo"]} src={ROBOT_SMALL} alt="" width={64} height={64} />
-              <div>
-                <h2 className={landing["telegramTitle"]}>{t("web.landing.telegram.title")}</h2>
-                <p className={landing["telegramBody"]}>
-                  {t("web.landing.telegram.body", { bot: catalog?.client.telegramBotUsername ?? DEFAULT_BOT_USERNAME })}
-                </p>
-              </div>
+              <h2 className={landing["telegramTitle"]}>{t("web.landing.telegram.title")}</h2>
             </div>
             <a className={landing["telegramCta"]} href={bot} rel="noopener">
               {t("web.landing.telegram.cta")}

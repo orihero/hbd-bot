@@ -76,7 +76,6 @@ export function MiniAppHome({ onStart }: MiniAppHomeProps) {
       <section className={styles["hero"]}>
         <img className={styles["mark"]} src={ROBOT_SMALL} alt="" width={40} height={40} />
         <h1 className={styles["headline"]}>{t("web.miniapp.home.headline")}</h1>
-        <p className={ui["muted"]}>{t("web.miniapp.home.subline")}</p>
       </section>
 
       <section className={ui["stack"]}>

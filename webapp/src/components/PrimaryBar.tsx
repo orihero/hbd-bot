@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useRef } from "react";
+import { useEffect, useRef } from "react";
 
 import { useApp } from "@/app/AppContext";
 
@@ -9,10 +9,6 @@ export interface PrimaryBarProps {
   readonly onPress: () => void;
   readonly disabled?: boolean;
   readonly busy?: boolean;
-  /** Left of the button on the web (the price, on W-2 step 4). */
-  readonly aside?: ReactNode;
-  /** Shown under the bar, e.g. the reassurance line. */
-  readonly hint?: string;
 }
 
 /**
@@ -20,7 +16,7 @@ export interface PrimaryBarProps {
  * Mini App, a sticky navy bar with a gold button on the web (MOCKUP_SPEC W-2 "a sticky bottom
  * bar holds the CTA, standing in for the MainButton").
  */
-export function PrimaryBar({ label, onPress, disabled = false, busy = false, aside, hint }: PrimaryBarProps) {
+export function PrimaryBar({ label, onPress, disabled = false, busy = false }: PrimaryBarProps) {
   const { platform } = useApp();
   const press = useRef(onPress);
   press.current = onPress;
@@ -40,7 +36,6 @@ export function PrimaryBar({ label, onPress, disabled = false, busy = false, asi
   return (
     <div className={styles["bar"]}>
       <div className={styles["inner"]}>
-        {aside === undefined ? null : <div className={styles["aside"]}>{aside}</div>}
         <button
           type="button"
           className={styles["button"]}
@@ -54,7 +49,6 @@ export function PrimaryBar({ label, onPress, disabled = false, busy = false, asi
           {label}
         </button>
       </div>
-      {hint === undefined ? null : <p className={styles["hint"]}>{hint}</p>}
     </div>
   );
 }

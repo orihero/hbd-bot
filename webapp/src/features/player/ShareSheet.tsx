@@ -19,8 +19,8 @@ export interface ShareSheetProps {
 /**
  * MA-7's share-page sheet, the owner's one place to decide about the public link — the same
  * component on the website and in the Mini App: a public link is OFF until the owner turns
- * the toggle on, the lyrics stay hidden unless chosen, "From" is optional, and the note says
- * the name never shows in the preview. Once on: the URL, copy, a way to send it — Telegram's
+ * the toggle on, the lyrics stay hidden unless chosen, and "From" is optional. The name never
+ * shows in the link preview (the server's rule, not a line on the sheet). Once on: the URL, copy, a way to send it — Telegram's
  * chat picker (`shareMessage`) in the Mini App, the system share sheet (Web Share API) with
  * WhatsApp/Telegram fallbacks on the web — and "turn off" (WEB_AND_MINI_APP_BUILD_PLAN §4.4
  * part 3, §11).
@@ -173,7 +173,6 @@ export function ShareSheet({ orderId, onClose, notice = null }: ShareSheetProps)
               onChange={(event) => setSender(event.target.value)}
             />
           </div>
-          <p className={ui["muted"]}>{t("web.share_sheet.note")}</p>
 
           {link === null ? null : (
             <>

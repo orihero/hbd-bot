@@ -338,16 +338,6 @@ export function Wizard({ seed = null, onSeedUsed }: WizardProps) {
   // do nothing. Only the lyric step waits — for words being written, or none written yet.
   const primaryDisabled = step === 4 && (writing || draft?.lyrics == null);
 
-  const priceAside =
-    step === 4 && catalog !== null ? (
-      <>
-        <span className={styles["asideLabel"]}>{t("web.common.one_song")}</span>
-        <strong className={styles["asidePrice"]}>
-          {t("web.common.price", { price: catalog.price.amount })}
-        </strong>
-      </>
-    ) : undefined;
-
   const recipient = draft?.answers.recipientName ?? (name.trim() === "" ? null : name.trim());
   const showTurnstile = (step === 3 || step === 4) && session !== null && !session.isSignedIn;
 
@@ -367,7 +357,8 @@ export function Wizard({ seed = null, onSeedUsed }: WizardProps) {
                   data-done={number <= step}
                 >
                   <span className={styles["stepperBar"]} aria-hidden="true" />
-                  <span className={styles["stepperLabel"]}>{t(`web.wizard.steps.${key}`)}</span>
+                  {/* Named for screen readers only: the bar is the visual, the h1 already says the step. */}
+                  <span className="visually-hidden">{t(`web.wizard.steps.${key}`)}</span>
                 </li>
               );
             })}
@@ -460,7 +451,6 @@ export function Wizard({ seed = null, onSeedUsed }: WizardProps) {
         onPress={() => void onContinue()}
         disabled={primaryDisabled}
         busy={busy}
-        aside={priceAside}
       />
     </>
   );
