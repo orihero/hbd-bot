@@ -1137,15 +1137,17 @@ def test_migration_applies_and_reverses_against_postgres(
 # New Year cards (revision 0048, NEW_YEAR_CARDS_SPEC §3.1)
 # ---------------------------------------------------------------------------
 _NEWYEAR_REVISION: Final[str] = "0048"
+#: What the cards revision chains from: rc15's commerce settings (DECISIONS.md D34).
+_COMMERCE_REVISION: Final[str] = "0047"
 _NEWYEAR_TABLES: Final[frozenset[str]] = frozenset({"newyear_cards", "newyear_card_budgets"})
 
 
-def test_the_newyear_cards_revision_follows_the_web_session_channel() -> None:
+def test_the_newyear_cards_revision_follows_the_commerce_settings() -> None:
     script = ScriptDirectory.from_config(_config())
 
     revision = script.get_revision(_NEWYEAR_REVISION)
     assert revision is not None
-    assert revision.down_revision == _WEB_SESSION_CHANNEL_REVISION
+    assert revision.down_revision == _COMMERCE_REVISION
 
 
 def test_the_newyear_tables_are_registered_as_well_as_migrated() -> None:
@@ -1171,12 +1173,12 @@ def test_the_newyear_revision_is_additive_and_reversible(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     url = _sqlite_url(tmp_path, "newyear-reversible.db")
-    _upgrade(url, monkeypatch, to=_WEB_SESSION_CHANNEL_REVISION)
+    _upgrade(url, monkeypatch, to=_COMMERCE_REVISION)
     before = _schema_of(url)
 
     _upgrade(url, monkeypatch, to=_NEWYEAR_REVISION)
     after = _schema_of(url)
-    _downgrade(url, monkeypatch, to=_WEB_SESSION_CHANNEL_REVISION)
+    _downgrade(url, monkeypatch, to=_COMMERCE_REVISION)
     reverted = _schema_of(url)
 
     assert set(after) - set(before) == _NEWYEAR_TABLES

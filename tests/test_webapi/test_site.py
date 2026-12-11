@@ -426,7 +426,7 @@ def test_a_cacheable_path_must_be_one_exact_file() -> None:
 def test_the_app_route_list_mirrors_the_web_router() -> None:
     router = (_REPO_ROOT / "webapp" / "src" / "app" / "router.tsx").read_text(encoding="utf-8")
     paths_block = router[router.index("export const PATHS") : router.index("} as const;")]
-    declared = set(re.findall(r':\s*"(/[a-z]*)"', paths_block))
+    declared = set(re.findall(r':\s*"(/[a-z-]*)"', paths_block))
     assert declared == {"/", *APP_ROUTE_PATHS, *SHELL_ROUTE_PATHS}
     assert "/^\\/o\\/([A-Za-z0-9_-]{1,62})$/" in router
     assert "/^\\/qoshiq\\/([0-9a-fA-F-]{36})$/" in router
