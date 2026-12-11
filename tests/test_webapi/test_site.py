@@ -478,7 +478,7 @@ async def test_the_built_site_serves_real_html_to_a_crawler_that_runs_no_javascr
     # app route its path begins with: prerendered, indexable, in the sitemap.
     assert hub.status_code == 200
     assert "x-robots-tag" not in hub.headers
-    assert re.search(r"<h1[^>]*>Yangi yil tabrik qoʻshigʻi", hub.text)
+    assert re.search(r"<h1[^>]*>Yangi yil qoʻshigʻi 2027", hub.text)
     assert '"@type":"FAQPage"' in hub.text
     assert "https://bayrambot.uz/yangi-yil" in sitemap.text
     assert russian_hub.status_code == 301

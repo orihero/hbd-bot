@@ -6,6 +6,12 @@
  * 8 Mart, Ramazon hayiti and Navroʻz fall within about two weeks of each other in March 2027
  * (§3.4); this page names none of the others — no festive copy for a religious day without
  * the owner (§3.4 blocklist), and the lyric rules forbid religion anyway.
+ *
+ * KEYWORD_RESEARCH_2026-12 §3.17–§3.18 (refresh by 25 January; peak ~1–8 March): the uz title
+ * leads with `8 Mart qoʻshiqlari`, with a greeting block for mothers and teachers (8 March for
+ * the women who teach — not the retired Teachers' Day occasion); the ru title with
+ * `песня на 8 марта маме`, and a song from several children goes through the note. The songs
+ * the listicles name are not listed: none were checked, and a wrong title is worse than none.
  */
 import type { Language } from "@/i18n";
 
@@ -15,7 +21,7 @@ export const WOMENS_DAY: Partial<Record<Language, HubCopy>> = {
   uz_latn: {
     navLabel: "8 Mart qoʻshigʻi",
     teaser: "Onaga, opaga, ayolga — ismi bilan",
-    title: "8 Mart tabrik qoʻshigʻi — ismi bilan · Bayram",
+    title: "8 Mart qoʻshiqlari — onaga, opaga, ismi bilan · Bayram",
     description:
       "8 Mart tabrik qoʻshigʻi onaga, opaga, ayolga — ismi bilan. Matnni bepul koʻrasiz, yozib olish {price} soʻm. Oʻzbek, rus yoki ingliz tilida.",
     serviceName: "8 Mart tabrik qoʻshigʻi ismi bilan",
@@ -56,10 +62,39 @@ export const WOMENS_DAY: Partial<Record<Language, HubCopy>> = {
         ],
       },
       {
+        heading: "8 Mart qoʻshiqlari — onalar va ayollar haqida",
+        paragraphs: [
+          "8 Mart kuni onalar va ayollar haqidagi tanish qoʻshiqlar hamma joyda yangraydi: radioda, ishxonada, maktab tadbirlarida. Ular chiroyli, lekin hammaga bir xil — birortasida onangiz yoki ayolingizning ismi yoʻq.",
+          "Ismi bilan yozilgan qoʻshiq esa faqat unga atalgan. U MP3 fayl boʻlib keladi: dasturxonda qoʻyib berasiz, Telegramda yuborasiz yoki u oʻzi telefonida saqlab qoʻyadi.",
+        ],
+      },
+      {
+        heading: "8 Mart tabriklari onalar va ustozlar uchun",
+        paragraphs: [
+          "Tabrik soʻzlari kerak boʻlsa, quyidagilardan birini izohga yozing — qoʻshiq matni shular asosida yoziladi, uni koʻrish esa bepul.",
+        ],
+        items: [
+          {
+            title: "Onalarga",
+            body: "«Onajon, 8 Mart bilan! Sizning mehringiz — bizning eng katta boyligimiz.» «Bahor kabi doim yashnab yuring, sogʻ-salomat boʻling.» «Har bir kunimiz sizning gʻamxoʻrligingiz bilan boshlanadi — rahmat.»",
+          },
+          {
+            title: "Ustozlarga",
+            body: "«Hurmatli ustoz, 8 Mart muborak boʻlsin! Bergan bilimingiz va sabringiz uchun rahmat.» «Darslaringiz bizga nafaqat fanni, balki hayotni ham oʻrgatdi.» «Sizga sogʻlik va shogirdlaringizning yutuqlaridan quvonishni tilaymiz.»",
+          },
+          {
+            title: "Opa-singil va dugonalarga",
+            body: "«8 Mart bilan, opajon! Kulgingiz hech qachon soʻnmasin.» «Dugonajon, bahor senga yangi orzular olib kelsin.»",
+          },
+        ],
+      },
+      {
         heading: "Oldindan tayyorlab qoʻying",
         paragraphs: [
           "8 Mart arafasida hamma bir vaqtda tabrik izlaydi. Qoʻshiqni bir necha kun oldin tayyorlab qoʻysangiz, u «Qoʻshiqlarim» boʻlimida saqlanadi — 8 Mart kuni faqat yuborish qoladi.",
         ],
+        // The other March day (KEYWORD_RESEARCH_2026-12 §4 W8).
+        more: { label: "Navroʻz tabrigi ham — 21-mart uchun qoʻshiq", link: "navroz" },
       },
     ],
     how: [
@@ -99,7 +134,7 @@ export const WOMENS_DAY: Partial<Record<Language, HubCopy>> = {
   ru: {
     navLabel: "Песня на 8 Марта",
     teaser: "Маме, жене, сестре — с её именем",
-    title: "Песня на 8 Марта с именем — маме, жене · Bayram",
+    title: "Песня на 8 Марта маме, жене — с именем · Bayram",
     description:
       "Песня-поздравление на 8 Марта с именем мамы, жены или сестры. Текст — бесплатно, запись — {price} сум. На узбекском, русском или английском.",
     serviceName: "Песня на 8 Марта с именем",
@@ -122,8 +157,13 @@ export const WOMENS_DAY: Partial<Record<Language, HubCopy>> = {
             link: "mum",
           },
           {
+            title: "Маме от детей",
+            body: "Одна песня от всех детей сразу: впишите мамино имя, а в комментарии — имена детей. Они могут войти в текст — вы увидите это до записи.",
+          },
+          {
             title: "Жене",
             body: "О семье, о годах вместе и о том, за что вы ей благодарны, — акустической балладой или дуэтом.",
+            link: "wife",
           },
           {
             title: "Сестре",

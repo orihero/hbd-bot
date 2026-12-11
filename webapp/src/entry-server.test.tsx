@@ -18,8 +18,9 @@ import {
   prerenderSite,
   renderBody,
 } from "./entry-server";
-import { COMMON_FAQ, HUBS, hubFor, hubRoutesIn } from "./features/hubs/hubs";
+import { COMMON_FAQ, HUBS, hubFor, hubRoutesIn, updatedLine } from "./features/hubs/hubs";
 import type { HubCopy } from "./features/hubs/types";
+import { HOME_COPY } from "./features/landing/homeCopy";
 import type { Language } from "./i18n";
 import {
   HREFLANG as HREFLANG_OF,
@@ -80,11 +81,46 @@ function copyStrings(copy: HubCopy): string[] {
       section.heading,
       ...(section.paragraphs ?? []),
       ...(section.items ?? []).flatMap((item) => [item.title, item.body]),
+      ...(section.more === undefined ? [] : [section.more.label]),
     ]),
     ...copy.how.flatMap((step) => [step.title, step.body]),
     copy.genresLine,
     ...copy.faq.flatMap((item) => [item.question, item.answer]),
   ];
+}
+
+/** Every string a home's own copy holds (features/landing/homeCopy.ts). */
+function homeStrings(language: Language): string[] {
+  const copy = HOME_COPY[language];
+  return [
+    ...copy.sections.flatMap((section) => [
+      section.heading,
+      ...(section.paragraphs ?? []),
+      ...(section.items ?? []).flatMap((item) => [item.title, item.body]),
+      ...(section.more === undefined ? [] : [section.more.label]),
+    ]),
+    ...copy.faq.flatMap((item) => [item.question, item.answer]),
+  ];
+}
+
+/** The words a hub's page counts as its copy: its own, its FAQ and the shared FAQ (§6.1). */
+function hubWords(route: (typeof PUBLIC_ROUTES)[number]): number {
+  const hub = hubFor(route);
+  if (hub === null) throw new Error("not a hub");
+  const { copy } = hub;
+  return wordCount(
+    [
+      ...copyStrings(copy).filter((text) => ![copy.navLabel, copy.teaser, copy.title, copy.description].includes(text)),
+      ...COMMON_FAQ[route.language].flatMap((item) => [item.question, item.answer]),
+    ].join(" "),
+  );
+}
+
+/** The `<link rel="alternate">`s of the prerendered page at `path`, as `hreflang href`. */
+function alternatesIn(path: string): string[] {
+  return [...page(fileFor(path)).matchAll(/<link rel="alternate" hreflang="([^"]+)" href="([^"]+)" \/>/g)].map(
+    ([, hreflang, href]) => `${hreflang ?? ""} ${href ?? ""}`,
+  );
 }
 
 function wordCount(text: string): number {
@@ -140,15 +176,15 @@ describe("prerender (SEO_AND_LLM_SEO_RESEARCH §5.1)", () => {
   });
 
   it.each([
-    ["prerender/index.html", "uz", "Ismli qoʻshiq buyurtmasi — tugʻilgan kun uchun · Bayram", "https://bayrambot.uz/"],
-    ["prerender/ru/index.html", "ru", "Песня с именем на заказ — на день рождения, свадьбу · Bayram", "https://bayrambot.uz/ru/"],
-    ["prerender/en/index.html", "en", "Personalized song with a name — birthday, wedding · Bayram", "https://bayrambot.uz/en/"],
-    ["prerender/uz-cyrl/index.html", "uz-Cyrl", "Исмли қўшиқ буюртмаси — туғилган кун учун · Bayram", "https://bayrambot.uz/uz-cyrl/"],
+    ["prerender/index.html", "uz", "Qoʻshiq buyurtma berish — ismiga tabrik qoʻshigʻi · Bayram", "https://bayrambot.uz/"],
+    ["prerender/ru/index.html", "ru", "Именная песня на заказ — в подарок, на узбекском · Bayram", "https://bayrambot.uz/ru/"],
+    ["prerender/en/index.html", "en", "Personalized song gift with their name · Bayram", "https://bayrambot.uz/en/"],
+    ["prerender/uz-cyrl/index.html", "uz-Cyrl", "Исмига кушик — буюртма қилинг · Bayram", "https://bayrambot.uz/uz-cyrl/"],
   ])("%s: <html lang>, title, description, canonical and OG tags", (file, lang, title, canonical) => {
     const html = page(file);
     expect(html).toContain(`<html lang="${lang}">`);
     expect(html).toContain(`<title>${title}</title>`);
-    expect(title.length).toBeLessThanOrEqual(65);
+    expect(title.length).toBeLessThanOrEqual(60);
     const description = /<meta name="description" content="([^"]+)"/.exec(html)?.[1] ?? "";
     expect(description).toContain("15\u00a0000");
     expect(description.length).toBeLessThanOrEqual(160);
@@ -205,7 +241,7 @@ describe("prerender (SEO_AND_LLM_SEO_RESEARCH §5.1)", () => {
 
   it("carries Organization + WebSite JSON-LD, with the bot and Instagram as sameAs (§5.6)", () => {
     const graph = jsonLd(page("prerender/index.html"))["@graph"];
-    expect(graph.map((node) => node["@type"])).toEqual(["Organization", "WebSite", "Service"]);
+    expect(graph.map((node) => node["@type"])).toEqual(["Organization", "WebSite", "Service", "FAQPage"]);
     expect(graph[0]).toMatchObject({
       name: "Bayram",
       sameAs: ["https://t.me/bayram_uzbot", "https://www.instagram.com/bayrambot_uz/"],
@@ -307,7 +343,7 @@ describe("prerender (SEO_AND_LLM_SEO_RESEARCH §5.1)", () => {
 describe("occasion hubs (SEO_AND_LLM_SEO_RESEARCH §6.1)", () => {
   const hubRoutes = PUBLIC_ROUTES.filter((route) => route.page !== "home");
 
-  it("registers the wave-1 hubs in uz and ru, the birthday hub in uz-Cyrl, and en for hubs 2–4", () => {
+  it("registers the wave-1 hubs in uz and ru, the birthday hub in uz-Cyrl, en for hubs 2–4, and the wave-2 pages", () => {
     expect(hubRoutes.map((route) => route.path)).toEqual([
       "/yangi-yil",
       "/ru/pesnya-na-novyj-god",
@@ -315,14 +351,23 @@ describe("occasion hubs (SEO_AND_LLM_SEO_RESEARCH §6.1)", () => {
       "/ru/pesnya-na-den-rozhdeniya",
       "/en/birthday-song",
       "/uz-cyrl/tugilgan-kun",
+      "/ru/pesnya-na-uzbekskom",
       "/onamga",
       "/ru/pesnya-mame",
       "/en/song-for-mom",
+      "/uz-cyrl/onamga",
+      "/dadamga",
+      "/ru/pesnya-pape",
+      "/sevgilimga",
+      "/ru/pesnya-muzhu",
+      "/ru/pesnya-zhene",
       "/toy",
       "/ru/pesnya-na-svadbu",
       "/en/wedding-song",
       "/8-mart",
       "/ru/pesnya-na-8-marta",
+      "/hayit",
+      "/navroz",
     ]);
     // Slugs are ASCII, hyphenated, apostrophe-free (§3.2, §5.3), and pages end without a slash.
     for (const route of hubRoutes) expect(route.path).toMatch(/^(\/(ru|en|uz-cyrl))?\/[a-z0-9]+(-[a-z0-9]+)*$/);
@@ -338,7 +383,7 @@ describe("occasion hubs (SEO_AND_LLM_SEO_RESEARCH §6.1)", () => {
       expect(html.match(/<h1[^>]*>/g)).toHaveLength(1);
       expect(mainText(html)).toContain(hub.copy.h1);
       const title = /<title>([^<]+)<\/title>/.exec(html)?.[1] ?? "";
-      expect(title.length).toBeLessThanOrEqual(65);
+      expect(title.length).toBeLessThanOrEqual(60);
       expect(title.endsWith(" · Bayram")).toBe(true);
       const description = /<meta name="description" content="([^"]+)"/.exec(html)?.[1] ?? "";
       expect(description).toContain("15\u00a0000");
@@ -346,17 +391,13 @@ describe("occasion hubs (SEO_AND_LLM_SEO_RESEARCH §6.1)", () => {
       expect(html).toContain(`<link rel="canonical" href="${absoluteUrl(route.path)}" />`);
       // The price, in the body, before any catalog call; never a typed number.
       expect(mainText(html)).toContain("15\u00a0000");
-      // 300–700 words of copy on the page — the hub's own, its FAQ and the shared FAQ (§6.1:
-      // enough to be useful, not padded).
-      const { copy } = hub;
-      const words = wordCount(
-        [
-          ...copyStrings(copy).filter((text) => ![copy.navLabel, copy.teaser, copy.title, copy.description].includes(text)),
-          ...COMMON_FAQ[route.language].flatMap((item) => [item.question, item.answer]),
-        ].join(" "),
-      );
+      // 300–1300 words of copy on the page — the hub's own, its FAQ and the shared FAQ (§6.1:
+      // enough to be useful, not padded). The ceiling was 700 until KEYWORD_RESEARCH_2026-12 §3
+      // added the greeting-line blocks and recipient sections the searches ask for; the
+      // competitors that rank run 1,700–2,000 words a page (§4.2).
+      const words = hubWords(route);
       expect(words).toBeGreaterThanOrEqual(300);
-      expect(words).toBeLessThanOrEqual(700);
+      expect(words).toBeLessThanOrEqual(1300);
     },
   );
 
@@ -367,10 +408,15 @@ describe("occasion hubs (SEO_AND_LLM_SEO_RESEARCH §6.1)", () => {
       const text = mainText(html);
       expect(jsonLd(html)["@graph"].map((node) => node["@type"])).toEqual([
         "Organization",
+        "WebPage",
         "Service",
         "FAQPage",
         "BreadcrumbList",
       ]);
+      // dateModified is the route's lastmod, and the page says the same date in words
+      // (KEYWORD_RESEARCH_2026-12 §3.5).
+      expect(ldNode(html, "WebPage")).toMatchObject({ url: absoluteUrl(route.path), dateModified: route.lastmod });
+      expect(html).toContain(`<time dateTime="${route.lastmod}">${updatedLine(route.language, route.lastmod)}</time>`);
       // The provider's @id resolves on this page: a crawler reading it alone sees who sells.
       expect(ldNode(html, "Organization")).toMatchObject({ "@id": "https://bayrambot.uz/#organization", name: "Bayram" });
       expect(ldNode(html, "Service")).toMatchObject({
@@ -440,6 +486,227 @@ describe("occasion hubs (SEO_AND_LLM_SEO_RESEARCH §6.1)", () => {
     }
   });
 
+  it("leads /yangi-yil and /ru/pesnya-na-novyj-god with the 2027 searches (KEYWORD_RESEARCH_2026-12 §3.5–§3.6)", () => {
+    const uz = page("prerender/yangi-yil/index.html");
+    expect(uz).toContain("<title>Yangi yil qoʻshiqlari 2027 — ismi bilan tabrik · Bayram</title>");
+    expect(uz).toMatch(/<h1[^>]*>Yangi yil qoʻshigʻi 2027 — yaqiningiz ismi bilan<\/h1>/);
+    const uzText = mainText(uz);
+    expect(uzText).toContain("Yangi yil tabriklari 2027: sevgilimga, onamga, dadamga");
+    expect(uzText).toContain("Yangi yil qoʻshiqlari: bolalar uchun ham");
+    // `2027` only (§6.2 "Year stamps"); the page's "updated" date is the one 2026 on it.
+    for (const copy of [HUBS.newYear.copy.uz_latn, HUBS.newYear.copy.ru]) {
+      for (const text of copy === undefined ? [] : copyStrings(copy)) expect(text).not.toContain("2026");
+    }
+
+    const ru = page("prerender/ru/pesnya-na-novyj-god/index.html");
+    // The fallback title: the lyrics carry Дед Мороз only when the reader asks (§3.6).
+    expect(ru).toContain("<title>Новогодняя песня с именем — поздравление 2027 · Bayram</title>");
+    const ruText = mainText(ru);
+    expect(ruText).toContain("Именное поздравление от Деда Мороза — песней");
+    expect(ruText).toContain("Голос Деда Мороза мы не изображаем");
+    expect(/<meta name="description" content="([^"]+)"/.exec(ru)?.[1]).toMatch(/2027.*ребёнку/);
+  });
+
+  it("retargets the home pages on the order phrases people type (KEYWORD_RESEARCH_2026-12 §3.1–§3.4)", () => {
+    expect(mainText(page("prerender/index.html"))).toContain("Tabriklash xizmati: ismi kuylangan qoʻshiq-tabrik, 15\u00a0000 soʻm");
+    const ru = mainText(page("prerender/ru/index.html"));
+    expect(ru).toContain("Песня на заказ: цена и сроки");
+    expect(ru).toContain("Песня на узбекском языке с именем");
+    expect(ru).toContain("Можно ли заказать песню со своими словами?");
+    // The birthday hubs own every birthday phrase (§6.2 row 1): not in a home's title,
+    // headings or questions.
+    const homes = [
+      ["prerender/index.html", /tugʻilgan kun/i],
+      ["prerender/uz-cyrl/index.html", /туғилган кун|тугилган кун/i],
+      ["prerender/ru/index.html", /день рождения/i],
+    ] as const;
+    for (const [file, birthday] of homes) {
+      const html = page(file);
+      expect(/<title>([^<]+)<\/title>/.exec(html)?.[1]).not.toMatch(birthday);
+      for (const [, heading] of html.matchAll(/<h[23][^>]*>(.*?)<\/h[23]>/g)) {
+        expect(stripTags(heading ?? "")).not.toMatch(birthday);
+      }
+    }
+    // The typed Cyrillic spelling, once, in the description (§3.3 fallback).
+    expect(/<meta name="description" content="([^"]+)"/.exec(page("prerender/uz-cyrl/index.html"))?.[1]).toContain(
+      "«исмига кушик»",
+    );
+  });
+
+  it.each([
+    [
+      "/tugilgan-kun",
+      "Tugʻilgan kun tabrik qoʻshigʻi — ismi bilan, MP3 · Bayram",
+      ["Sevgilimga", "Jiyanimga", "Turmush oʻrtogʻimga", "Tugʻilgan kun tabriklari", "Tugʻilgan kun qoʻshiqlari — tayyorini emas, ismi bilan yangisini oling"],
+    ],
+    [
+      "/uz-cyrl/tugilgan-kun",
+      "Тугилган кун табриги — исми билан қўшиқ · Bayram",
+      ["Неварамга", "Қизимга", "Ўғлимга", "Туғилган кун табриги аёл кишига ва эркак кишига"],
+    ],
+    [
+      "/ru/pesnya-na-den-rozhdeniya",
+      "Песня на день рождения на заказ — с именем · Bayram",
+      ["Брату (от сестры)", "Бабушке", "Внучке от бабушки и дедушки", "Девушке или парню", "Именное музыкальное поздравление с днём рождения", "На каком языке будет песня"],
+    ],
+    [
+      "/en/birthday-song",
+      "Personalized birthday song with their name · Bayram",
+      ["Your child", "Happy birthday in Uzbek — a song with their name", "Is it free?"],
+    ],
+  ])("%s carries the KEYWORD_RESEARCH_2026-12 §3.7–§3.10 title and sections", (path, title, headings) => {
+    const html = page(fileFor(path));
+    expect(html).toContain(`<title>${title}</title>`);
+    const text = mainText(html);
+    for (const heading of headings) expect(text).toContain(heading);
+  });
+
+  it.each([
+    [
+      "/onamga",
+      "Onamga qoʻshiq — onajonim, tugʻilgan kuningiz bilan · Bayram",
+      "Onamga qoʻshiq — tugʻilgan kun va 8 Mart uchun",
+      ["Onalar haqida qoʻshiq — onangizning ismi bilan", "Onajonim, tugʻilgan kuningiz bilan: tabrik soʻzlari"],
+    ],
+    [
+      "/ru/pesnya-mame",
+      "Песня маме на день рождения — с её именем · Bayram",
+      "Песня маме в подарок — на день рождения и юбилей",
+      ["От дочери", "От сына", "Песня маме на юбилей от детей и внуков"],
+    ],
+    [
+      "/en/song-for-mom",
+      "Birthday song for mom — from daughter or son · Bayram",
+      "A birthday song for mom, with her name in it",
+      ["Can it be from me and my siblings together?"],
+    ],
+  ])("%s carries the KEYWORD_RESEARCH_2026-12 §3.11–§3.13 title, H1 and sections", (path, title, h1, headings) => {
+    const html = page(fileFor(path));
+    expect(html).toContain(`<title>${title}</title>`);
+    expect(html).toMatch(new RegExp(`<h1[^>]*>${h1}</h1>`));
+    const text = mainText(html);
+    for (const heading of headings) expect(text).toContain(heading);
+  });
+
+  it.each([
+    [
+      "/toy",
+      "Toʻyga qoʻshiq — kelin-kuyov uchun, ismi bilan · Bayram",
+      ["Kelin-kuyov kirib kelishi uchun qoʻshiq", "Toʻyga tabrik — soʻz bilan emas, qoʻshiq bilan", "Kelin-kuyov kirib kelishiga qoʻyib bersa boʻladimi?"],
+    ],
+    [
+      "/ru/pesnya-na-svadbu",
+      "Песня в подарок на свадьбу — с именем · Bayram",
+      ["Дочери от мамы", "Сыну от мамы", "Сестре или брату на свадьбу", "Подруге на свадьбу", "Молодожёнам от родителей", "Песня на свадьбу на узбекском — для тоя"],
+    ],
+    [
+      "/en/wedding-song",
+      "Wedding song gift — for the couple, with a name · Bayram",
+      ["A wedding song for your brother or sister", "An anniversary song for your parents"],
+    ],
+  ])("%s carries the KEYWORD_RESEARCH_2026-12 §3.14–§3.16 title and sections", (path, title, headings) => {
+    const html = page(fileFor(path));
+    expect(html).toContain(`<title>${title}</title>`);
+    const text = mainText(html);
+    for (const heading of headings) expect(text).toContain(heading);
+  });
+
+  it.each([
+    [
+      "/8-mart",
+      "8 Mart qoʻshiqlari — onaga, opaga, ismi bilan · Bayram",
+      ["8 Mart qoʻshiqlari — onalar va ayollar haqida", "8 Mart tabriklari onalar va ustozlar uchun"],
+    ],
+    ["/ru/pesnya-na-8-marta", "Песня на 8 Марта маме, жене — с именем · Bayram", ["Маме от детей"]],
+  ])("%s carries the KEYWORD_RESEARCH_2026-12 §3.17–§3.18 title and sections", (path, title, headings) => {
+    const html = page(fileFor(path));
+    expect(html).toContain(`<title>${title}</title>`);
+    const text = mainText(html);
+    for (const heading of headings) expect(text).toContain(heading);
+    // The mother item links to the mother page in its language.
+    expect(html).toMatch(new RegExp(`<h3[^>]*><a href="${path.startsWith("/ru/") ? "/ru/pesnya-mame" : "/onamga"}"`));
+  });
+
+  it("keeps the mother phrases on the mother page (KEYWORD_RESEARCH_2026-12 §6.2)", () => {
+    // The ru birthday hub's Маме item stays plain: `от дочери / от сына` belong to /ru/pesnya-mame.
+    expect(mainText(page("prerender/ru/pesnya-na-den-rozhdeniya/index.html"))).not.toMatch(/от дочери|от сына/);
+    // /onamga owns `onajonim, tugʻilgan kuningiz bilan`; the birthday hub uses another greeting.
+    expect(mainText(page("prerender/tugilgan-kun/index.html"))).not.toMatch(/onajonim/i);
+  });
+
+  it("carries the Cyrillic New Year section on /uz-cyrl/ until the hub exists (KEYWORD_RESEARCH_2026-12 §3.3)", () => {
+    const text = mainText(page("prerender/uz-cyrl/index.html"));
+    expect(text).toContain("Янги йил табриги 2027 — исми билан қўшиқ");
+    for (const recipient of ["Онамга", "Дадамга", "Акажонимга", "Қудамга"]) expect(text).toContain(recipient);
+  });
+
+  it.each([
+    ["prerender/index.html", "uz_latn"],
+    ["prerender/ru/index.html", "ru"],
+    ["prerender/en/index.html", "en"],
+    ["prerender/uz-cyrl/index.html", "uz_cyrl"],
+  ] as const)("%s: a FAQPage that matches the visible FAQ, home questions first (§5.6)", (file, language: Language) => {
+    const html = page(file);
+    const faq = ldNode(html, "FAQPage")["mainEntity"] as { name: string; acceptedAnswer: { text: string } }[];
+    const visibleQuestions = [...html.matchAll(/<h3 class="[^"]*faqQuestion[^"]*">([^<]+)<\/h3>/g)].map(
+      ([, question]) => stripTags(question ?? "").trim(),
+    );
+    expect(visibleQuestions).toEqual(faq.map((item) => item.name));
+    expect(faq).toHaveLength(HOME_COPY[language].faq.length + COMMON_FAQ[language].length);
+    const text = mainText(html);
+    for (const item of faq) expect(text).toContain(item.acceptedAnswer.text);
+  });
+
+  it("keeps the brand rule: no bare common-noun «bayram» on the Uzbek pages (bc681be)", () => {
+    const uzbek = [
+      ...Object.values(HUBS).flatMap((config) => [config.copy.uz_latn, config.copy.uz_cyrl]),
+    ].flatMap((copy) => (copy === undefined ? [] : copyStrings(copy)));
+    const homes = (["uz_latn", "uz_cyrl"] as const).flatMap((language) => homeStrings(language));
+    for (const text of [...uzbek, ...homes]) {
+      expect(text).not.toMatch(/(^|[^\p{L}])bayram/u);
+      expect(text).not.toMatch(/(^|[^\p{L}])байрам/iu);
+    }
+  });
+
+  it("writes the typed spellings only where KEYWORD_RESEARCH_2026-12 §3.3 allows them", () => {
+    // Uzbek Latin: the apostrophe-free forms people type, at most once a page, inside one quoted
+    // search phrase — never a bare misspelling (§3.2 of SEO_AND_LLM_SEO_RESEARCH).
+    const typedLatin = /(^|[^\p{L}])(tugilgan|qoshiq)/iu;
+    const latinPages = [
+      ...Object.values(HUBS).flatMap((config) => (config.copy.uz_latn === undefined ? [] : [copyStrings(config.copy.uz_latn)])),
+      homeStrings("uz_latn"),
+    ];
+    for (const strings of latinPages) {
+      const text = strings.join("\n");
+      const quoted = [...text.matchAll(/«[^»]*»/g)].map(([quote]) => quote).filter((quote) => typedLatin.test(quote));
+      expect(quoted.length).toBeLessThanOrEqual(1);
+      expect(text.replace(/«[^»]*»/g, "")).not.toMatch(typedLatin);
+    }
+    // Uzbek Cyrillic: the Russian-keyboard spellings appear in the description and the first
+    // paragraph, and (DECISIONS.md D33) in the <title> of /uz-cyrl/ and /uz-cyrl/tugilgan-kun;
+    // the H1, headings and FAQ are spelt correctly, and no page is split by spelling.
+    const typedCyrillic = /(тугилган|кушик)/iu;
+    const typedTitles = new Set<string>(["birthday"]);
+    for (const [id, config] of Object.entries(HUBS)) {
+      const copy = config.copy.uz_cyrl;
+      if (copy === undefined) continue;
+      const allowed = [copy.description, copy.intro[0], ...(typedTitles.has(id) ? [copy.title] : [])];
+      for (const text of copyStrings(copy).filter((candidate) => !allowed.includes(candidate))) {
+        expect(text).not.toMatch(typedCyrillic);
+      }
+    }
+    const home = HOME_COPY.uz_cyrl;
+    const firstParagraph = home.sections[0]?.paragraphs?.[0];
+    for (const text of homeStrings("uz_cyrl").filter((candidate) => candidate !== firstParagraph)) {
+      expect(text).not.toMatch(typedCyrillic);
+    }
+    for (const file of ["prerender/uz-cyrl/index.html", "prerender/uz-cyrl/tugilgan-kun/index.html"]) {
+      const html = page(file);
+      expect(/<title>([^<]+)<\/title>/.exec(html)?.[1]).toMatch(typedCyrillic);
+      expect(html).not.toMatch(/<(h1|h2|h3)[^>]*>[^<]*(тугилган|кушик)/iu);
+    }
+  });
+
   it("types no price into the copy and writes Uzbek in the site's letters", () => {
     for (const [id, config] of Object.entries(HUBS)) {
       for (const [language, copy] of Object.entries(config.copy)) {
@@ -461,3 +728,205 @@ describe("occasion hubs (SEO_AND_LLM_SEO_RESEARCH §6.1)", () => {
     }
   });
 });
+
+/**
+ * The wave-2 pages (KEYWORD_RESEARCH_2026-12 §4): each a hub on the same system, so the
+ * per-hub checks above (head, JSON-LD, FAQPage, breadcrumb, bot payload, sitemap, llms.txt)
+ * already run on them. These are what is particular to each.
+ */
+describe("wave-2 pages (KEYWORD_RESEARCH_2026-12 §4)", () => {
+  const WAVE_2 = ["/ru/pesnya-na-uzbekskom", "/dadamga", "/ru/pesnya-pape", "/sevgilimga", "/ru/pesnya-muzhu", "/ru/pesnya-zhene", "/hayit", "/navroz", "/uz-cyrl/onamga"];
+
+  it.each(WAVE_2)("%s: 300–700 words of copy, as §6.1 of SEO_AND_LLM_SEO_RESEARCH asks of a new page", (path) => {
+    const route = findPublicRoute(path);
+    if (route === null) throw new Error(`no route ${path}`);
+    const words = hubWords(route);
+    expect(words).toBeGreaterThanOrEqual(300);
+    expect(words).toBeLessThanOrEqual(700);
+  });
+
+  it("/ru/pesnya-na-uzbekskom: the W3 title and H1, its own hreflang only, and the pages that now link to it", () => {
+    const html = page("prerender/ru/pesnya-na-uzbekskom/index.html");
+    expect(html).toContain("<title>Песня на узбекском с именем — с днём рождения · Bayram</title>");
+    expect(html).toMatch(/<h1[^>]*>Песня с днём рождения на узбекском языке — с именем<\/h1>/);
+    expect(/<meta name="description" content="([^"]+)"/.exec(html)?.[1]).toMatch(
+      /^Музыкальное поздравление с днём рождения на узбекском языке/,
+    );
+    const text = mainText(html);
+    for (const heading of [
+      "Как заказать песню на узбекском, если вы пишете по-русски",
+      "Кому её дарят",
+      "ИИ-песня на узбекском: что получится",
+    ]) {
+      expect(text).toContain(heading);
+    }
+    // A Russian page with no Uzbek twin: it is not a translation, so no uz alternate.
+    expect(alternatesIn("/ru/pesnya-na-uzbekskom")).toEqual([
+      "ru https://bayrambot.uz/ru/pesnya-na-uzbekskom",
+      "x-default https://bayrambot.uz/ru/pesnya-na-uzbekskom",
+    ]);
+    // The ru birthday hub's interim section shrinks to a link (§6.2); the ru home links here (§3.2).
+    for (const file of ["prerender/ru/pesnya-na-den-rozhdeniya/index.html", "prerender/ru/index.html"]) {
+      expect(page(file)).toMatch(/<p class="[^"]*more[^"]*"><a href="\/ru\/pesnya-na-uzbekskom"/);
+    }
+    // The birthday hub hands the phrase over: no H2 there repeats the W3 H1 (§6.2).
+    expect(page("prerender/ru/pesnya-na-den-rozhdeniya/index.html")).not.toMatch(
+      /<h2[^>]*>Песня с днём рождения на узбекском языке/,
+    );
+    // No translation is promised: the product shows none.
+    expect(text).toContain("Перевода рядом с текстом нет.");
+  });
+
+  it.each([
+    [
+      "/dadamga",
+      "Dadamga tugʻilgan kun tabrigi — ismi bilan qoʻshiq · Bayram",
+      "Dadamga qoʻshiq — tugʻilgan kuningiz bilan, dadajonim",
+      ["Ota haqida qoʻshiq — dadangizning ismi bilan", "Tugʻilgan kuning bilan, dadajonim: tabrik soʻzlari", "Qizidan", "Oʻgʻlidan"],
+    ],
+    [
+      "/ru/pesnya-pape",
+      "Песня папе на день рождения — от дочери и сына · Bayram",
+      "Песня папе на день рождения — с его именем",
+      ["От дочери", "От сына", "Песня папе на юбилей от детей и внуков"],
+    ],
+  ])("%s: the W6 father page, paired with its translation, linked from the birthday hub", (path, title, h1, headings) => {
+    const html = page(fileFor(path));
+    expect(html).toContain(`<title>${title}</title>`);
+    expect(html).toMatch(new RegExp(`<h1[^>]*>${h1}</h1>`));
+    const text = mainText(html);
+    for (const heading of headings) expect(text).toContain(heading);
+    expect(alternatesIn(path)).toEqual([
+      "uz https://bayrambot.uz/dadamga",
+      "ru https://bayrambot.uz/ru/pesnya-pape",
+      "x-default https://bayrambot.uz/dadamga",
+    ]);
+    const birthday = page(fileFor(path === "/dadamga" ? "/tugilgan-kun" : "/ru/pesnya-na-den-rozhdeniya"));
+    expect(birthday).toMatch(new RegExp(`<h3[^>]*><a href="${path}"`));
+  });
+
+  it("keeps the father phrases on the father page (KEYWORD_RESEARCH_2026-12 §6.2)", () => {
+    expect(mainText(page("prerender/tugilgan-kun/index.html"))).not.toMatch(/dadajonim/i);
+    expect(mainText(page("prerender/ru/pesnya-na-den-rozhdeniya/index.html"))).not.toMatch(/папе от дочери|папе от сына/i);
+  });
+
+  it("/sevgilimga: the W7 page, alone in its language, owning the sweetheart vocative", () => {
+    const html = page("prerender/sevgilimga/index.html");
+    expect(html).toContain("<title>Tugʻilgan kuning bilan, sevgilim — tabrik qoʻshigʻi · Bayram</title>");
+    expect(html).toMatch(/<h1[^>]*>Sevgilimga qoʻshiq — tugʻilgan kun, Yangi yil va 14-fevral uchun<\/h1>/);
+    const text = mainText(html);
+    for (const heading of ["Tugʻilgan kun tabriklari sevgilimga", "Sevgilimga sovgʻa: nega qoʻshiq", "14-fevralga"]) {
+      expect(text).toContain(heading);
+    }
+    // The lyric rules forbid romance: the page says so instead of promising a love song.
+    expect(text).toContain("Ochiq sevgi izhorlari va ishqiy soʻzlar matnga yozilmaydi");
+    expect(alternatesIn("/sevgilimga")).toEqual([
+      "uz https://bayrambot.uz/sevgilimga",
+      "x-default https://bayrambot.uz/sevgilimga",
+    ]);
+    // The other hubs' Sevgilimga items link here, and the birthday hub gives the vocative up (§6.2).
+    for (const file of ["prerender/tugilgan-kun/index.html", "prerender/yangi-yil/index.html"]) {
+      expect(page(file)).toMatch(/<h3[^>]*><a href="\/sevgilimga">Sevgilimga<\/a>/);
+    }
+    expect(mainText(page("prerender/tugilgan-kun/index.html"))).not.toMatch(/kuning bilan, sevgilim/);
+  });
+
+  it.each([
+    [
+      "/ru/pesnya-muzhu",
+      "Песня мужу на день рождения — от жены, с именем · Bayram",
+      "Песня мужу на день рождения — с его именем",
+      ["Песня любимому мужу — за что вы ему благодарны", "Песня мужу от жены и детей", "На 14 февраля"],
+      "Мужу",
+    ],
+    [
+      "/ru/pesnya-zhene",
+      "Песня жене на день рождения — от мужа, с именем · Bayram",
+      "Песня жене на день рождения — с её именем",
+      ["Песня жене от мужа — что в неё написать", "Песня жене от мужа и детей", "На 8 Марта"],
+      "Жене",
+    ],
+  ])("%s: a W7 spouse page, alone in its language, linked from the ru birthday hub", (path, title, h1, headings, item) => {
+    const html = page(fileFor(path));
+    expect(html).toContain(`<title>${title}</title>`);
+    expect(html).toMatch(new RegExp(`<h1[^>]*>${h1}</h1>`));
+    const text = mainText(html);
+    for (const heading of headings) expect(text).toContain(heading);
+    // The lyric rules forbid romance: the page says so instead of promising a love song.
+    expect(text).toContain("Откровенно романтических признаний в текстах нет");
+    expect(alternatesIn(path)).toEqual([`ru ${absoluteUrl(path)}`, `x-default ${absoluteUrl(path)}`]);
+    expect(page("prerender/ru/pesnya-na-den-rozhdeniya/index.html")).toContain(`<a href="${path}">${item}</a>`);
+  });
+
+  it("never targets the bare «песня жене» (KEYWORD_RESEARCH_2026-12 §6.1)", () => {
+    const html = page("prerender/ru/pesnya-zhene/index.html");
+    for (const [, text] of html.matchAll(/<(?:title|h1|h2|h3)[^>]*>(.*?)<\/(?:title|h1|h2|h3)>/g)) {
+      expect(stripTags(text ?? "").trim()).not.toMatch(/^Песня жене$/i);
+    }
+    // The 8 March hub's Жене item links here too.
+    expect(page("prerender/ru/pesnya-na-8-marta/index.html")).toContain('<a href="/ru/pesnya-zhene">Жене</a>');
+  });
+
+  it("/hayit: the W4 page opens with Ramadan, names both Hayits, and prints no date", () => {
+    const html = page("prerender/hayit/index.html");
+    expect(html).toContain("<title>Hayit tabrigi — yaqiningiz ismi bilan qoʻshiq · Bayram</title>");
+    expect(html).toMatch(/<h1[^>]*>Hayit tabrigi — yaqiningiz ismi kuylangan qoʻshiq<\/h1>/);
+    const headings = [...html.matchAll(/<h2[^>]*>(.*?)<\/h2>/g)].map(([, heading]) => stripTags(heading ?? "").trim());
+    // Searches build through Ramadan, so the Ramadan greetings come first (§4 W4).
+    expect(headings[0]).toBe("Ramazon tabriklari: Ramazon oyi muborak boʻlsin");
+    expect(headings).toContain("Ramazon hayiti va Qurbon hayiti");
+    expect(headings).toContain("Hayit tabrigi kimga");
+    // The date is the Muslim Board's to announce: no day, month or year anywhere in the copy
+    // (the visible "updated" line is the page's own date, not Hayit's).
+    const copy = HUBS.hayit.copy.uz_latn;
+    if (copy === undefined) throw new Error("no /hayit copy");
+    const months = /\b(yanvar|fevral|mart|aprel|may|iyun|iyul|avgust|sentabr|oktabr|noyabr|dekabr)/i;
+    for (const text of copyStrings(copy)) {
+      expect(text.replaceAll("{price}", "")).not.toMatch(/\d/);
+      expect(text).not.toMatch(months);
+    }
+    // The wizard learns the day from the note (as on /yangi-yil).
+    expect(copy.noteSeed).toBe("Hayit.");
+    expect(HUBS.hayit.occasion).toBe("holiday");
+    expect(alternatesIn("/hayit")).toEqual(["uz https://bayrambot.uz/hayit", "x-default https://bayrambot.uz/hayit"]);
+    // /onamga hands `hayit tabrigi onamga` over with a Hayitda item (§3.11, §6.2).
+    expect(page("prerender/onamga/index.html")).toContain('<a href="/hayit">Hayitda</a>');
+  });
+
+  it("/navroz: the W8 page, its note seed, and the link from the 8 March hub", () => {
+    const html = page("prerender/navroz/index.html");
+    expect(html).toContain("<title>Navroʻz tabriklari — ismi kuylangan qoʻshiq · Bayram</title>");
+    expect(html).toMatch(/<h1[^>]*>Navroʻz tabrigi — yaqiningiz ismi kuylangan qoʻshiq<\/h1>/);
+    const text = mainText(html);
+    for (const heading of ["Navroʻz tabriklari: kimga va qanday", "Tabriknoma oʻrniga qoʻshiq"]) expect(text).toContain(heading);
+    expect(/<meta name="description" content="([^"]+)"/.exec(html)?.[1]).toContain("Navroʻz muborak");
+    expect(HUBS.navroz.copy.uz_latn?.noteSeed).toBe("Navroʻz.");
+    expect(HUBS.navroz.occasion).toBe("holiday");
+    expect(alternatesIn("/navroz")).toEqual(["uz https://bayrambot.uz/navroz", "x-default https://bayrambot.uz/navroz"]);
+    expect(page("prerender/8-mart/index.html")).toMatch(/<p class="[^"]*more[^"]*"><a href="\/navroz"/);
+  });
+
+  it("/uz-cyrl/onamga: the W11 mirror, paired with every mother page, taking онажоним over", () => {
+    const html = page("prerender/uz-cyrl/onamga/index.html");
+    expect(html).toContain('<html lang="uz-Cyrl">');
+    expect(html).toContain("<title>Онамга қўшиқ — онажоним, туғилган кунингиз билан · Bayram</title>");
+    expect(html).toMatch(/<h1[^>]*>Онамга қўшиқ — туғилган кун ва 8 Март учун<\/h1>/);
+    expect(mainText(html)).toContain("Онажоним, туғилган кунингиз билан: табрик сўзлари");
+    // The typed spelling once, in the description (and the first paragraph), never in a heading.
+    expect(/<meta name="description" content="([^"]+)"/.exec(html)?.[1]).toContain("«Онажоним тугилган кунингиз билан»");
+    expect(html).not.toMatch(/<(title|h1|h2|h3)[^>]*>[^<]*(тугилган|кушик)/iu);
+    expect(alternatesIn("/uz-cyrl/onamga")).toEqual([
+      "uz https://bayrambot.uz/onamga",
+      "ru https://bayrambot.uz/ru/pesnya-mame",
+      "en https://bayrambot.uz/en/song-for-mom",
+      "uz-Cyrl https://bayrambot.uz/uz-cyrl/onamga",
+      "x-default https://bayrambot.uz/onamga",
+    ]);
+    // /uz-cyrl/tugilgan-kun gives the phrase up and links here (§6.2 "Mother, uz-Cyrl").
+    const birthday = page("prerender/uz-cyrl/tugilgan-kun/index.html");
+    expect(mainText(birthday)).not.toMatch(/онажоним/i);
+    expect(birthday).toContain('<a href="/uz-cyrl/onamga">Онамга</a>');
+    expect(page("prerender/uz-cyrl/index.html")).toContain('<a href="/uz-cyrl/onamga">Онамга</a>');
+  });
+});
+

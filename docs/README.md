@@ -166,6 +166,10 @@ giving every reachable account one free credit (`credits grant-campaign`) ahead 
   bayrambot.uz and the bot (2026-12): site audit, UZ keyword universe and seasonality,
   competitors, prerender/hreflang/sitemap plan, AI-crawler policy, BotFather copy, legal and Yandex
   checklists, 30/60/90 roadmap, raw evidence appendix.
+- [`KEYWORD_RESEARCH_2026-12.md`](research/KEYWORD_RESEARCH_2026-12.md) — keyword research for
+  bayrambot.uz (2026-12-07) from free autocomplete in uz-Latn, uz-Cyrl, ru and en: the 20 keywords to win
+  first, a keyword→page map with title/H1/FAQ changes for the 18 live URLs, ranked wave-2 pages, YouTube and
+  Telegram openings, keywords to avoid, raw tables. §2.1 is an empty Wordstat table for the owner to fill.
 
 ### `audits/`
 

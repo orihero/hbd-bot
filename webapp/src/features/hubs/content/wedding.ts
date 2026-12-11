@@ -4,7 +4,14 @@
  *
  * The wizard takes ONE name: "Dilnoza va Jasur" in the name field is read as a three-word
  * name and sung as "Dilnoza Va Jasur". So the copy says plainly to put one name in the field
- * and the other in the note, and promises no more than that the note's name may be used.
+ * and the other in the note, and promises no more than that the note's name may be used —
+ * which is also why no title says "names" (KEYWORD_RESEARCH_2026-12 §3.14–§3.16 proposed it).
+ *
+ * KEYWORD_RESEARCH_2026-12 §3.14–§3.16: `kelin kuyov uchun qoʻshiq` and the entrance moment,
+ * original `toʻyga tabrik` lines; the ru items carry who gives the song to whom; an Uzbek-
+ * language section for the toʻy. No Sunnat toʻyi item (§3.14 proposed one): the lyric and
+ * moderation rules refuse religious material, and whether a circumcision-feast note passes
+ * them is unchecked — it needs a product check before a page promises it (§4 W9).
  */
 import type { Language } from "@/i18n";
 
@@ -14,9 +21,9 @@ export const WEDDING: Partial<Record<Language, HubCopy>> = {
   uz_latn: {
     navLabel: "Toʻyga qoʻshiq",
     teaser: "Kelin-kuyovga atalgan, ismi kuylangan sovgʻa",
-    title: "Toʻyga qoʻshiq — kelin-kuyov ismi bilan · Bayram",
+    title: "Toʻyga qoʻshiq — kelin-kuyov uchun, ismi bilan · Bayram",
     description:
-      "Toʻyga sovgʻa: kelin yoki kuyov ismi kuylangan qoʻshiq. Matnni bepul koʻrasiz, yozib olish {price} soʻm. Oʻzbek, rus yoki ingliz tilida.",
+      "Kelin-kuyov uchun qoʻshiq — ismi kuylangan toʻy sovgʻasi: doʻstlardan, opa-singildan, ota-onadan. Matnni bepul koʻrasiz, yozib olish {price} soʻm.",
     serviceName: "Toʻy uchun shaxsiy qoʻshiq",
     eyebrow: "Toʻy sovgʻasi",
     h1: "Toʻyga qoʻshiq — kelin-kuyov ismi bilan",
@@ -54,6 +61,33 @@ export const WEDDING: Partial<Record<Language, HubCopy>> = {
           },
         ],
       },
+      {
+        heading: "Kelin-kuyov kirib kelishi uchun qoʻshiq",
+        paragraphs: [
+          "Toʻyning eng hayajonli lahzasi — kelin-kuyovning davraga kirib kelishi. Shu lahzada ular uchun yozilgan qoʻshiq yangrasa, mehmonlar uni birinchi marta eshitadi va qoʻshiqda kelin yoki kuyovning ismini tanib oladi.",
+          "Kirib kelish uchun duet ovozi va Oʻzbek estradasi uslubi yaxshi mos keladi. MP3 faylni toʻyxona yoki DJga oldindan bering va qoʻshiqni oʻzingiz bir marta oxirigacha eshitib chiqing.",
+        ],
+      },
+      {
+        heading: "Toʻyga tabrik — soʻz bilan emas, qoʻshiq bilan",
+        paragraphs: [
+          "Toʻyga tabrik soʻzlari kerak boʻlsa, quyidagilardan birini izohga yozing — qoʻshiq matni shular asosida yoziladi, uni koʻrish esa bepul.",
+        ],
+        items: [
+          {
+            title: "Doʻstlardan",
+            body: "«Baxtingiz bir umrlik boʻlsin, yangi oilangizga tinchlik va totuvlik tilaymiz!» «Bugundan boshlab yoʻlingiz bitta — u doim yorugʻ boʻlsin.» «Bir-biringizga boʻlgan mehringiz yillar oʻtgan sari mustahkamlanib borsin.»",
+          },
+          {
+            title: "Ota-onadan",
+            body: "«Farzandim, oq yoʻl! Oilangiz mustahkam, xonadoningiz farzandlar bilan toʻla boʻlsin.» «Bir-biringizni asrang, bir-biringizni hurmat qiling — bizning tilagimiz shu.»",
+          },
+          {
+            title: "Opa-singil va aka-ukadan",
+            body: "«Ukajonim, toʻying muborak! Bolalikdagidek, endi ham yoningdaman.» «Opajon, baxtli boʻling — bugun siz hammadan chiroylisiz.»",
+          },
+        ],
+      },
     ],
     how: [
       {
@@ -83,9 +117,14 @@ export const WEDDING: Partial<Record<Language, HubCopy>> = {
           "Ism maydonidagi ism qoʻshiqning asosiy qismida albatta kuylanadi. Ikkinchi ismni izohga yozsangiz, u matnga qoʻshilishi mumkin — yozib olishdan oldin matnda oʻzingiz tekshirasiz.",
       },
       {
-        question: "Qoʻshiqni toʻyda qoʻyib bersa boʻladimi?",
+        question: "Kelin-kuyov kirib kelishiga qoʻyib bersa boʻladimi?",
         answer:
-          "Ha. MP3 faylni yuklab olib, toʻyda, kelin salomda yoki oila davrasida qoʻyib berishingiz mumkin.",
+          "Ha. MP3 faylni yuklab olib, toʻyxona yoki DJga oldindan bering. Kirib kelish uchun duet ovozi va Oʻzbek estradasi yaxshi mos keladi; qoʻshiqni oldindan oxirigacha eshitib chiqing.",
+      },
+      {
+        question: "Nikoh toʻyi uchun ham boʻladimi?",
+        answer:
+          "Ha. Qoʻshiq toʻyning istalgan qismiga mos: nikoh toʻyi, kelin salom yoki toʻydan keyingi oila davrasi. Qaysi biri uchun ekanini izohga yozing.",
       },
     ],
   },
@@ -93,7 +132,7 @@ export const WEDDING: Partial<Record<Language, HubCopy>> = {
   ru: {
     navLabel: "Песня на свадьбу",
     teaser: "Подарок молодым — песня с именем",
-    title: "Песня на свадьбу в подарок — с именем · Bayram",
+    title: "Песня в подарок на свадьбу — с именем · Bayram",
     description:
       "Песня на свадьбу с именем невесты или жениха — подарок от друзей и родных. Текст — бесплатно, запись — {price} сум.",
     serviceName: "Песня на свадьбу в подарок",
@@ -113,24 +152,38 @@ export const WEDDING: Partial<Record<Language, HubCopy>> = {
         ],
       },
       {
-        heading: "Кто дарит такую песню",
+        heading: "Кому и от кого дарят песню на свадьбу",
         items: [
           {
-            title: "Друзья и подруги",
-            body: "С юмором, смешными историями о паре и самыми тёплыми пожеланиями.",
+            title: "Дочери от мамы",
+            body: "Напутствие и благодарность: какой она росла, какой стала и чего мама желает новой семье. Хороши узбекская эстрада или народный мотив.",
           },
           {
-            title: "Сёстры и братья",
-            body: "Искренние пожелания от того, кто рядом с самого детства.",
+            title: "Сыну от мамы",
+            body: "Мамины слова сыну в день свадьбы — о детстве, о гордости и о том, как беречь семью.",
           },
           {
-            title: "Родители",
-            body: "Напутствие и пожелание счастья — в стиле узбекской эстрады или народного мотива.",
+            title: "Сестре или брату на свадьбу",
+            body: "Искренние пожелания от того, кто рядом с самого детства, — с общими воспоминаниями.",
+          },
+          {
+            title: "Подруге на свадьбу",
+            body: "Подруге или другу — с юмором, смешными историями о паре и самыми тёплыми пожеланиями.",
+          },
+          {
+            title: "Молодожёнам от родителей",
+            body: "Напутствие и пожелание счастья от обоих родителей — в стиле узбекской эстрады или народного мотива.",
           },
           {
             title: "На годовщину свадьбы",
             body: "Выберите повод «Юбилей» и напишите о годах, прожитых вместе.",
           },
+        ],
+      },
+      {
+        heading: "Песня на свадьбу на узбекском — для тоя",
+        paragraphs: [
+          "На узбекской свадьбе — тое — много гостей, и многие из них говорят по-узбекски. Песню можно заказать на узбекском, даже если вы читаете эту страницу по-русски: язык песни выбирается отдельно, текст — латиницей или кириллицей. Для тоя хорошо подходят узбекская эстрада и дуэт.",
         ],
       },
     ],
@@ -165,13 +218,22 @@ export const WEDDING: Partial<Record<Language, HubCopy>> = {
         question: "Можно включить песню на свадьбе?",
         answer: "Да. Скачайте MP3 и включите на свадьбе или в кругу семьи.",
       },
+      {
+        question: "Можно ли песню на свадьбу на узбекском языке?",
+        answer:
+          "Да. Выберите узбекский язык песни — текст будет латиницей или кириллицей; для тоя хорошо подходят узбекская эстрада и дуэт.",
+      },
+      {
+        question: "Подойдёт ли на годовщину свадьбы?",
+        answer: "Да. Выберите повод «Юбилей» и напишите, какая это годовщина и что вы пережили вместе.",
+      },
     ],
   },
 
   en: {
     navLabel: "Wedding song",
     teaser: "A gift for the couple, with a name sung in it",
-    title: "Wedding song with a name — a gift for the couple · Bayram",
+    title: "Wedding song gift — for the couple, with a name · Bayram",
     description:
       "A wedding gift: a song with the bride's or groom's name in it, from friends or family. Lyrics free; the recording is {price} UZS.",
     serviceName: "Personalized wedding song",
@@ -195,7 +257,18 @@ export const WEDDING: Partial<Record<Language, HubCopy>> = {
           { title: "Friends", body: "Funny stories about the couple and the warmest wishes." },
           { title: "Siblings", body: "Heartfelt wishes from someone who has been there since childhood." },
           { title: "Parents", body: "A blessing for the road ahead, in Uzbek pop or Uzbek folk." },
-          { title: "An anniversary", body: "Pick “Anniversary” and write about the years together." },
+        ],
+      },
+      {
+        heading: "A wedding song for your brother or sister",
+        paragraphs: [
+          "At an Uzbek wedding — a toʻy — the family gives the couple something personal. A song from you, with their name sung and your shared childhood in the lyrics, is a gift nobody else can give. Put their name in the name field and a few memories in the note.",
+        ],
+      },
+      {
+        heading: "An anniversary song for your parents",
+        paragraphs: [
+          "For your parents' anniversary, pick “Anniversary” and write about their years together: how they met, what they built, what the family owes them. One name goes in the name field — your mother's or your father's — and the other in the note.",
         ],
       },
     ],

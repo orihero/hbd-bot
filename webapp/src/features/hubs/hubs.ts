@@ -17,11 +17,16 @@ import {
   type PublicRoute,
   homePathFor,
 } from "@/seo/registry";
-import { type FaqItem, breadcrumbLd, faqPageLd, organizationLd, serviceLd } from "@/seo/structuredData";
+import { type FaqItem, breadcrumbLd, faqPageLd, organizationLd, serviceLd, webPageLd } from "@/seo/structuredData";
 
 import { BIRTHDAY } from "./content/birthday";
+import { DAD } from "./content/dad";
+import { HAYIT } from "./content/hayit";
 import { MUM } from "./content/mum";
+import { NAVROZ } from "./content/navroz";
 import { NEW_YEAR } from "./content/newYear";
+import { HUSBAND, SWEETHEART, WIFE } from "./content/partner";
+import { UZBEK_SONG } from "./content/uzbekSong";
 import { WEDDING } from "./content/wedding";
 import { WOMENS_DAY } from "./content/womensDay";
 import type { HubChrome, HubCopy } from "./types";
@@ -32,15 +37,32 @@ export interface HubConfig {
    * reader pick it in the hero, as on the landing.
    */
   readonly occasion: string | null;
+  /**
+   * The song's language the wizard starts on, for a page that is about the language itself
+   * (/ru/pesnya-na-uzbekskom: a Russian page selling an Uzbek song, KEYWORD_RESEARCH_2026-12
+   * §4 W3). Omitted, the song takes the page's language, as everywhere else.
+   */
+  readonly outputLanguage?: Language;
   readonly copy: Partial<Record<Language, HubCopy>>;
 }
 
 export const HUBS: Readonly<Record<HubId, HubConfig>> = {
   newYear: { occasion: "holiday", copy: NEW_YEAR },
   birthday: { occasion: "birthday", copy: BIRTHDAY },
+  // A Russian page selling an Uzbek song (KEYWORD_RESEARCH_2026-12 §4 W3).
+  uzbekSong: { occasion: "birthday", outputLanguage: "uz_latn", copy: UZBEK_SONG },
   mum: { occasion: null, copy: MUM },
+  // A recipient page with no one occasion, like the mother page (KEYWORD_RESEARCH_2026-12 §4 W6).
+  dad: { occasion: null, copy: DAD },
+  // Birthday, New Year or 14 February: the reader picks (KEYWORD_RESEARCH_2026-12 §4 W7).
+  sweetheart: { occasion: null, copy: SWEETHEART },
+  husband: { occasion: null, copy: HUSBAND },
+  wife: { occasion: null, copy: WIFE },
   wedding: { occasion: "wedding", copy: WEDDING },
   womensDay: { occasion: "holiday", copy: WOMENS_DAY },
+  // The day's name rides in the note, as on the New Year hub (KEYWORD_RESEARCH_2026-12 §4 W4).
+  hayit: { occasion: "holiday", copy: HAYIT },
+  navroz: { occasion: "holiday", copy: NAVROZ },
 };
 
 export const HUB_CHROME: Readonly<Record<Language, HubChrome>> = {
@@ -165,7 +187,8 @@ export const COMMON_FAQ: Readonly<Record<Language, readonly FaqItem[]>> = {
         "На сайте — банковской картой на странице Rahmat, после входа через Telegram. Заказать песню можно и в Telegram-боте.",
     },
     {
-      question: "Можно ли со своим текстом?",
+      // Worded as the query is typed: `заказать песню со своими словами` (KEYWORD_RESEARCH_2026-12 §3.2).
+      question: "Можно ли заказать песню со своими словами?",
       answer:
         "В Telegram-боте — да, есть кнопка «✍️ Свой текст». На сайте текст пишем мы: вы читаете его и, если не нравится, просите другой.",
     },
@@ -198,6 +221,35 @@ export const COMMON_FAQ: Readonly<Record<Language, readonly FaqItem[]>> = {
     },
   ],
 };
+
+const MONTHS: Readonly<Record<Language, readonly string[]>> = {
+  uz_latn: ["yanvar", "fevral", "mart", "aprel", "may", "iyun", "iyul", "avgust", "sentabr", "oktabr", "noyabr", "dekabr"],
+  uz_cyrl: ["январь", "февраль", "март", "апрель", "май", "июнь", "июль", "август", "сентябрь", "октябрь", "ноябрь", "декабрь"],
+  // Genitive: «7 декабря».
+  ru: ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"],
+  en: ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"],
+};
+
+/**
+ * "Updated <date>" for a `YYYY-MM-DD` (the route's `lastmod`), spelt out per language by hand
+ * rather than by `Intl`, so the prerender and the browser cannot disagree
+ * (KEYWORD_RESEARCH_2026-12 §3.5: a visible date beside `dateModified`).
+ */
+export function updatedLine(language: Language, isoDate: string): string {
+  const [year, month, day] = isoDate.split("-").map(Number);
+  const name = MONTHS[language][(month ?? 1) - 1] ?? "";
+  const date = { year: String(year), day: String(day), month: name };
+  switch (language) {
+    case "uz_latn":
+      return `Yangilangan: ${date.year}-yil ${date.day}-${date.month}`;
+    case "uz_cyrl":
+      return `Янгиланган: ${date.year}-йил ${date.day}-${date.month}`;
+    case "ru":
+      return `Обновлено ${date.day} ${date.month} ${date.year} г.`;
+    case "en":
+      return `Updated ${date.day} ${date.month} ${date.year}`;
+  }
+}
 
 /** `{price}` filled in. The price is the one price (§5.4), never a number typed into copy. */
 export function withPrice(text: string, price: string): string {
@@ -240,7 +292,8 @@ export function hubFaq(copy: HubCopy, language: Language, price: string): readon
 
 /**
  * A hub's `<head>` (§5.4) and JSON-LD (§5.6): the `Organization` its `Service` names as the
- * provider (by `@id`, so the node must be on this page too), `Service` with the one `Offer`,
+ * provider (by `@id`, so the node must be on this page too), the `WebPage` with its
+ * `dateModified` (the route's `lastmod`, shown on the page too), `Service` with the one `Offer`,
  * `FAQPage` for the FAQ the page shows, and `BreadcrumbList` home → hub. Always the baked price: it is what
  * the prerendered body says too.
  */
@@ -254,6 +307,7 @@ export function hubHead(route: PublicRoute): HeadCopy {
     description,
     jsonLd: [
       organizationLd(),
+      webPageLd({ path: route.path, name: copy.title, inLanguage: HREFLANG[route.language], dateModified: route.lastmod }),
       serviceLd({
         name: copy.serviceName,
         description,

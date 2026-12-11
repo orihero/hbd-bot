@@ -3,6 +3,14 @@
  * §3.4, §6.1 row 1). uz + ru. The occasion is the generic `holiday`, so the hub seeds the
  * wizard's note with the day's name (`noteSeed`) — the lyrics only know it is New Year from
  * there — and the copy asks the reader to keep it.
+ *
+ * KEYWORD_RESEARCH_2026-12 §3.5–§3.6 (the 2026 window closes 31 December): the uz page leads
+ * with `Yangi yil qoʻshiqlari 2027` (never the bare `yangi yil tabrigi`, which the presidential
+ * address owns, §6.1) and carries the recipient greetings; the ru page carries the Дед Мороз
+ * searches as a section, not its title — the lyrics take Дед Мороз only if the reader asks for
+ * him in the note, and no voice imitates him (§3.6 fallback). `2027` only, never `2026`
+ * (§6.2 "Year stamps"); swap it for `2028` next November. The song itself never sings a year
+ * (the lyric rules forbid dates), so the copy promises none.
  */
 import type { Language } from "@/i18n";
 
@@ -12,12 +20,12 @@ export const NEW_YEAR: Partial<Record<Language, HubCopy>> = {
   uz_latn: {
     navLabel: "Yangi yil qoʻshigʻi",
     teaser: "Ismi kuylangan Yangi yil tabrigi",
-    title: "Yangi yil tabrik qoʻshigʻi — ismi bilan · Bayram",
+    title: "Yangi yil qoʻshiqlari 2027 — ismi bilan tabrik · Bayram",
     description:
-      "Yaqiningiz ismi kuylangan Yangi yil tabrik qoʻshigʻi. Matnni bepul koʻrasiz, yozib olish {price} soʻm. Oʻzbek, rus yoki ingliz tilida.",
+      "Yangi yil qoʻshiqlari 2027: yaqiningiz ismi kuylangan tabrik — onaga, sevgilingizga, farzandingizga. Matnni bepul koʻrasiz, yozib olish {price} soʻm.",
     serviceName: "Yangi yil tabrik qoʻshigʻi ismi bilan",
     eyebrow: "Yangi yil sovgʻasi",
-    h1: "Yangi yil tabrik qoʻshigʻi — ismi bilan",
+    h1: "Yangi yil qoʻshigʻi 2027 — yaqiningiz ismi bilan",
     noteSeed: "Yangi yil.",
     lead: "Bu yil tabrikni tayyor rasm bilan emas, uning ismi kuylangan qoʻshiq bilan yuboring.",
     intro: [
@@ -30,26 +38,62 @@ export const NEW_YEAR: Partial<Record<Language, HubCopy>> = {
         heading: "Yangi yil qoʻshigʻini kimga atash mumkin",
         items: [
           {
-            title: "Onaga va dadaga",
+            title: "Onamga va dadamga",
             body: "Bir yil davomidagi gʻamxoʻrligi uchun rahmat va sogʻlik tilagi. Ota-onaga Oʻzbek estradasi yoki xalq ohangi yaxshi mos keladi.",
             link: "mum",
           },
           {
-            title: "Turmush oʻrtogʻingizga",
+            title: "Turmush oʻrtogʻimga",
             body: "Birga oʻtgan yil, birga koʻrgan quvonchlar va kelgusi yilga rejalaringiz haqida — akustik ballada yoki duet ovozida.",
           },
           {
-            title: "Farzandingizga",
+            title: "Sevgilimga",
+            body: "Birga kutib olayotgan Yangi yil, faqat ikkalangiz tushunadigan hazillar va kelgusi yilga orzularingiz haqida — pop yoki akustik ballada uslubida.",
+            link: "sweetheart",
+          },
+          {
+            title: "Farzandimga",
             body: "Archa, Qorbobo va sovgʻalar haqida quvnoq qoʻshiq. Bola oʻz ismini qoʻshiqda eshitib, uni yana qoʻyib berishni soʻraydi.",
           },
           {
-            title: "Uzoqdagi yaqinlarga",
+            title: "Uzoqdagi yaqinlarimga",
             body: "Rossiyada, Koreyada yoki boshqa shaharda ishlayotgan aka-ukangiz, opa-singlingiz uchun — uyni, oilani va qaytib kelishini kutayotganingizni eslatadigan qoʻshiq.",
           },
           {
-            title: "Hamkasblar va doʻstlarga",
+            title: "Hamkasb va doʻstlarimga",
             body: "Hazil aralash qoʻshiq: yil davomidagi kulgili voqealar, umumiy loyihalar, ofisdagi odatlar.",
           },
+        ],
+      },
+      {
+        heading: "Yangi yil tabriklari 2027: sevgilimga, onamga, dadamga",
+        paragraphs: [
+          "Tabrik soʻzlari kerak boʻlsa, quyidagilardan birini oling yoki oʻzingiznikini yozing. Yoqqanini izohga qoʻshing: qoʻshiq matni shu soʻzlar asosida yoziladi, uni koʻrish esa bepul.",
+        ],
+        items: [
+          {
+            title: "Sevgilimga tabriklar",
+            body: "«Yangi yilni sen bilan kutib olayotganimdan baxtliman.» «Oʻtgan yilning har bir kuni sen bilan chiroyli boʻldi — yangi yiling muborak!» «2027-yil ikkalamizning orzularimizni roʻyobga chiqarsin.» «Yangi yilda ham kulgingni har kuni eshitay.»",
+          },
+          {
+            title: "Onamga tabriklar",
+            body: "«Onajon, Yangi yilingiz muborak boʻlsin!» «Dasturxoningiz doim toʻkin, uyingiz farzandlaringiz bilan gavjum boʻlsin.» «Oyijon, har bir yilim sizning gʻamxoʻrligingiz bilan boshlanadi.» «Yangi yilda sogʻ-salomat boʻling — biz uchun eng katta sovgʻa shu.»",
+          },
+          {
+            title: "Dadamga tabriklar",
+            body: "«Dadajon, Yangi yilingiz bilan!» «Yangi yilda sizga sogʻlik, kuch-quvvat va xotirjamlik tilayman.» «Oilamizning tayanchi boʻlganingiz uchun rahmat.» «2027-yil siz uchun omadli kelsin, dadajonim.»",
+          },
+          {
+            title: "Farzandimga tabriklar",
+            body: "«Qizim, Yangi yiling muborak! Qorbobo sen kutgan sovgʻani olib kelsin.» «Oʻgʻlim, yangi yilda yangi doʻstlar, yangi kitoblar va koʻp kulgi tilayman!» «Bolajonim, archangdagi chiroqlar kabi yil boʻyi charaqlab yur.»",
+          },
+        ],
+      },
+      {
+        heading: "Yangi yil qoʻshiqlari: bolalar uchun ham",
+        paragraphs: [
+          "Internetda «yangi yil qoshiq» deb qidirsangiz, bolalikdan tanish qoʻshiqlar chiqadi: archa atrofida aytiladigan, bogʻcha va maktabdagi Yangi yil ertaligida yangraydigan qoʻshiqlar. Ular hammaga tanish — lekin birortasida farzandingizning ismi yoʻq.",
+          "Bolaga atalgan Yangi yil qoʻshigʻida esa uning ismi kuylanadi, izohga yozsangiz — sevimli oʻyinchogʻi va Qorbobodan kutayotgan sovgʻasi ham. Qoʻshiq MP3 fayl boʻlib keladi: uni uyda archa yonida qoʻyib berasiz yoki buvisi bilan bobosiga Telegramda yuborasiz.",
         ],
       },
       {
@@ -88,9 +132,18 @@ export const NEW_YEAR: Partial<Record<Language, HubCopy>> = {
           "Izohdan. Shu sahifadan boshlasangiz, izohga «Yangi yil» soʻzi oʻzi yoziladi — uni qoldirib, yoniga bir-ikki tilak qoʻshing.",
       },
       {
-        question: "Qoʻshiqni oldindan tayyorlab qoʻysa boʻladimi?",
+        question: "Yangi yil qoʻshigʻini qachongacha buyurtma qilsa boʻladi?",
         answer:
-          "Ha. Qoʻshiq tayyor boʻlgach, «Qoʻshiqlarim» boʻlimida saqlanadi — 31-dekabr kechasi faqat yuborish qoladi.",
+          "Istalgan kuni: qoʻshiq toʻlovdan soʻng darhol yozila boshlaydi. Lekin 31-dekabrga qoldirmang — oldindan tayyorlangan qoʻshiq «Qoʻshiqlarim» boʻlimida saqlanadi va Yangi yil kechasi faqat yuborish qoladi.",
+      },
+      {
+        question: "Bolaga atab, ismi bilan Yangi yil qoʻshigʻi yozdirsa boʻladimi?",
+        answer:
+          "Ha. Ism maydoniga bolaning ismini, izohga uning sevimli oʻyinchogʻi, multfilmi yoki Qorbobodan nima soʻragani haqida yozing. Bolalarga pop yoki raqs elektronikasi uslubi quvnoq chiqadi.",
+      },
+      {
+        question: "Qoʻshiqni MP3 qilib olsa boʻladimi?",
+        answer: "Ha. Tayyor qoʻshiqni MP3 fayl qilib yuklab olasiz, Telegramda yuborasiz yoki havola orqali ulashasiz.",
       },
     ],
   },
@@ -98,9 +151,9 @@ export const NEW_YEAR: Partial<Record<Language, HubCopy>> = {
   ru: {
     navLabel: "Песня на Новый год",
     teaser: "Новогоднее поздравление с именем",
-    title: "Новогодняя песня-поздравление с именем · Bayram",
+    title: "Новогодняя песня с именем — поздравление 2027 · Bayram",
     description:
-      "Новогодняя песня с именем близкого человека. Текст — бесплатно, запись — {price} сум. На узбекском, русском или английском.",
+      "Поздравление с Новым годом 2027 — песня с именем близкого: маме, мужу, ребёнку. Текст — бесплатно, запись — {price} сум. На узбекском, русском или английском.",
     serviceName: "Новогодняя песня-поздравление с именем",
     eyebrow: "Подарок на Новый год",
     h1: "Новогодняя песня-поздравление с именем",
@@ -125,16 +178,29 @@ export const NEW_YEAR: Partial<Record<Language, HubCopy>> = {
             body: "О годе, прожитом вместе, о том, что радовало, и о планах на следующий — акустической балладой или дуэтом.",
           },
           {
-            title: "Детям",
-            body: "Весёлая песня про ёлку, Деда Мороза и подарки. Ребёнок услышит своё имя и попросит поставить ещё раз.",
-          },
-          {
             title: "Тем, кто далеко",
             body: "Брату или сестре, которые работают в России, Корее или другом городе, — песня о доме, семье и о том, как их ждут.",
           },
           {
             title: "Коллегам и друзьям",
             body: "С юмором: смешные случаи за год, общие проекты, офисные привычки.",
+          },
+        ],
+      },
+      {
+        heading: "Именное поздравление от Деда Мороза — песней",
+        paragraphs: [
+          "На Новый год многие ищут именное поздравление от Деда Мороза: чтобы ребёнок услышал своё имя и понял, что его ждут. Песня может стать таким поздравлением. Напишите в комментарии, чего малыш ждёт от Деда Мороза, чем отличился за год и за что его хвалят, — эти детали войдут в текст. Хотите песню, в которой Дед Мороз поздравляет ребёнка по имени, — так и напишите.",
+          "Голос Деда Мороза мы не изображаем: поёт женский, мужской голос или дуэт. Текст вы прочитаете до записи — если Деда Мороза в нём меньше, чем хотелось, попросите другой вариант.",
+        ],
+        items: [
+          {
+            title: "Детям",
+            body: "Весёлая песня про ёлку, Деда Мороза и подарки — с именем ребёнка. Он услышит своё имя и попросит поставить ещё раз.",
+          },
+          {
+            title: "Внукам от бабушки и дедушки",
+            body: "С именем внука или внучки, любимой игрушкой и пожеланиями от бабушки с дедушкой — песня, которую запомнят надолго.",
           },
         ],
       },
@@ -174,9 +240,14 @@ export const NEW_YEAR: Partial<Record<Language, HubCopy>> = {
           "Из комментария. Если начать с этой страницы, слова «Новый год» появятся в нём сами — оставьте их и добавьте пару пожеланий.",
       },
       {
-        question: "Можно ли подготовить песню заранее?",
+        question: "Можно ли сделать именное поздравление ребёнку от Деда Мороза?",
         answer:
-          "Да. Готовая песня хранится в разделе «Мои песни» — 31 декабря останется только отправить её.",
+          "Можно сделать песню с именем ребёнка, в которой его поздравляет Дед Мороз: напишите об этом в комментарии и проверьте текст до записи. Голос Деда Мороза мы не изображаем — поёт женский, мужской голос или дуэт.",
+      },
+      {
+        question: "Успеете до 31 декабря?",
+        answer:
+          "Запись начинается сразу после оплаты, за ходом можно следить на странице. Но не откладывайте на последний вечер: подготовьте песню заранее — она сохранится в разделе «Мои песни», и 31 декабря останется только отправить её.",
       },
     ],
   },

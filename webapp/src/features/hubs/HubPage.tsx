@@ -13,9 +13,9 @@ import { BAKED_PRICE } from "@/seo/price";
 import { DEFAULT_BOT_USERNAME, alternatesOf, botStartUrl, homePathFor } from "@/seo/registry";
 
 import styles from "./Hub.module.css";
+import { CopySections, FaqSection, type LinkTarget } from "./CopySections";
 import { HubCards } from "./HubLinks";
-import { HUB_CHROME, hubFaq, hubFor, withPrice } from "./hubs";
-import type { HubItem } from "./types";
+import { HUB_CHROME, hubFaq, hubFor, updatedLine, withPrice } from "./hubs";
 
 /**
  * SAMPLE SONGS SLOT (SEO_AND_LLM_SEO_RESEARCH §6.1 "3–6 real sample songs", §6.4). Empty on
@@ -41,7 +41,6 @@ export function HubPage({ route, onStart }: PublicPageProps) {
   const { t, catalog } = useApp();
   const hub = hubFor(route);
   const howId = useId();
-  const faqId = useId();
   if (hub === null) throw new Error(`HubPage on a page that is not a hub: ${route.path}`);
   const { copy, config } = hub;
   const { language } = route;
@@ -54,15 +53,21 @@ export function HubPage({ route, onStart }: PublicPageProps) {
   const bot = botStartUrl(catalog?.client.telegramBotUsername ?? DEFAULT_BOT_USERNAME, route.path, language);
   const fill = (text: string) => withPrice(text, price);
 
+  // The hub's day as the note's first words, and the song's language where the page is about
+  // one (/ru/pesnya-na-uzbekskom, KEYWORD_RESEARCH_2026-12 §4 W3).
   const start = (value: Pick<LandingStart, "recipientName" | "occasion">) =>
-    onStart({ ...value, ...(copy.noteSeed === undefined ? {} : { note: copy.noteSeed }) });
+    onStart({
+      ...value,
+      ...(copy.noteSeed === undefined ? {} : { note: copy.noteSeed }),
+      ...(config.outputLanguage === undefined ? {} : { outputLanguage: config.outputLanguage }),
+    });
   // The price card's button has no name to carry; a hub with no one occasion starts at step 1.
   const startBlank = () => (config.occasion === null ? onStart(null) : start({ recipientName: "", occasion: config.occasion }));
 
-  /** A sibling hub an item is about, if it has a page in this language. */
-  const siblingPath = (item: HubItem): string | null => {
-    if (item.link === undefined) return null;
-    const sibling = alternatesOf({ ...route, page: item.link }).find((candidate) => candidate.language === language);
+  /** A sibling hub an item or a section points at, if it has a page in this language. */
+  const siblingPath = (target: LinkTarget): string | null => {
+    if (target.link === undefined) return null;
+    const sibling = alternatesOf({ ...route, page: target.link }).find((candidate) => candidate.language === language);
     return sibling?.path ?? null;
   };
 
@@ -107,38 +112,16 @@ export function HubPage({ route, onStart }: PublicPageProps) {
             {copy.intro.map((paragraph) => (
               <p key={paragraph}>{fill(paragraph)}</p>
             ))}
+            {/* The visible twin of the WebPage `dateModified` (KEYWORD_RESEARCH_2026-12 §3.5). */}
+            <p className={landing["muted"]}>
+              <time dateTime={route.lastmod}>{updatedLine(language, route.lastmod)}</time>
+            </p>
           </div>
         </section>
 
         <SampleSongsSlot />
 
-        {copy.sections.map((section) => (
-          <section key={section.heading} className={landing["section"]}>
-            <h2 className={landing["h2"]}>{section.heading}</h2>
-            {section.paragraphs === undefined ? null : (
-              <div className={styles["prose"]}>
-                {section.paragraphs.map((paragraph) => (
-                  <p key={paragraph}>{fill(paragraph)}</p>
-                ))}
-              </div>
-            )}
-            {section.items === undefined ? null : (
-              <ul className={styles["items"]}>
-                {section.items.map((item) => {
-                  const path = siblingPath(item);
-                  return (
-                    <li key={item.title} className={styles["item"]}>
-                      <h3 className={styles["itemTitle"]}>
-                        {path === null ? item.title : <Link to={path}>{item.title}</Link>}
-                      </h3>
-                      <p className={styles["itemBody"]}>{fill(item.body)}</p>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </section>
-        ))}
+        <CopySections sections={copy.sections} fill={fill} linkFor={siblingPath} />
 
         <section className={landing["section"]} aria-labelledby={howId}>
           <h2 id={howId} className={landing["h2"]}>
@@ -186,19 +169,7 @@ export function HubPage({ route, onStart }: PublicPageProps) {
           </div>
         </section>
 
-        <section className={landing["section"]} aria-labelledby={faqId}>
-          <h2 id={faqId} className={landing["h2"]}>
-            {chrome.faqTitle}
-          </h2>
-          <div className={styles["faq"]}>
-            {hubFaq(copy, language, price).map(({ question, answer }) => (
-              <div key={question} className={styles["faqItem"]}>
-                <h3 className={styles["faqQuestion"]}>{question}</h3>
-                <p className={styles["faqAnswer"]}>{answer}</p>
-              </div>
-            ))}
-          </div>
-        </section>
+        <FaqSection title={chrome.faqTitle} items={hubFaq(copy, language, price)} />
 
         <HubCards language={language} title={chrome.moreTitle} exclude={hub.id} />
 

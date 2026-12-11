@@ -15,12 +15,13 @@ import { Header } from "@/components/Header";
 import { HubPage } from "@/features/hubs/HubPage";
 import { hubHead } from "@/features/hubs/hubs";
 import { type LandingStart, Landing } from "@/features/landing/Landing";
+import { homeFaq } from "@/features/landing/homeCopy";
 import { translate } from "@/i18n";
 
 import type { HeadCopy } from "./head";
 import { BAKED_PRICE, BAKED_PRICE_MINOR } from "./price";
 import { HREFLANG, type PublicPageId, type PublicRoute } from "./registry";
-import { organizationLd, serviceLd, webSiteLd } from "./structuredData";
+import { faqPageLd, organizationLd, serviceLd, webSiteLd } from "./structuredData";
 
 export interface PublicPageProps {
   readonly route: PublicRoute;
@@ -65,15 +66,24 @@ export const PUBLIC_PAGES: Readonly<Record<PublicPageId, PublicPageDefinition>> 
             inLanguage: HREFLANG[route.language],
             priceMinor: BAKED_PRICE_MINOR,
           }),
+          // The FAQ the page shows (features/landing/homeCopy.ts), at the baked price.
+          faqPageLd(homeFaq(route.language, BAKED_PRICE)),
         ],
       };
     },
   },
   newYear: { component: HubPage, head: hubHead },
   birthday: { component: HubPage, head: hubHead },
+  uzbekSong: { component: HubPage, head: hubHead },
   mum: { component: HubPage, head: hubHead },
+  dad: { component: HubPage, head: hubHead },
+  sweetheart: { component: HubPage, head: hubHead },
+  husband: { component: HubPage, head: hubHead },
+  wife: { component: HubPage, head: hubHead },
   wedding: { component: HubPage, head: hubHead },
   womensDay: { component: HubPage, head: hubHead },
+  hayit: { component: HubPage, head: hubHead },
+  navroz: { component: HubPage, head: hubHead },
 };
 
 /** The title every non-public screen keeps: the shell's own (webapp/index.html). */

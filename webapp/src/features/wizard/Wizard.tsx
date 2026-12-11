@@ -192,14 +192,17 @@ export function Wizard({ seed = null, onSeedUsed }: WizardProps) {
     seeded.current = true;
     onSeedUsed?.();
     const note = seed.note === undefined ? {} : { note: seed.note };
+    // A page about the song's language (/ru/pesnya-na-uzbekskom) pre-picks it for step 3.
+    const song = seed.outputLanguage === undefined ? {} : { outputLanguage: seed.outputLanguage };
     const stopAtNote = seed.note !== undefined;
     const answers: DraftAnswers =
       seed.recipientName === ""
-        ? { occasion: seed.occasion, ...note, uiLanguage: language, step: "name" }
+        ? { occasion: seed.occasion, ...note, ...song, uiLanguage: language, step: "name" }
         : {
             occasion: seed.occasion,
             recipientName: seed.recipientName,
             ...note,
+            ...song,
             uiLanguage: language,
             step: stopAtNote ? "name" : "genre",
           };
@@ -209,7 +212,7 @@ export function Wizard({ seed = null, onSeedUsed }: WizardProps) {
         setOccasion(seed.occasion);
         setName(seed.recipientName);
         keptName.current = seed.recipientName;
-        void save({ occasion: seed.occasion, ...note, uiLanguage: language, step: "name" }).then((made) => {
+        void save({ occasion: seed.occasion, ...note, ...song, uiLanguage: language, step: "name" }).then((made) => {
           setSeedStep(made.ok ? 2 : 1);
         });
         return;
