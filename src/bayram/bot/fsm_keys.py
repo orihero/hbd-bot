@@ -18,6 +18,15 @@ from typing import Final
 
 __all__ = [
     "MENU_MESSAGE_ID_KEY",
+    "NEWYEAR_PARKED_STATE_KEY",
+    "NEWYEAR_PREVIEW_MESSAGE_ID_KEY",
+    "NEWYEAR_RECIPIENT_KEY",
+    "NEWYEAR_STYLE_KEY",
+    "NAMEVIDEO_LANG_KEY",
+    "NAMEVIDEO_PARKED_STATE_KEY",
+    "NAMEVIDEO_PREVIEW_MESSAGE_ID_KEY",
+    "NAMEVIDEO_RECIPIENT_KEY",
+    "NAMEVIDEO_TEMPLATE_KEY",
     "NOTICE_MESSAGE_IDS_KEY",
     "ORDER_ID_KEY",
     "PROGRESS_MESSAGE_ID_KEY",
@@ -46,13 +55,53 @@ NOTICE_MESSAGE_IDS_KEY: Final[str] = "notice_message_ids"
 #: tracker (``bayram.bot.cleanup``) has to skip it.
 PROGRESS_MESSAGE_ID_KEY: Final[str] = "progress_message_id"
 
-#: The three screen keys above (screen, menu, notices) that are chat layout rather than
-#: session state; ``ORDER_ID_KEY`` and ``PROGRESS_MESSAGE_ID_KEY`` are deliberately not
-#: among them. They survive ``handlers.common.clear_keeping_identity``: a cancelled run's
-#: last screen is still on the customer's chat, and forgetting its id is exactly how it
-#: would become a leftover.
+#: The New Year card carousel: the id of the animated preview message currently on the chat
+#: (NEW_YEAR_CARDS_SPEC §4.3). Chat layout, not session state, so it is one of the
+#: :data:`TRACKING_KEYS` below: a later ``clear_keeping_identity`` keeps it, and the next
+#: carousel open can still find and retire the old carousel. ``present``'s text-screen
+#: tracker never touches it — the preview is media and has its own retire path
+#: (``bayram.bot.newyear_screens.retire_preview``).
+NEWYEAR_PREVIEW_MESSAGE_ID_KEY: Final[str] = "newyear_preview_message_id"
+
+#: The style the customer picked, held while they type the recipient and sender names.
+NEWYEAR_STYLE_KEY: Final[str] = "newyear_style"
+
+#: The recipient name that passed ``bayram.cards.text.clean_name``, held while the sender
+#: step is answered. Normalised text only; it is popped the moment the card is submitted or
+#: the flow is cancelled.
+NEWYEAR_RECIPIENT_KEY: Final[str] = "newyear_recipient"
+
+#: The FSM state the customer was in when they picked a card (a parked ``Wizard.*`` step, or
+#: ``None``). The two ``NewYearCard`` states borrow the FSM for the name steps and put this
+#: back on finish or cancel, so a half-written song draft is never lost to a card.
+NEWYEAR_PARKED_STATE_KEY: Final[str] = "newyear_parked_state"
+
+#: The name-video carousel's preview message (NEW_YEAR_NAME_VIDEO_SPEC §4.3): chat layout,
+#: a tracking key, retired by ``bayram.bot.namevideo_screens.retire_preview``.
+NAMEVIDEO_PREVIEW_MESSAGE_ID_KEY: Final[str] = "namevideo_preview_message_id"
+
+#: The template the customer picked, held through the language, name and photo steps.
+NAMEVIDEO_TEMPLATE_KEY: Final[str] = "namevideo_template"
+
+#: The video language chosen (``"uz"`` | ``"ru"``) for the picked template.
+NAMEVIDEO_LANG_KEY: Final[str] = "namevideo_lang"
+
+#: The recipient name that passed ``clean_name``, held while the photo step is answered.
+#: **No photo bytes and no photo file_id ever go into FSM data** (§4.3).
+NAMEVIDEO_RECIPIENT_KEY: Final[str] = "namevideo_recipient"
+
+#: The state the customer was in when they picked a video; put back on finish or cancel.
+NAMEVIDEO_PARKED_STATE_KEY: Final[str] = "namevideo_parked_state"
+
+#: The screen keys above (screen, menu, notices, and the two carousels) that are chat layout
+#: rather than session state; ``ORDER_ID_KEY`` and ``PROGRESS_MESSAGE_ID_KEY`` are
+#: deliberately not among them. They survive ``handlers.common.clear_keeping_identity``: a
+#: cancelled run's last screen is still on the customer's chat, and forgetting its id is
+#: exactly how it would become a leftover.
 TRACKING_KEYS: Final[tuple[str, ...]] = (
     SCREEN_MESSAGE_ID_KEY,
     MENU_MESSAGE_ID_KEY,
     NOTICE_MESSAGE_IDS_KEY,
+    NEWYEAR_PREVIEW_MESSAGE_ID_KEY,
+    NAMEVIDEO_PREVIEW_MESSAGE_ID_KEY,
 )

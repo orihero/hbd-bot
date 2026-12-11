@@ -63,9 +63,21 @@ MAX_TTL_S: Final[int] = 24 * 3_600
 #: What an archive key looks like: ``orders/{uuid}/{filename}``, filename restricted to the
 #: names the pipeline writes. Anything else — a ``..``, a leading slash, a second directory —
 #: is refused before it reaches storage, which has its own check as well.
+#:
+#: Widened for New Year cards (NEW_YEAR_CARDS_SPEC §3.1) to also accept EXACTLY
+#: ``cards/{uuid}/card.(mp4|jpg|gif)`` — the three names ``bayram.storage.card_key`` writes and
+#: nothing else, so a card key can never name a file the render did not produce.
+#:
+#: And for name videos (NEW_YEAR_NAME_VIDEO_SPEC §3.1): EXACTLY
+#: ``namevideos/{uuid}/(video.mp4|poster.jpg)``. Not ``thumb.jpg``: that is a Telegram-only
+#: artefact and is never signed for a browser.
 _ARCHIVE_KEY: Final[re.Pattern[str]] = re.compile(
-    r"^orders/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/"
-    r"[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}$"
+    r"^(?:orders/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/"
+    r"[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}"
+    r"|cards/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/"
+    r"card\.(?:mp4|jpg|gif)"
+    r"|namevideos/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/"
+    r"(?:video\.mp4|poster\.jpg))$"
 )
 
 #: A Unix-seconds expiry with no sign, no leading zero and at most eleven digits (year 5138).

@@ -2205,6 +2205,8 @@ export const en: TranslationSchema = {
           "The buyer asked to be forgotten. The money moved and there is nobody left to grant to or tell — this is a state, not a discrepancy.",
         planGrantsNothing:
           "A plan mints songs as they are used, so it grants no credit at purchase.",
+        nameVideoGrantsNothing:
+          "A New Year video is paid for directly, so it grants no song credit.",
         notSettled:
           "This payment never settled, so nothing after it was ever going to happen.",
         alreadyTold: "The confirmation went out.",
@@ -2233,6 +2235,8 @@ export const en: TranslationSchema = {
         "This payment is older than the 90 days the inbound journal is kept for, so its calls have aged out. Purged, not absent.",
       chainStopSingle:
         "Unanswerable, by design. A credit balance is a single number with no lots, so no query can prove which song a purchased credit rendered.",
+      chainStopNameVideo:
+        "A New Year video, not a song: the payment starts that video, or is kept as a credit for the buyer's next one if it could not be made.",
       chainStopPlan: "{used} of {included} songs used on this plan.",
       chainStopPlanUnknown:
         "No plan receipt was recorded, so there is nothing counting songs against it.",

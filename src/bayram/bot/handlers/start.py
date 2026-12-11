@@ -126,6 +126,7 @@ async def handle_start(
         message,
         menu_screen(
             await ui_language(state, deps),
+            features=deps.menu_features,
         ),
     )
 

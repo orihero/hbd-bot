@@ -13,6 +13,11 @@ from uuid import UUID
 
 from aiogram.filters.callback_data import CallbackData
 
+# The New Year card buttons (NEW_YEAR_CARDS_SPEC §4.2) are a CORE-owned frozen contract in a
+# module of their own, so the worker can draw them without this one; re-exported here so the
+# bot finds every callback factory in one place.
+from bayram.bot.namevideo_callbacks import NameVideoAction, NameVideoCB, NameVideoPayCB
+from bayram.bot.newyear_callbacks import NewYearAction, NewYearCB
 from bayram.contracts import Genre, Language, Occasion, VoiceGender
 
 __all__ = [
@@ -29,6 +34,11 @@ __all__ = [
     "SupportCB",
     "SupportReasonCB",
     "EditSongCB",
+    "NewYearAction",
+    "NewYearCB",
+    "NameVideoAction",
+    "NameVideoCB",
+    "NameVideoPayCB",
     "NO_REFERENCE",
     "pack_reference",
     "read_reference",
@@ -262,4 +272,3 @@ class SupportReasonCB(CallbackData, prefix="sup_r"):
 
     reason: SupportReason
     ref: str = NO_REFERENCE
-

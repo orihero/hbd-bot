@@ -6,6 +6,7 @@ import { Link, PATHS, navigate } from "@/app/router";
 import { profileStore } from "@/app/storage";
 import type { Language } from "@/i18n";
 
+import { GlowText } from "./GlowText";
 import styles from "./Header.module.css";
 
 /** `UZ · ЎЗ · RU · EN` — each language named in its own script (MOCKUP_SPEC §B). */
@@ -125,7 +126,7 @@ function AccountMenu() {
 
 /** The web header: robot mark + wordmark, the language switcher, and the account menu once signed in. */
 export function Header({ trailing }: HeaderProps) {
-  const { t, language, setLanguage, session, platform } = useApp();
+  const { t, language, setLanguage, session, platform, catalog } = useApp();
   if (platform.kind === "telegram") return null;
   const showBanner =
     typeof navigator !== "undefined" && isInstagramInAppBrowser(navigator.userAgent);
@@ -152,6 +153,17 @@ export function Header({ trailing }: HeaderProps) {
             </span>
           </Link>
           <nav className={styles["nav"]} aria-label={t("web.header.home")}>
+            {/* Seasonal links only while the feature is on (NEW_YEAR_NAME_VIDEO_SPEC §2.13). */}
+            {trailing === undefined && catalog?.features.nameVideos === true ? (
+              <Link to={PATHS.namevideo} className={styles["navLink"]}>
+                <GlowText text={t("web.namevideo.nav")} surface="band" />
+              </Link>
+            ) : null}
+            {trailing === undefined && catalog?.features.newyearCards === true ? (
+              <Link to={PATHS.newyear} className={styles["navLink"]}>
+                {t("web.newyear.nav")}
+              </Link>
+            ) : null}
             {trailing === undefined ? (
               <div role="group" aria-label={t("web.header.language")} className={styles["switcher"]}>
                 {SWITCHER.map((item) => (

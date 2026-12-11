@@ -421,5 +421,7 @@ async def test_a_retired_menu_button_pressed_at_the_note_is_not_stored_and_redra
     keyboard = last_reply_keyboard(session)
     assert keyboard is not None
     drawn = {text for row in reply_buttons(keyboard) for text in row}
-    assert drawn == {translate(key, Language.EN) for key in MENU_BUTTON_KEYS}
+    # The seasonal buttons are switched off in these deps, so they are not drawn (§2.13).
+    seasonal = {"menu.newyear", "menu.namevideo"}
+    assert drawn == {translate(key, Language.EN) for key in MENU_BUTTON_KEYS if key not in seasonal}
     assert not drawn & RETIRED_MENU_LABELS

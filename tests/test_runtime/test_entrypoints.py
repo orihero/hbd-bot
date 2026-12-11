@@ -31,6 +31,8 @@ from bayram.runtime.jobs import (
     EXPAND_JOB_NAME,
     KIT_JOB_NAME,
     LIBRARY_JOB_NAME,
+    NAME_VIDEO_JOB_NAME,
+    NEWYEAR_CARD_JOB_NAME,
     PAYME_NOTIFY_JOB_NAME,
     PAYME_SWEEP_JOB_NAME,
     PREPARE_SHARE_JOB_NAME,
@@ -46,6 +48,7 @@ from bayram.runtime.jobs import (
     build_kit_worker_settings,
     generate_and_deliver,
 )
+from bayram.runtime.newyear_job import NEWYEAR_HOST_OK_CTX_KEY
 from bayram.runtime.startup import verify_host
 from bayram.runtime.submitter import InProcessOrderSubmitter
 
@@ -259,6 +262,12 @@ async def test_the_worker_registers_the_job_the_submitter_enqueues(settings: Set
         # ``shareMessage``, enqueued by NAME from ``bayram.app.sharing.prepared``.
         CHAT_COPY_JOB_NAME,
         PREPARE_SHARE_JOB_NAME,
+        # New Year cards (NEW_YEAR_CARDS_SPEC §2.8): enqueued by NAME from
+        # ``bayram.cards.queue`` in the bot and the web API.
+        NEWYEAR_CARD_JOB_NAME,
+        # New Year name videos (NEW_YEAR_NAME_VIDEO_SPEC §2.8): enqueued by NAME from
+        # ``bayram.namevideo.queue`` in the bot and the web API.
+        NAME_VIDEO_JOB_NAME,
     ]
     assert worker_settings.max_jobs == settings.worker_concurrency
     assert worker_settings.job_timeout == settings.queue_job_timeout_s
@@ -275,8 +284,9 @@ async def test_worker_startup_populates_the_context_the_job_reads(settings: Sett
     # Act
     await worker_settings.on_startup(ctx)
 
-    # Assert
-    assert set(ctx) == {CONTAINER_CTX_KEY, BOT_CTX_KEY}
+    # Assert — plus the New Year cards libx264 probe's answer (NEW_YEAR_CARDS_SPEC §2.7).
+    assert set(ctx) == {CONTAINER_CTX_KEY, BOT_CTX_KEY, NEWYEAR_HOST_OK_CTX_KEY}
+    assert isinstance(ctx[NEWYEAR_HOST_OK_CTX_KEY], bool)
 
 
 async def test_worker_shutdown_is_optional_and_is_called_when_supplied(

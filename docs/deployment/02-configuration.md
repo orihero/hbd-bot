@@ -648,6 +648,51 @@ campaign and enqueues it, and holds none of these.
 | `BAYRAM_FREE_ALLOWANCE_CREDITS` | `Settings` | `0` (`src/bayram/config.py:527-534`) | 0 is the product decision, not a conservative default. Must be mirrored — see below. |
 | `BAYRAM_GREETINGS_PER_KIT` | `Settings` | `0` (`src/bayram/config.py:406-411`) | 0 sells a song-only kit and buys no speech at all. |
 
+### New Year cards
+
+`NEW_YEAR_CARDS_SPEC §2.6`. **No card setting can stop a process from booting:** a price above
+zero, or a failed libx264 probe, resolves to cards OFF with an ERROR log, never to a refusal. The
+six `DomainSettings` rows are read by the bot, the worker **and the web API**, so they **must be
+mirrored by hand into `webapi.env`** (the D19 failure mode): an unmirrored file makes the web and
+the bot disagree on the cap and the backlog. The kill switch is safe either way — the worker
+re-checks it from `bot.env` before every render.
+
+| Variable | Class | Default | Consequence |
+| --- | --- | --- | --- |
+| `BAYRAM_NEWYEAR_CARDS_ENABLED` | `DomainSettings` | `false` | The kill switch, **off by default**. Turn it on only after `ffmpeg -hide_banner -encoders \| grep libx264` passes on the host (`04-release.md` §3.1). Off: the bot button answers "unavailable", the web API answers 503 `card_unavailable`, the worker fails queued cards with `disabled` and refunds them. |
+| `BAYRAM_NEWYEAR_CARDS_PER_DAY` | `DomainSettings` | `5`, `1..100` | Free renders per Telegram account per UTC day (05:00 Tashkent), one counter across bot, website and Mini App. A cached re-send costs nothing. |
+| `BAYRAM_NEWYEAR_CARD_PRICE_CREDITS` | `DomainSettings` | `0`, `>=0` | The price switch. `0` is free. **Any value above 0 is not implemented**: cards go dark and the processes log `card pricing is not implemented` at ERROR. |
+| `BAYRAM_NEWYEAR_CARD_RETENTION_DAYS` | `DomainSettings` | `30`, `1..365` | Rendered files and the names on a card are purged this many days after the render (a failed card after one day). Swept by the hourly retention job. |
+| `BAYRAM_NEWYEAR_CARD_GIF` | `DomainSettings` | `false` | Also render a GIF. A GIF over 8 MB is dropped; the card stays done. |
+| `BAYRAM_NEWYEAR_MAX_BACKLOG` | `DomainSettings` | `4`, `1..50` | Global admission control: with this many cards queued or rendering across everyone, new requests are refused "queue full". Bounds how many of the worker's 15 slots card jobs can hold. |
+| `BAYRAM_NEWYEAR_RENDER_TIMEOUT_S` | `Settings` (worker) | `150`, `30..600` | Wall clock for one render child (killed with its whole process group). |
+| `BAYRAM_NEWYEAR_RENDER_CONCURRENCY` | `Settings` (worker) | `1`, `1..2` | Renders at once in the worker. Each peaks near 350 MB; lower the cap or the backlog before raising this. |
+| `BAYRAM_NEWYEAR_SLOT_WAIT_S` | `Settings` (worker) | `60`, `5..300` | How long a card job waits for a render slot before failing with `timeout`. The arq job timeout is **derived**: slot wait + render timeout + 60 s (270 s at defaults). |
+
+### New Year name videos
+
+`NEW_YEAR_NAME_VIDEO_SPEC §2.4`. **Off by default and invisible when off** (no menu button, no
+header link, 503 `video_unavailable` from the web API). **No name-video setting can stop a process
+from booting:** a price above zero, a failed libx264 probe or a missing asset root resolves to the
+feature being dark (logged at ERROR or WARNING). The six `DomainSettings` rows **must be mirrored
+by hand into `webapi.env`** (D19); the switch is safe either way, because the worker re-checks it
+and its own asset root before every render. Renders share the cards' render slot
+(`BAYRAM_NEWYEAR_RENDER_CONCURRENCY`), so a card and a video never render at the same time.
+
+| Variable | Class | Default | Consequence |
+| --- | --- | --- | --- |
+| `BAYRAM_NAMEVIDEO_ENABLED` | `DomainSettings` | `false` | The kill switch. Turn it on only after the host steps in `04-release.md` §3.2 (assets rsynced, preflight clean). |
+| `BAYRAM_NAMEVIDEO_PER_DAY` | `DomainSettings` | `1`, `1..20` | Free videos per Telegram account per UTC day, one counter across bot, website and Mini App. A shared-cache hit counts (it is a new video for that account); a resend of one's own video does not. |
+| `BAYRAM_NAMEVIDEO_PRICE_CREDITS` | `DomainSettings` | `0`, `>=0` | The price switch. **Any value above 0 is not implemented**: the feature goes dark and the processes log `name-video pricing is not implemented` at ERROR. |
+| `BAYRAM_NAMEVIDEO_EXTRA_PRICE_MINOR` | `DomainSettings` | `500000`, `>=0` | The price of every name video after the free ones of the day, in tiyin (500000 = 5 000 soʻm), sold through the song rails (`NEW_YEAR_NAME_VIDEO_SPEC §10`). `0` disables extras and restores the daily-cap message. Mirror into `webapi.env`. |
+| `BAYRAM_NAMEVIDEO_RETENTION_DAYS` | `DomainSettings` | `30`, `1..365` | Rendered files and the request rows (which hold the names) are purged after this. A shared render lives as long as its latest request. |
+| `BAYRAM_NAMEVIDEO_MAX_BACKLOG` | `DomainSettings` | `4`, `1..50` | Global admission control over queued + rendering videos. Shared-cache hits are not counted (nothing renders). |
+| `BAYRAM_NAMEVIDEO_ROOT` | `DomainSettings` | empty | The engine asset root (`plates/`, `masters/`, `tts-cache/`, `previews/`). Empty: `$BAYRAM_NEWYEAR_ROOT`, else `<cwd>/var/newyear`. **Production sets `/srv/bayram/var/newyear` in `bot.env` and `webapi.env`** — the units run from different directories. A missing or half-built root offers nothing; it is never an error. |
+| `BAYRAM_NAMEVIDEO_RENDER_TIMEOUT_S` | `Settings` (worker) | `240`, `60..900` | Wall clock for one render child (engine + TTS + the CTA re-encode + stills); the whole process group is killed. |
+| `BAYRAM_NAMEVIDEO_SLOT_WAIT_S` | `Settings` (worker) | `180`, `5..600` | How long a video waits for the shared render slot before failing `timeout` (refunded). The arq job timeout is **derived**: slot wait + render timeout + 60 s (480 s at defaults). |
+| `BAYRAM_NAMEVIDEO_TTS_API_KEY` | `Settings` (worker), secret | empty | **Comma-separated** Gemini keys, passed to the render child as `BAYRAM_GEMINI_TTS_API_KEYS`. Use keys from different Google Cloud projects (the TTS daily cap is per project). Empty: `BAYRAM_GEMINI_API_KEY` is passed instead (TTS then shares the Lyria project and billing); both empty: every video uses its template's fixed voice line (one WARNING per worker). A `BAYRAM_GEMINI_API_KEYS` line in `bot.env` does nothing. In `VENDOR_SECRET_FIELDS`: the admin host refuses it. |
+| `BAYRAM_NAMEVIDEO_TTS_CACHE_DAYS` | `Settings` (worker) | `0`, `0..365` | Days a spoken-name clip stays in `<root>/tts-cache`. 0 never sweeps (so a developer's worker cannot delete a template build cache); **production sets 30**. |
+
 ### Host tooling
 
 | Variable | Class | Default | Consequence |

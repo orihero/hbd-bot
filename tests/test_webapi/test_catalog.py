@@ -41,3 +41,11 @@ async def test_the_price_is_the_configured_single_song_in_som_on_rahmat_only(
         "telegramBotUsername": "bayram_uzbot",
         "turnstileSiteKey": "0x4AAAAAAAsitekey",
     }
+
+
+async def test_the_seasonal_features_are_off_by_default(wizard: Wizard) -> None:
+    """NEW_YEAR_NAME_VIDEO_SPEC §2.13: both switches ship off, so the SPA shows neither link.
+    The switch-and-offer cases are in ``test_namevideo.py``."""
+    body = (await wizard.client.get("/api/catalog")).json()
+
+    assert body["features"] == {"newyearCards": False, "nameVideos": False}

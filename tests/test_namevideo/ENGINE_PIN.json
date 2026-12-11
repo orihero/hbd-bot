@@ -1,0 +1,27 @@
+{
+  "commit": "9b7bf287f81b06d9d4d1c7fad1435a746f7f48f7",
+  "files": {
+    "src/bayram/newyear/__init__.py": "dfd9453c073601261a9b2f3b3901ee6e6410f3ca",
+    "src/bayram/newyear/assets/fonts/montserrat/Montserrat[wght].ttf": "c97aca18592834d8706549c279cb8d5ac5d85f69",
+    "src/bayram/newyear/assets/fonts/montserrat/OFL.txt": "fe576a2ee1f96353b05d030c0b7620d525cc53a8",
+    "src/bayram/newyear/assets/fonts/playfair/OFL.txt": "c25278fe2e74792026a3faa3b5021e3b3582ae35",
+    "src/bayram/newyear/assets/fonts/playfair/Playfair[opsz,wdth,wght].ttf": "38e7c88ea3df424981cb39ef1bd5473d4b068c7b",
+    "src/bayram/newyear/cli.py": "f3c263278b71776d14f392a8d5fc2c2b5e129fb1",
+    "src/bayram/newyear/fx.py": "f8d7581fc110c0a022c5a20a931c7943331582fc",
+    "src/bayram/newyear/photo.py": "d2f5b16fee90a2d1b951f47ae726e9daf3c91c91",
+    "src/bayram/newyear/render.py": "d06eb002eaccac892e713646372e1893184339dc",
+    "src/bayram/newyear/templates/__init__.py": "29b738968d550e6b798fd1eec7e9cae7ce721166",
+    "src/bayram/newyear/templates/bughujon.py": "89a2984e789260f0926e8c32a29a2688d247d64f",
+    "src/bayram/newyear/templates/chaqqon.py": "c3bad8e06707aa97743213fd4abeb996df85c2e2",
+    "src/bayram/newyear/templates/common.py": "06b868f47047cf5527575b50df68e7957f1b2592",
+    "src/bayram/newyear/templates/mahalla.py": "6597e263e9d8fe3b413ac0dc104faa0ebda2f667",
+    "src/bayram/newyear/templates/qorbobo.py": "e9921e2ec1da784192baf0bf5e9061b306524524",
+    "src/bayram/newyear/templates/qorqiz.py": "237910ffe6f9c9468fca40abe9167ef93be3c580",
+    "src/bayram/newyear/templates/yarim_tun.py": "799fd666e5982f71a8e492c9535630cd17a0d9a3",
+    "src/bayram/newyear/tts.py": "2846aee8859943cd744358771ce5eb8a2af98cd9",
+    "src/bayram/newyear/typeset.py": "8675d781a074008fc5b2ac6e7d1339c5aac25dba",
+    "src/bayram/newyear/video.py": "bba7ed88cf957b1e5c5b40c2effb6bfeaabb2805",
+    "tests/test_newyear/__init__.py": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+    "tests/test_newyear/test_newyear.py": "575c6baa0b82efe6b1b6fa33c65ced687597ffab"
+  }
+}

@@ -46,6 +46,20 @@ _DOMAIN_FIELDS = {
     "provider_backoff_base_s",
     # lyric budget
     "lyric_writes_per_day",
+    # New Year cards (NEW_YEAR_CARDS_SPEC §2.6)
+    "newyear_cards_enabled",
+    "newyear_cards_per_day",
+    "newyear_card_price_credits",
+    "newyear_card_retention_days",
+    "newyear_card_gif",
+    "newyear_max_backlog",
+    "namevideo_enabled",
+    "namevideo_per_day",
+    "namevideo_price_credits",
+    "namevideo_extra_price_minor",
+    "namevideo_retention_days",
+    "namevideo_max_backlog",
+    "namevideo_root",
     # rail switches
     "checkout_provider",
     "checkoutuz_enabled",

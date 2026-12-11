@@ -22,11 +22,12 @@ from typing import Any, Final
 
 from fastapi import APIRouter, Request
 
-from bayram.checkout import PaymentIntentState
+from bayram.checkout import PaymentIntent, PaymentIntentState, Product
 from bayram.contracts import Err
 from bayram.db.payme import SqlPaymeLedger
 from bayram.db.web_library import get_owned_order
 from bayram.logging import get_logger
+from bayram.namevideo.wire import parse_purchase_key
 from bayram.webapi.checkout_rail import WEB_RAIL
 from bayram.webapi.container import WebApiContainer
 from bayram.webapi.errors import WebApiErrorCode, WebApiProblemError
@@ -44,6 +45,13 @@ _REF: Final[re.Pattern[str]] = re.compile(r"[A-Za-z0-9_-]{1,62}")
 
 def _not_found() -> WebApiProblemError:
     return WebApiProblemError(WebApiErrorCode.NOT_FOUND, "not found")
+
+
+def _name_video_purchase(intent: PaymentIntent) -> str | None:
+    if intent.product is not Product.NAMEVIDEO:
+        return None
+    purchase_id = parse_purchase_key(intent.idempotency_key)
+    return None if purchase_id is None else str(purchase_id)
 
 
 def build_payments_router() -> APIRouter:
@@ -109,6 +117,9 @@ def build_payments_router() -> APIRouter:
             "validUntil": intent.valid_until.isoformat(),
             "orderId": None if order_id is None else str(order_id),
             "isOrderStarted": is_order_started,
+            # A paid extra name video (NEW_YEAR_NAME_VIDEO_SPEC §10.6): the order page sends
+            # the payer back to the name-video page, which polls this purchase.
+            "nameVideoPurchaseId": _name_video_purchase(intent),
         }
 
     return router

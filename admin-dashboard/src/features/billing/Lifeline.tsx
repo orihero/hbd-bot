@@ -63,6 +63,7 @@ const NOTE_KEYS: Readonly<Record<LifelineNote, TranslationPath>> = {
   awaiting_rail: "billing.lifeline.notes.awaitingRail",
   buyer_erased: "billing.lifeline.notes.buyerErased",
   plan_grants_nothing: "billing.lifeline.notes.planGrantsNothing",
+  name_video_grants_nothing: "billing.lifeline.notes.nameVideoGrantsNothing",
   not_settled: "billing.lifeline.notes.notSettled",
   already_told: "billing.lifeline.notes.alreadyTold",
   purged: "billing.lifeline.notes.purged",

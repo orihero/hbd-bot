@@ -31,6 +31,23 @@ fake writer.
 is built from a lazy connection pool as the Payme gateway's is, so Redis being down at boot
 degrades the lyric route instead of stopping the process.
 
+**New Year cards** (NEW_YEAR_CARDS_SPEC §5.1): :attr:`WebApiContainer.newyear` holds the
+:class:`bayram.cards.service.CardPorts` — the card repo and the per-account daily budget over this
+pool, the denylist moderator and :class:`bayram.cards.queue.ArqCardQueue` over the **bytes**
+:attr:`WebApiContainer.queue` — and the policy, resolved with ``host_ok=True`` (this process has
+no ffmpeg to probe; the worker re-checks every job). Building it never stops the boot: a fault
+is logged and the field is ``None``, so every ``/api/newyear/*`` route answers 503 while songs
+keep running (§1). Only light ``bayram.cards`` modules are imported: no PIL, no numpy (§5.8).
+
+**New Year name videos** (NEW_YEAR_NAME_VIDEO_SPEC §5.1): :attr:`WebApiContainer.namevideo`
+holds the :class:`bayram.namevideo.service.VideoPorts` — the SQL repo and daily budget
+(:mod:`bayram.db.name_videos`), the cards' denylist moderator,
+:class:`bayram.namevideo.queue.ArqNameVideoQueue` over the **bytes** queue and the
+:class:`bayram.namevideo.offer.OfferReader` over ``namevideo_root(settings)`` (read-only here:
+the previews and the offer) — and the policy, resolved with ``host_ok=True``. As for cards,
+building it never stops the boot; ``None`` makes every ``/api/namevideo/*`` route answer 503.
+Only the light ``bayram.namevideo`` modules are imported: never the engine, cv2 or PIL.
+
 **The render gate** mirrors ``AppContainer``: the credit ledger over the plain no-op provider.
 ``render_gate_is_free`` is true only when no ledger is wired, and the lifespan hands it to
 ``bayram.free_song_guard.refuse_a_free_render_gate``, which refuses that in production.
@@ -51,17 +68,28 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from bayram.app.lyrics.queued import QueuedLyricWriter
 from bayram.app.sharing.prepared import QueuedSharePreparer, SharePreparer
+from bayram.cards.policy import NewYearCardPolicy, resolve_newyear_card_policy
+from bayram.cards.queue import ArqCardQueue
+from bayram.cards.service import CardPorts
+from bayram.cards.text import DenylistModerator
 from bayram.contracts import PaymentProvider, Storage
 from bayram.db.base import utc_now
 from bayram.db.credits import SqlCreditLedger
 from bayram.db.engine import create_engine, create_session_factory
 from bayram.db.lyric_budget import SqlLyricBudget
 from bayram.db.models import Base
+from bayram.db.name_video_purchases import SqlNameVideoPurchases
+from bayram.db.name_videos import SqlNameVideoRepo, SqlVideoBudget
+from bayram.db.newyear_cards import SqlCardBudget, SqlNewYearCardRepo
 from bayram.db.web_drafts import SqlWebDrafts
 from bayram.entitlements import EntitlementStore, resolve_entitlement_policy
 from bayram.logging import get_logger
 from bayram.lyric_budget import LyricBudgetStore, resolve_lyric_budget_policy
 from bayram.media_urls import MIN_SECRET_BYTES, HmacMediaSigner
+from bayram.namevideo.offer import OfferReader
+from bayram.namevideo.policy import NameVideoPolicy, namevideo_root, resolve_name_video_policy
+from bayram.namevideo.queue import ArqNameVideoQueue
+from bayram.namevideo.service import VideoPorts
 from bayram.payments import CreditGatedPaymentProvider, NoopPaymentProvider
 from bayram.rhmt.settings import RhmtSettings
 from bayram.storage import LocalFileStorage
@@ -77,7 +105,11 @@ if TYPE_CHECKING:
 __all__ = [
     "WEBAPI_MAX_OVERFLOW",
     "WEBAPI_POOL_SIZE",
+    "NameVideoWebPorts",
+    "NewYearWebPorts",
     "WebApiContainer",
+    "build_namevideo_web_ports",
+    "build_newyear_web_ports",
     "build_webapi_container",
 ]
 
@@ -90,6 +122,31 @@ _SQLITE_PREFIX: Final[str] = "sqlite"
 
 #: Turnstile's ``siteverify`` is one small POST; a slow answer is an unavailable one.
 _TURNSTILE_TIMEOUT_S: Final[float] = 5.0
+
+
+@dataclass(frozen=True, slots=True)
+class NewYearWebPorts:
+    """What the New Year routes need (NEW_YEAR_CARDS_SPEC §5.1). Immutable."""
+
+    ports: CardPorts
+    #: Resolved with ``host_ok=True``; the worker re-checks the switch and the host (§2.8).
+    policy: NewYearCardPolicy
+
+
+@dataclass(frozen=True, slots=True)
+class NameVideoWebPorts:
+    """What the name-video routes need (NEW_YEAR_NAME_VIDEO_SPEC §5.1). Immutable."""
+
+    ports: VideoPorts
+    #: Resolved with ``host_ok=True``; the worker re-checks the switch and the host (§2.8).
+    policy: NameVideoPolicy
+    #: The host's offer and the previews folder it names (§2.5), cached for 60 s.
+    offer: OfferReader
+
+    @property
+    def is_visible(self) -> bool:
+        """Switched on AND something is offered: the ``features.nameVideos`` flag (§2.13)."""
+        return self.policy.enabled and bool(self.offer.current())
 
 
 @dataclass(frozen=True, slots=True)
@@ -125,6 +182,12 @@ class WebApiContainer:
     #: ``savePreparedInlineMessage`` through the worker (this process holds no bot token),
     #: for ``POST /api/orders/{id}/share/prepared``. ``None``: that route answers 503.
     share_preparer: SharePreparer | None = None
+    # -- New Year 2027 cards --
+    #: ``None``: not wired (or its build failed); every ``/api/newyear/*`` route answers 503.
+    newyear: NewYearWebPorts | None = None
+    # -- New Year name videos --
+    #: ``None``: not wired (or its build failed); every ``/api/namevideo/*`` route answers 503.
+    namevideo: NameVideoWebPorts | None = None
 
     @property
     def limiter(self) -> WebLimiter | None:
@@ -223,6 +286,61 @@ def _turnstile(settings: WebApiSettings, client: httpx.AsyncClient) -> Turnstile
     return HttpTurnstileVerifier(client, secret=secret)
 
 
+def build_newyear_web_ports(
+    settings: WebApiSettings,
+    *,
+    session_factory: async_sessionmaker[AsyncSession],
+    queue: ArqRedis,
+    clock: Callable[[], datetime],
+) -> NewYearWebPorts | None:
+    """The card ports, or ``None`` (logged) if anything about them fails. Never raises (§1)."""
+    try:
+        ports = CardPorts(
+            repo=SqlNewYearCardRepo(session_factory),
+            budget=SqlCardBudget(session_factory),
+            queue=ArqCardQueue(queue),
+            moderator=DenylistModerator(),
+            clock=clock,
+        )
+        policy = resolve_newyear_card_policy(settings, host_ok=True)
+    except Exception as exc:
+        _LOGGER.error(  # noqa: TRY400 -- the type name only; a traceback could carry config
+            "the New Year card ports could not be built; cards answer 503",
+            extra={"event": "webapi.boot.newyear_unwired", "detail": type(exc).__name__},
+        )
+        return None
+    return NewYearWebPorts(ports=ports, policy=policy)
+
+
+def build_namevideo_web_ports(
+    settings: WebApiSettings,
+    *,
+    session_factory: async_sessionmaker[AsyncSession],
+    queue: ArqRedis,
+    clock: Callable[[], datetime],
+) -> NameVideoWebPorts | None:
+    """The name-video ports, or ``None`` (logged) if anything about them fails. Never raises."""
+    try:
+        reader = OfferReader(namevideo_root(settings))
+        ports = VideoPorts(
+            repo=SqlNameVideoRepo(session_factory),
+            budget=SqlVideoBudget(session_factory),
+            queue=ArqNameVideoQueue(queue),
+            moderator=DenylistModerator(),
+            offer=reader.current,
+            clock=clock,
+            purchases=SqlNameVideoPurchases(session_factory),
+        )
+        policy = resolve_name_video_policy(settings, host_ok=True)
+    except Exception as exc:
+        _LOGGER.error(  # noqa: TRY400 -- the type name only; a traceback could carry config
+            "the name-video ports could not be built; name videos answer 503",
+            extra={"event": "webapi.boot.namevideo_unwired", "detail": type(exc).__name__},
+        )
+        return None
+    return NameVideoWebPorts(ports=ports, policy=policy, offer=reader)
+
+
 async def build_webapi_container(
     settings: WebApiSettings,
     *,
@@ -273,4 +391,10 @@ async def build_webapi_container(
         ),
         queue=queue,
         share_preparer=QueuedSharePreparer(queue),
+        newyear=build_newyear_web_ports(
+            settings, session_factory=session_factory, queue=queue, clock=clock
+        ),
+        namevideo=build_namevideo_web_ports(
+            settings, session_factory=session_factory, queue=queue, clock=clock
+        ),
     )

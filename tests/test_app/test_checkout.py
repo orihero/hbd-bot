@@ -349,7 +349,9 @@ async def test_a_refused_charge_carries_the_typed_error() -> None:
     assert log == ["charge"]
 
 
-@pytest.mark.parametrize("product", list(Product))
+# The song products only: a name video is charged through ``start_namevideo`` and has no
+# fulfiller (NEW_YEAR_NAME_VIDEO_SPEC §10.1); ``start`` refuses it, pinned below.
+@pytest.mark.parametrize("product", [Product.SINGLE, Product.STARTER])
 async def test_a_failed_grant_after_a_paid_charge_is_reported(product: Product) -> None:
     log: list[str] = []
     failure = StorageError("db down")

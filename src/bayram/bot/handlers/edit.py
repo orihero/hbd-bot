@@ -175,7 +175,7 @@ async def handle_edit_cancel(
     """Cancel editing and return to main menu."""
     await callback.answer()
     language = await resolve_language(state)
-    await present(callback, menu_screen(language))
+    await present(callback, menu_screen(language, features=deps.menu_features))
 
 
 def build_router() -> Router:

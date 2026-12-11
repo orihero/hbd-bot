@@ -62,6 +62,7 @@ either starves the customer-facing queue or hammers a rate-limited vendor.
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Awaitable, Callable, Mapping
 from typing import Any
 
@@ -69,6 +70,8 @@ from arq.connections import RedisSettings
 from arq.cron import cron
 from arq.worker import func
 
+from bayram.cards.policy import newyear_job_timeout_s
+from bayram.cards.wire import NEWYEAR_CARD_JOB_NAME
 from bayram.checkoutuz.jobs import (
     CHECKOUTUZ_POLL_JOB_NAME,
     CHECKOUTUZ_RECONCILE_JOB_NAME,
@@ -77,6 +80,8 @@ from bayram.checkoutuz.jobs import (
 )
 from bayram.config import Settings
 from bayram.logging import get_logger
+from bayram.namevideo.policy import name_video_job_timeout_s
+from bayram.namevideo.wire import NAME_VIDEO_JOB_NAME
 from bayram.pipeline import worker as pipeline_worker
 from bayram.pipeline.worker import KIT_JOB_NAME, LIBRARY_JOB_NAME
 from bayram.rhmt.jobs import RHMT_POLL_JOB_NAME, run_rhmt_poll
@@ -97,11 +102,22 @@ from bayram.runtime.broadcast_job import (
     send_broadcast_test,
     sweep_due_broadcasts,
 )
+from bayram.runtime.container import AppContainer
 from bayram.runtime.lyric_job import (
     WEB_LYRICS_JOB_NAME,
     WEB_LYRICS_KEEP_RESULT_S,
     web_lyrics_job_timeout_s,
     write_web_lyrics,
+)
+from bayram.runtime.namevideo_job import (
+    render_name_video,
+    run_namevideo_preflight,
+    sweep_namevideo_scratch,
+)
+from bayram.runtime.newyear_job import (
+    NEWYEAR_HOST_OK_CTX_KEY,
+    render_newyear_card,
+    sweep_newyear_scratch,
 )
 from bayram.runtime.payme_jobs import (
     PAYME_NOTIFY_JOB_NAME,
@@ -142,6 +158,8 @@ from bayram.runtime.render.telegram import (
 from bayram.runtime.retention_job import (
     RETENTION_CRON_MINUTE,
     RETENTION_JOB_NAME,
+    reap_stuck_name_videos,
+    reap_stuck_newyear_cards,
     run_retention_sweep,
 )
 from bayram.runtime.share_job import (
@@ -150,6 +168,7 @@ from bayram.runtime.share_job import (
     PREPARE_SHARE_KEEP_RESULT_S,
     prepare_share_message,
 )
+from bayram.runtime.startup import probe_libx264
 from bayram.runtime.support_jobs import (
     SUPPORT_CARD_JOB_NAME,
     SUPPORT_CARD_MAX_TRIES,
@@ -213,6 +232,10 @@ __all__ = [
     "send_library_kit_to_chat",
     "PREPARE_SHARE_JOB_NAME",
     "prepare_share_message",
+    "NEWYEAR_CARD_JOB_NAME",
+    "render_newyear_card",
+    "NAME_VIDEO_JOB_NAME",
+    "render_name_video",
     "CONTAINER_CTX_KEY",
     "BOT_CTX_KEY",
     "STORAGE_CTX_KEY",
@@ -317,6 +340,48 @@ def build_kit_worker_settings(
 
     async def startup(ctx: dict[str, Any]) -> None:
         ctx.update(await build_dependencies())
+        # New Year cards (NEW_YEAR_CARDS_SPEC §2.7, §2.4). The libx264 probe NEVER raises and
+        # is not part of ``verify_host``: a host that cannot encode cards keeps cards dark and
+        # keeps selling songs. The scratch sweep removes card spec files a hard kill left.
+        ctx[NEWYEAR_HOST_OK_CTX_KEY] = await asyncio.to_thread(
+            probe_libx264, settings.ffmpeg_binary
+        )
+        container = ctx.get(CONTAINER_CTX_KEY)
+        workspace_root = getattr(container, "workspace_root", None)
+        if workspace_root is not None:
+            await sweep_newyear_scratch(workspace_root)
+        # Rows a hard-killed worker left ``rendering`` are failed, refunded and announced NOW,
+        # not at the next hourly pass: until then they keep their owners refused BUSY and
+        # count toward the global backlog (§3.2). Never raises past a log line.
+        if isinstance(container, AppContainer):
+            try:
+                await reap_stuck_newyear_cards(
+                    container, now=_utc_now(), bot=ctx.get(BOT_CTX_KEY), at_boot=True
+                )
+            except Exception as exc:
+                _LOG.error(
+                    "the boot-time New Year card reaper failed",
+                    extra={"event": "newyear.reaper.boot_failed", "detail": type(exc).__name__},
+                )
+        # New Year name videos (NEW_YEAR_NAME_VIDEO_SPEC §2.5, §3.2). The boot reaper fails every
+        # ``rendering`` row at once (one worker: they died with the previous process), THEN
+        # every scratch directory goes regardless of age — any one at boot belongs to a dead
+        # render and may hold a customer's photo. The preflight child only reports.
+        if isinstance(container, AppContainer):
+            try:
+                await reap_stuck_name_videos(
+                    container, now=_utc_now(), bot=ctx.get(BOT_CTX_KEY), at_boot=True
+                )
+            except Exception as exc:
+                _LOG.error(
+                    "the boot-time name-video reaper failed",
+                    extra={
+                        "event": "namevideo.reaper.boot_failed",
+                        "detail": type(exc).__name__,
+                    },
+                )
+            await sweep_namevideo_scratch(container.workspace_root, max_age=None)
+            await run_namevideo_preflight(settings)
         _LOG.info(
             "worker started",
             extra={"concurrency": settings.worker_concurrency, "job": KIT_JOB_NAME},
@@ -542,6 +607,30 @@ def build_kit_worker_settings(
                 max_tries=1,
                 timeout=PREPARE_SHARE_JOB_TIMEOUT_S,
                 keep_result=PREPARE_SHARE_KEEP_RESULT_S,
+            ),
+            # THE NEW YEAR CARD (NEW_YEAR_CARDS_SPEC §2.8). Enqueued by NAME from
+            # ``bayram.cards.queue`` in the bot and the web API. ``max_tries=1``: the job settles
+            # every outcome itself (done, failed + refund) and a retry would re-render a card
+            # whose row says otherwise. ``timeout`` is DERIVED (slot wait + render + 60 s), never
+            # ``queue_job_timeout_s``, so a card can never hold a song slot for fifteen minutes;
+            # the retention reaper uses the same number. ``keep_result`` is short and the result
+            # carries no name.
+            func(
+                render_newyear_card,
+                name=NEWYEAR_CARD_JOB_NAME,
+                max_tries=1,
+                timeout=newyear_job_timeout_s(settings),
+                keep_result=60,
+            ),
+            # THE NEW YEAR NAME VIDEO (NEW_YEAR_NAME_VIDEO_SPEC §2.8). Enqueued by NAME from
+            # ``bayram.namevideo.queue``. ``max_tries=1`` for the card's reason; the timeout is
+            # DERIVED (slot wait + render + 60 s) and the reaper uses the same number.
+            func(
+                render_name_video,
+                name=NAME_VIDEO_JOB_NAME,
+                max_tries=1,
+                timeout=name_video_job_timeout_s(settings),
+                keep_result=60,
             ),
         ]
         # The FIL-7 retention schedule, on a clock at last. Hourly rather than nightly for
@@ -770,4 +859,12 @@ assert KIT_JOB_NAME is pipeline_worker.KIT_JOB_NAME, (
 
 assert deliver_to_library.__name__ == LIBRARY_JOB_NAME, (
     "the enqueue name and the library job function have drifted apart"
+)
+
+assert render_newyear_card.__name__ == NEWYEAR_CARD_JOB_NAME, (
+    "the enqueue name and the New Year card job function have drifted apart"
+)
+
+assert render_name_video.__name__ == NAME_VIDEO_JOB_NAME, (
+    "the enqueue name and the name-video job function have drifted apart"
 )

@@ -88,6 +88,7 @@ async def handle_stray_message(message: Message, state: FSMContext, deps: BotDep
             message,
             menu_screen(
                 await ui_language(state, deps),
+                features=deps.menu_features,
             ),
         )
         return

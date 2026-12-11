@@ -1073,3 +1073,151 @@ def test_migration_applies_and_reverses_against_postgres(
     }
     assert applied == expected
     assert reversed_schema == {}
+
+
+# ---------------------------------------------------------------------------
+# New Year cards (revision 0046, NEW_YEAR_CARDS_SPEC §3.1)
+# ---------------------------------------------------------------------------
+_NEWYEAR_REVISION: Final[str] = "0046"
+_NEWYEAR_TABLES: Final[frozenset[str]] = frozenset({"newyear_cards", "newyear_card_budgets"})
+
+
+def test_the_newyear_cards_revision_follows_the_web_session_channel() -> None:
+    script = ScriptDirectory.from_config(_config())
+
+    revision = script.get_revision(_NEWYEAR_REVISION)
+    assert revision is not None
+    assert revision.down_revision == _WEB_SESSION_CHANNEL_REVISION
+
+
+def test_the_newyear_tables_are_registered_as_well_as_migrated() -> None:
+    assert set(Base.metadata.tables) >= _NEWYEAR_TABLES
+
+
+def test_the_newyear_in_flight_index_is_unique_and_partial(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    url = _sqlite_url(tmp_path, "newyear.db")
+    _upgrade(url, monkeypatch)
+
+    indexes = _index_columns_of(url, "newyear_cards")
+
+    assert indexes["ux_newyear_cards_owner_in_flight"] == (("owner_key",), True)
+    assert indexes["ix_newyear_cards_owner_key_render_hash"] == (
+        ("owner_key", "render_hash"),
+        False,
+    )
+
+
+def test_the_newyear_revision_is_additive_and_reversible(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    url = _sqlite_url(tmp_path, "newyear-reversible.db")
+    _upgrade(url, monkeypatch, to=_WEB_SESSION_CHANNEL_REVISION)
+    before = _schema_of(url)
+
+    _upgrade(url, monkeypatch, to=_NEWYEAR_REVISION)
+    after = _schema_of(url)
+    _downgrade(url, monkeypatch, to=_WEB_SESSION_CHANNEL_REVISION)
+    reverted = _schema_of(url)
+
+    assert set(after) - set(before) == _NEWYEAR_TABLES
+    assert {name: cols for name, cols in after.items() if name in before} == before
+    assert reverted == before
+
+
+# ---------------------------------------------------------------------------
+# New Year name videos (revision 0047, NEW_YEAR_NAME_VIDEO_SPEC §3.1)
+# ---------------------------------------------------------------------------
+_NAMEVIDEO_REVISION: Final[str] = "0047"
+_NAMEVIDEO_TABLES: Final[frozenset[str]] = frozenset(
+    {"name_video_media", "name_videos", "name_video_budgets"}
+)
+
+
+def test_the_name_videos_revision_chains_from_the_cards_revision() -> None:
+    script = ScriptDirectory.from_config(_config())
+
+    revision = script.get_revision(_NAMEVIDEO_REVISION)
+    assert revision is not None
+    assert revision.down_revision == _NEWYEAR_REVISION
+
+
+def test_the_name_video_tables_are_registered_as_well_as_migrated() -> None:
+    assert set(Base.metadata.tables) >= _NAMEVIDEO_TABLES
+
+
+def test_the_name_video_indexes_are_unique_where_they_guard(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    url = _sqlite_url(tmp_path, "namevideo.db")
+    _upgrade(url, monkeypatch)
+
+    videos = _index_columns_of(url, "name_videos")
+    media = _index_columns_of(url, "name_video_media")
+
+    assert videos["ux_name_videos_owner_in_flight"] == (("owner_key",), True)
+    assert videos["ix_name_videos_owner_key_cache_key"] == (("owner_key", "cache_key"), False)
+    assert media["ux_name_video_media_cache_key"] == (("cache_key",), True)
+
+
+def test_the_name_video_revision_is_additive_and_reversible(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    url = _sqlite_url(tmp_path, "namevideo-reversible.db")
+    _upgrade(url, monkeypatch, to=_NEWYEAR_REVISION)
+    before = _schema_of(url)
+
+    _upgrade(url, monkeypatch, to=_NAMEVIDEO_REVISION)
+    after = _schema_of(url)
+    _downgrade(url, monkeypatch, to=_NEWYEAR_REVISION)
+    reverted = _schema_of(url)
+
+    assert set(after) - set(before) == _NAMEVIDEO_TABLES
+    assert {name: cols for name, cols in after.items() if name in before} == before
+    assert reverted == before
+
+
+# ---------------------------------------------------------------------------
+# Paid extra name videos (revision 0048, NEW_YEAR_NAME_VIDEO_SPEC §10.2)
+# ---------------------------------------------------------------------------
+_PURCHASES_REVISION: Final[str] = "0048"
+_PURCHASES_TABLE: Final[str] = "name_video_purchases"
+
+
+def test_the_head_is_the_name_video_purchases_revision() -> None:
+    script = ScriptDirectory.from_config(_config())
+
+    assert script.get_heads() == [_PURCHASES_REVISION]
+    revision = script.get_revision(_PURCHASES_REVISION)
+    assert revision is not None
+    assert revision.down_revision == _NAMEVIDEO_REVISION
+
+
+def test_the_purchase_indexes_guard_one_offer_and_one_settlement(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    url = _sqlite_url(tmp_path, "purchases.db")
+    _upgrade(url, monkeypatch)
+
+    indexes = _index_columns_of(url, _PURCHASES_TABLE)
+
+    assert indexes["ux_name_video_purchases_owner_awaiting"] == (("owner_key",), True)
+    assert indexes["ux_name_video_purchases_paid_key"] == (("paid_key",), True)
+
+
+def test_the_purchases_revision_is_additive_and_reversible(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    url = _sqlite_url(tmp_path, "purchases-reversible.db")
+    _upgrade(url, monkeypatch, to=_NAMEVIDEO_REVISION)
+    before = _schema_of(url)
+
+    _upgrade(url, monkeypatch, to=_PURCHASES_REVISION)
+    after = _schema_of(url)
+    _downgrade(url, monkeypatch, to=_NAMEVIDEO_REVISION)
+    reverted = _schema_of(url)
+
+    assert set(after) - set(before) == {_PURCHASES_TABLE}
+    assert {name: cols for name, cols in after.items() if name in before} == before
+    assert reverted == before

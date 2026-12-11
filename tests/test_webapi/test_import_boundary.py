@@ -25,6 +25,23 @@ _FORBIDDEN_PREFIXES = (
     "bayram.pipeline",
     "bayram.payme.app",
     "bayram.payme.container",
+    # New Year cards (NEW_YEAR_CARDS_SPEC §5.1, §5.8): the light modules only, never the
+    # renderer, its drawing helpers or numpy.
+    "numpy",
+    "bayram.cards.engine",
+    "bayram.cards.recipes",
+    "bayram.cards.render",
+    "bayram.cards.previews",
+    "bayram.cards.fonts",
+    # New Year name videos (NEW_YEAR_NAME_VIDEO_SPEC §5.1): never the engine, OpenCV, the CTA
+    # band drawing/overlay or the heavy product modules that run only as child processes.
+    "cv2",
+    "bayram.newyear",
+    "bayram.cta.band",
+    "bayram.cta.overlay",
+    "bayram.namevideo.render_child",
+    "bayram.namevideo.previews",
+    "bayram.namevideo.preflight",
 )
 
 _PROBE = """
@@ -54,6 +71,8 @@ def test_the_module_list_covers_the_process() -> None:
         "bayram.webapi.container",
         "bayram.webapi.routers.health",
         "bayram.webapi.routers.media",
+        "bayram.webapi.routers.newyear",
+        "bayram.webapi.routers.namevideo",
     ):
         assert expected in modules
 

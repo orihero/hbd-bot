@@ -10,9 +10,13 @@ import {
   genreLabel,
   occasionLabel,
 } from "@/app/labels";
-import { PATHS, navigate } from "@/app/router";
+import { Link, PATHS, navigate } from "@/app/router";
+import { GlowText } from "@/components/GlowText";
 import { ROBOT_LARGE, ROBOT_SMALL } from "@/components/Header";
+import { PreviewLink } from "@/components/PreviewLink";
 import { SiteFooter } from "@/components/SiteFooter";
+import { templateTitle, useNameVideoPosters } from "@/features/namevideo/namevideo";
+import { styleTitle, useNewYearPosters } from "@/features/newyear/cards";
 
 import styles from "./Landing.module.css";
 
@@ -35,7 +39,9 @@ const HOW_STEPS = [1, 2, 3] as const;
  * Bayram samples with consent, and none are cleared yet.
  */
 export function Landing({ onStart }: LandingProps) {
-  const { t, catalog } = useApp();
+  const { t, catalog, language } = useApp();
+  const posters = useNewYearPosters();
+  const videoPosters = useNameVideoPosters();
   const nameId = useId();
   const occasionId = useId();
   const hintId = useId();
@@ -158,6 +164,58 @@ export function Landing({ onStart }: LandingProps) {
           </button>
         </div>
       </section>
+
+      {videoPosters === null ? null : (
+        <section className={styles["section"]} aria-labelledby="namevideo-title">
+          <h2 id="namevideo-title" className={styles["h2"]}>
+            <GlowText text={t("web.namevideo.section.title")} />
+          </h2>
+          <p className={styles["muted"]}>{t("web.namevideo.section.lead")}</p>
+          <ul className={styles["namevideoPosters"]}>
+            {videoPosters.map(({ template, posterUrl, videoUrl }) => (
+              <li key={template.id}>
+                <PreviewLink
+                  to={PATHS.namevideoTemplate(template.id)}
+                  title={templateTitle(template, language)}
+                  videoUrl={videoUrl}
+                  posterUrl={posterUrl}
+                  shape="portrait"
+                  testId="landing-namevideo-preview"
+                />
+              </li>
+            ))}
+          </ul>
+          <Link to={PATHS.namevideo} className={`${styles["priceCta"] ?? ""} ${styles["newyearCta"] ?? ""}`}>
+            {t("web.namevideo.section.cta")}
+          </Link>
+        </section>
+      )}
+
+      {posters === null ? null : (
+        <section className={styles["section"]} aria-labelledby="newyear-title">
+          <h2 id="newyear-title" className={styles["h2"]}>
+            {t("web.newyear.section.title")}
+          </h2>
+          <p className={styles["muted"]}>{t("web.newyear.section.lead")}</p>
+          <ul className={styles["newyearPosters"]}>
+            {posters.map((style) => (
+              <li key={style.id}>
+                <PreviewLink
+                  to={PATHS.newyearStyle(style.id)}
+                  title={styleTitle(style, language)}
+                  videoUrl={style.previewUrl}
+                  posterUrl={style.posterUrl}
+                  shape="card"
+                  testId="landing-newyear-preview"
+                />
+              </li>
+            ))}
+          </ul>
+          <Link to={PATHS.newyear} className={`${styles["priceCta"] ?? ""} ${styles["newyearCta"] ?? ""}`}>
+            {t("web.newyear.section.cta")}
+          </Link>
+        </section>
+      )}
 
       <section className={styles["telegram"]}>
         <div className={styles["telegramInner"]}>

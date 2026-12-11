@@ -42,6 +42,12 @@ from bayram.lyric_budget import LyricBudgetStore, LyricBudgetVerdict
 __all__ = [
     "LYRIC_RULES_BY_CALLER",
     "LYRIC_RULES_BY_IP",
+    "NEWYEAR_RULES_BY_CALLER",
+    "NEWYEAR_RULES_BY_IP",
+    "NEWYEAR_SEND_RULES_BY_CALLER",
+    "NAMEVIDEO_RULES_BY_CALLER",
+    "NAMEVIDEO_RULES_BY_IP",
+    "NAMEVIDEO_SEND_RULES_BY_CALLER",
     "SHARE_MEDIA_RULES_BY_IP",
     "SHARE_PAGE_RULES_BY_IP",
     "CounterStore",
@@ -51,6 +57,10 @@ __all__ = [
     "WebLimiter",
     "WebLyricBudget",
     "lyric_subjects",
+    "namevideo_send_subjects",
+    "namevideo_subjects",
+    "newyear_send_subjects",
+    "newyear_subjects",
     "share_subjects",
 ]
 
@@ -196,6 +206,63 @@ def lyric_subjects(
     # No address at all is one shared bucket, which is the safe direction.
     pairs.extend((f"ip:{ip or 'unknown'}", rule) for rule in LYRIC_RULES_BY_IP)
     return tuple(pairs)
+
+
+#: New Year card renders (NEW_YEAR_CARDS_SPEC §5.4), per Telegram account. Every render is also
+#: capped per account per day by the durable budget (§2.10) and globally by the backlog (§2.8);
+#: this is the burst brake in front of them, and it refuses CLOSED.
+NEWYEAR_RULES_BY_CALLER: Final[tuple[LimitRule, ...]] = (
+    LimitRule(name="newyear.burst", limit=3, window=timedelta(minutes=1)),
+)
+#: Per IP address: a backstop only, loose enough for a CGNAT address (module docstring).
+NEWYEAR_RULES_BY_IP: Final[tuple[LimitRule, ...]] = (
+    LimitRule(name="newyear.ip.burst", limit=10, window=timedelta(minutes=1)),
+    LimitRule(name="newyear.ip.day", limit=30, window=timedelta(days=1)),
+)
+#: The Mini App's "send to my chat" (§5.6), per account. ``claim_resend`` adds 30 s per card.
+NEWYEAR_SEND_RULES_BY_CALLER: Final[tuple[LimitRule, ...]] = (
+    LimitRule(name="newyear.send", limit=5, window=timedelta(minutes=10)),
+)
+
+
+def newyear_subjects(*, caller_key: str, ip: str | None) -> tuple[tuple[str, LimitRule], ...]:
+    """The pairs one card render is charged against: the account first, then the address."""
+    pairs: list[tuple[str, LimitRule]] = [(caller_key, rule) for rule in NEWYEAR_RULES_BY_CALLER]
+    pairs.extend((f"ip:{ip or 'unknown'}", rule) for rule in NEWYEAR_RULES_BY_IP)
+    return tuple(pairs)
+
+
+def newyear_send_subjects(*, caller_key: str) -> tuple[tuple[str, LimitRule], ...]:
+    """The pairs one "send to my chat" is charged against: the account only."""
+    return tuple((caller_key, rule) for rule in NEWYEAR_SEND_RULES_BY_CALLER)
+
+
+#: New Year name-video renders (NEW_YEAR_NAME_VIDEO_SPEC §5.4), per Telegram account: the burst
+#: brake in front of the durable 1/day budget and the global backlog. Refuses CLOSED.
+NAMEVIDEO_RULES_BY_CALLER: Final[tuple[LimitRule, ...]] = (
+    LimitRule(name="namevideo.burst", limit=3, window=timedelta(minutes=1)),
+)
+#: Per IP address: a backstop only, loose enough for a CGNAT address.
+NAMEVIDEO_RULES_BY_IP: Final[tuple[LimitRule, ...]] = (
+    LimitRule(name="namevideo.ip.burst", limit=10, window=timedelta(minutes=1)),
+    LimitRule(name="namevideo.ip.day", limit=30, window=timedelta(days=1)),
+)
+#: The Mini App's "send to my chat" for a name video (§5.6), per account.
+NAMEVIDEO_SEND_RULES_BY_CALLER: Final[tuple[LimitRule, ...]] = (
+    LimitRule(name="namevideo.send", limit=5, window=timedelta(minutes=10)),
+)
+
+
+def namevideo_subjects(*, caller_key: str, ip: str | None) -> tuple[tuple[str, LimitRule], ...]:
+    """The pairs one name-video render is charged against: the account, then the address."""
+    pairs: list[tuple[str, LimitRule]] = [(caller_key, rule) for rule in NAMEVIDEO_RULES_BY_CALLER]
+    pairs.extend((f"ip:{ip or 'unknown'}", rule) for rule in NAMEVIDEO_RULES_BY_IP)
+    return tuple(pairs)
+
+
+def namevideo_send_subjects(*, caller_key: str) -> tuple[tuple[str, LimitRule], ...]:
+    """The pairs one name-video "send to my chat" is charged against: the account only."""
+    return tuple((caller_key, rule) for rule in NAMEVIDEO_SEND_RULES_BY_CALLER)
 
 
 #: The public share page's lookups, per IP address (``GET /g/{code}``). A code is ≥ 59 bits,

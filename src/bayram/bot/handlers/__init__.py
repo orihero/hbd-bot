@@ -180,7 +180,9 @@ from bayram.bot.handlers import (
     membership,
     menu,
     name,
+    namevideo,
     navigation,
+    newyear,
     onboarding,
     questions,
     start,
@@ -235,6 +237,13 @@ def build_router() -> Router:
         only_in_private(menu.build_router()),
         only_in_private(support.build_router()),
         only_in_private(edit.build_router()),
+        # New Year cards (NEW_YEAR_CARDS_SPEC §4.5): above the free-text wizard steps so a
+        # typed card name is never taken as a wizard answer, below ``menu`` so a pinned label
+        # still wins.
+        only_in_private(newyear.build_router()),
+        # New Year name videos (NEW_YEAR_NAME_VIDEO_SPEC §4.5): directly after the cards, for
+        # the same reasons.
+        only_in_private(namevideo.build_router()),
         only_in_private(navigation.build_router()),
         only_in_private(questions.build_router()),
         only_in_private(name.build_router()),

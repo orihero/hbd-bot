@@ -12,7 +12,17 @@ WEB_AND_MINI_APP_BUILD_PLAN §2, §4.5, §4.6. ``uvicorn bayram.webapi.app:app``
 * M1: ``/api/orders/{id}/share`` (the owner's switch) and the public ``/g/{code}`` page with
   its ``/audio`` and ``/lyrics`` — :mod:`bayram.webapi.routers.share`, filling
   ``static/share.html`` (or, outside production with no bundle, ``placeholder/share.html``);
-* ``/m/{exp}/{sig}/{key}`` — :mod:`bayram.webapi.routers.media`;
+* New Year 2027 cards (NEW_YEAR_CARDS_SPEC §5): ``GET /api/newyear/cards`` (the gallery),
+  ``GET|HEAD /api/newyear/previews/{file}`` (static previews, immutable), ``POST
+  /api/newyear/renders``, ``GET /api/newyear/renders/{id}`` and ``POST
+  /api/newyear/renders/{id}/send`` — :mod:`bayram.webapi.routers.newyear`;
+* New Year name videos (NEW_YEAR_NAME_VIDEO_SPEC §5): ``GET /api/namevideo/templates`` (the
+  gallery, the host's offer), ``GET|HEAD /api/namevideo/previews/{file}`` (previews from the
+  asset root, immutable), ``POST /api/namevideo/renders`` (JSON with an optional base64 photo,
+  capped at 9 000 000 bytes), ``GET /api/namevideo/renders/{id}`` and ``POST
+  /api/namevideo/renders/{id}/send`` — :mod:`bayram.webapi.routers.namevideo`;
+* ``/m/{exp}/{sig}/{key}`` — :mod:`bayram.webapi.routers.media` (order assets and, under
+  ``cards/``, personalised New Year cards, and under ``namevideos/``, name videos);
 * ``/assets/*`` and the shell everywhere else — the built SPA from ``static/`` (gitignored,
   built by the release), with the per-response style nonce. With no bundle built, a
   **non-production** process serves ``placeholder/index.html``; production answers 404.
@@ -71,6 +81,11 @@ from bayram.webapi.routers.drafts import build_drafts_router
 from bayram.webapi.routers.health import build_health_router
 from bayram.webapi.routers.lyrics import build_lyrics_router
 from bayram.webapi.routers.media import build_media_router
+from bayram.webapi.routers.namevideo import (
+    NameVideoPreviewCacheHeaders,
+    build_namevideo_router,
+)
+from bayram.webapi.routers.newyear import PreviewCacheHeaders, build_newyear_router
 from bayram.webapi.routers.orders import build_orders_router
 from bayram.webapi.routers.payments import build_payments_router
 from bayram.webapi.routers.share import build_share_router
@@ -227,7 +242,10 @@ def _lifespan_factory(
         application.state.settings = settings
         application.state.container = container
         application.state.security_policy = build_security_policy(
-            public_origin=settings.webapi_public_origin, share_origin=settings.share_origin
+            public_origin=settings.webapi_public_origin,
+            share_origin=settings.share_origin,
+            # Local testing from an origin other than the public one (csp.py docstring).
+            allow_self_media=settings.environment == "dev",
         )
         mount_spa(application, static_dir=STATIC_DIR, endpoint=_spa_endpoint(application))
         is_bundle_built = (STATIC_DIR / "index.html").is_file()
@@ -289,6 +307,9 @@ def create_app(
     application.add_middleware(UnhandledErrorMiddleware, render=handle_unexpected)
     application.add_middleware(RequestLogMiddleware, event=_REQUEST_EVENT)
     application.add_middleware(_StatePolicyHeaders)
+    # Outside the security headers, so it can mark a served New Year preview immutable.
+    application.add_middleware(PreviewCacheHeaders)
+    application.add_middleware(NameVideoPreviewCacheHeaders)
     application.add_middleware(CorrelationIdMiddleware)
     application.include_router(build_health_router())
     application.include_router(build_media_router())
@@ -300,6 +321,8 @@ def create_app(
     application.include_router(build_payments_router())
     application.include_router(build_orders_router())
     application.include_router(build_share_router(template=_share_template))
+    application.include_router(build_newyear_router())
+    application.include_router(build_namevideo_router())
     return application
 
 

@@ -11,7 +11,13 @@ a byte moves:
    verifies the link as a ``download`` link — the purpose is signed, so a play link cannot be
    turned into a download by appending the parameter — and answers it as an attachment.
 2. **The asset** — :func:`bayram.db.web_media.find_archived_media`: archive keys only, the song
-   or the lyric card only, an allow-listed type only, within retention. Otherwise 404.
+   or the lyric card only, an allow-listed type only, within retention. Otherwise 404. A
+   ``cards/`` key is a New Year card (NEW_YEAR_CARDS_SPEC §5.7) and is looked up by
+   :func:`bayram.db.web_media.find_card_media` instead: a ``done``, unexpired card whose row
+   still records that key. Its attachment is ``bayram-yangi-yil.mp4`` / ``.jpg`` / ``.gif``.
+   A ``namevideos/`` key is a New Year name video (NEW_YEAR_NAME_VIDEO_SPEC §5.7), looked up
+   by :func:`bayram.db.web_media.find_namevideo_media`: an unexpired media row that still
+   records that key. Its attachment is ``bayram-yangi-yil-tabrik.mp4`` / ``.jpg``.
 3. **The ETag** — the asset's sha256 — and ``If-None-Match`` → **304** with no body.
 4. **The range** — :func:`bayram.http.range.parse_range` against ``Storage.size``, never
    ``assets.size_bytes``: **206** with ``Content-Range``, **416** past the end, **200** whole.
@@ -26,13 +32,23 @@ no-referrer`` keeps a bearer link out of every Referer header.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Final
 
 from fastapi import APIRouter, Request
 from starlette.responses import Response, StreamingResponse
 
-from bayram.contracts import AssetKind, is_err
-from bayram.db.web_media import ArchivedMedia, find_archived_media
+from bayram.contracts import AssetKind, Storage, is_err
+from bayram.db.web_media import (
+    CARD_KEY_PREFIX,
+    NAMEVIDEO_KEY_PREFIX,
+    ArchivedMedia,
+    CardMedia,
+    NameVideoMedia,
+    find_archived_media,
+    find_card_media,
+    find_namevideo_media,
+)
 from bayram.http.range import RangeOutcome, etag_for, etag_matches, parse_range
 from bayram.logging import get_logger
 from bayram.media_urls import MEDIA_PATH_PREFIX, MediaPurpose, MediaVerdict
@@ -40,11 +56,16 @@ from bayram.webapi.container import WebApiContainer
 from bayram.webapi.errors import WebApiErrorCode, WebApiProblemError
 
 __all__ = [
+    "CARD_STEM",
     "DOWNLOAD_QUERY",
     "MEDIA_ROUTE",
+    "NAMEVIDEO_STEM",
     "build_media_router",
+    "card_filename",
     "download_filename",
+    "namevideo_filename",
     "serve_archived_media",
+    "serve_stored",
 ]
 
 _LOGGER: Final = get_logger(__name__)
@@ -60,11 +81,20 @@ _EXTENSIONS: Final[dict[str, str]] = {
     "audio/ogg": ".ogg",
     "audio/mp4": ".m4a",
     "image/png": ".png",
+    "video/mp4": ".mp4",
+    "image/jpeg": ".jpg",
+    "image/gif": ".gif",
 }
 _STEMS: Final[dict[AssetKind, str]] = {
     AssetKind.SONG: "bayram-song",
     AssetKind.LYRIC_CARD: "bayram-lyrics",
 }
+
+#: A New Year card's attachment stem (NEW_YEAR_CARDS_SPEC §5.7). Separate from :data:`_STEMS`,
+#: which is keyed by the ORDER asset kind.
+CARD_STEM: Final[str] = "bayram-yangi-yil"
+#: A name video's attachment stem (NEW_YEAR_NAME_VIDEO_SPEC §5.7).
+NAMEVIDEO_STEM: Final[str] = "bayram-yangi-yil-tabrik"
 
 
 def download_filename(media: ArchivedMedia) -> str:
@@ -76,23 +106,37 @@ def _not_found() -> WebApiProblemError:
     return WebApiProblemError(WebApiErrorCode.NOT_FOUND, "not found")
 
 
-async def serve_archived_media(
-    request: Request, container: WebApiContainer, media: ArchivedMedia, *, is_download: bool
+async def serve_stored(
+    request: Request,
+    container: WebApiContainer,
+    *,
+    key: str,
+    mime: str,
+    sha256: str,
+    filename: str,
+    is_download: bool,
+    storage: Storage | None = None,
+    log_context: Mapping[str, str] | None = None,
 ) -> Response:
-    """Steps 3 and 4 above for an asset already authorised and found: ETag, then the range.
+    """Steps 3 and 4 above for an object already authorised and found: ETag, then the range.
 
-    Shared with the public share page's ``/g/{code}/audio`` (:mod:`.share`), whose
-    authorisation is the live link rather than a signature — the bytes are served identically.
+    The one place that owns ``ETag``/``If-None-Match``, ``Range`` and ``Content-Disposition``,
+    shared by order assets (:func:`serve_archived_media`), New Year card files (the ``cards/``
+    branch) and the New Year previews (``storage`` = a file-backed reader over the package's
+    preview folder). ``filename`` must be constant and PII-free; ``log_context`` carries ids
+    only.
     """
+    store = container.storage if storage is None else storage
+    context = dict(log_context or {})
     headers: dict[str, str] = {"Accept-Ranges": "bytes"}
     try:
-        etag: str | None = etag_for(media.sha256)
+        etag: str | None = etag_for(sha256)
     except ValueError:
         # A stored digest that is not one. Served without a validator rather than refused:
         # the bytes are fine, only the cache key is unusable.
         _LOGGER.warning(
             "an archived asset carries a sha256 that is not a digest",
-            extra={"event": "webapi.media.bad_digest", "asset_id": str(media.asset_id)},
+            extra={"event": "webapi.media.bad_digest", **context},
         )
         etag = None
     if etag is not None:
@@ -101,15 +145,15 @@ async def serve_archived_media(
             return Response(status_code=304, headers=headers)
 
     disposition = "attachment" if is_download else "inline"
-    headers["Content-Disposition"] = f'{disposition}; filename="{download_filename(media)}"'
+    headers["Content-Disposition"] = f'{disposition}; filename="{filename}"'
 
-    size = await container.storage.size(media.key)
+    size = await store.size(key)
     if is_err(size):
         # The row exists and the object does not (swept, or never archived). 404, and the
         # storage layer's message — which may carry a path — goes to the log only.
         _LOGGER.warning(
             "an archived asset's object is missing",
-            extra={"event": "webapi.media.object_missing", "asset_id": str(media.asset_id)},
+            extra={"event": "webapi.media.object_missing", **context},
         )
         raise _not_found()
     total = size.value
@@ -124,27 +168,55 @@ async def serve_archived_media(
     is_partial = wanted.outcome is RangeOutcome.SATISFIABLE
     if not is_partial and total == 0:
         headers["Content-Length"] = "0"
-        return Response(content=b"", media_type=media.mime, headers=headers)
+        return Response(content=b"", media_type=mime, headers=headers)
     served = wanted if is_partial else parse_range(f"bytes=0-{total - 1}", total=total)
     headers["Content-Length"] = str(served.length)
     if is_partial:
         headers["Content-Range"] = served.content_range(total=total)
     status = 206 if is_partial else 200
     if request.method == "HEAD":
-        return Response(status_code=status, media_type=media.mime, headers=headers)
+        return Response(status_code=status, media_type=mime, headers=headers)
 
-    chunks = await container.storage.open_range(media.key, start=served.start, end=served.last)
+    chunks = await store.open_range(key, start=served.start, end=served.last)
     if is_err(chunks):
         _LOGGER.warning(
             "an archived asset could not be opened",
-            extra={"event": "webapi.media.open_failed", "asset_id": str(media.asset_id)},
+            extra={"event": "webapi.media.open_failed", **context},
         )
         raise WebApiProblemError(
             WebApiErrorCode.SERVICE_UNAVAILABLE, "the media store is unavailable"
         )
-    return StreamingResponse(
-        chunks.value, status_code=status, media_type=media.mime, headers=headers
+    return StreamingResponse(chunks.value, status_code=status, media_type=mime, headers=headers)
+
+
+async def serve_archived_media(
+    request: Request, container: WebApiContainer, media: ArchivedMedia, *, is_download: bool
+) -> Response:
+    """An order asset, through :func:`serve_stored` under its constant download name.
+
+    Shared with the public share page's ``/g/{code}/audio`` (:mod:`.share`), whose
+    authorisation is the live link rather than a signature — the bytes are served identically.
+    """
+    return await serve_stored(
+        request,
+        container,
+        key=media.key,
+        mime=media.mime,
+        sha256=media.sha256,
+        filename=download_filename(media),
+        is_download=is_download,
+        log_context={"asset_id": str(media.asset_id)},
     )
+
+
+def card_filename(media: CardMedia) -> str:
+    """``bayram-yangi-yil.mp4`` / ``.jpg`` / ``.gif`` — never the recipient's name."""
+    return f"{CARD_STEM}{media.extension}"
+
+
+def namevideo_filename(media: NameVideoMedia) -> str:
+    """``bayram-yangi-yil-tabrik.mp4`` / ``.jpg`` — never the recipient's name."""
+    return f"{NAMEVIDEO_STEM}{media.extension}"
 
 
 def build_media_router() -> APIRouter:
@@ -163,6 +235,36 @@ def build_media_router() -> APIRouter:
             raise _not_found()
         if verdict is MediaVerdict.EXPIRED:
             raise WebApiProblemError(WebApiErrorCode.LINK_EXPIRED, "this link has expired")
+
+        if key.startswith(CARD_KEY_PREFIX):
+            card = await find_card_media(container.session_factory, key, now=now)
+            if card is None:
+                raise _not_found()
+            return await serve_stored(
+                request,
+                container,
+                key=card.key,
+                mime=card.mime,
+                sha256=card.sha256,
+                filename=card_filename(card),
+                is_download=is_download,
+                log_context={"card_id": str(card.card_id)},
+            )
+
+        if key.startswith(NAMEVIDEO_KEY_PREFIX):
+            video = await find_namevideo_media(container.session_factory, key, now=now)
+            if video is None:
+                raise _not_found()
+            return await serve_stored(
+                request,
+                container,
+                key=video.key,
+                mime=video.mime,
+                sha256=video.sha256,
+                filename=namevideo_filename(video),
+                is_download=is_download,
+                log_context={"media_id": str(video.media_id)},
+            )
 
         media = await find_archived_media(container.session_factory, key, now=now)
         if media is None:

@@ -5,7 +5,9 @@ shape; the CODES are this process's own (each process keeps its own taxonomy, §
 SPA branches on ``code``, never on ``message``.
 
 M0's codes plus M1's routes (auth, catalog, drafts, lyrics, checkout, payments, orders, share —
-WEB_AND_MINI_APP_BUILD_PLAN §2).
+WEB_AND_MINI_APP_BUILD_PLAN §2), plus the New Year cards' ``card_*`` codes (NEW_YEAR_CARDS_SPEC
+§5.4), plus the New Year name videos' ``video_*`` codes and ``payload_too_large``
+(NEW_YEAR_NAME_VIDEO_SPEC §5.4).
 """
 
 from __future__ import annotations
@@ -82,6 +84,39 @@ class WebApiErrorCode(StrEnum):
     SHARE_UNAVAILABLE = "share_unavailable"
     #: A public share link that is revoked, expired, refunded or unknown — one answer for all.
     SHARE_GONE = "share_gone"
+    #: A card name that ``bayram.cards.text.clean_name`` or the moderator refused;
+    #: ``details`` carries ``field`` (``recipientName``/``senderName``) and ``reason``.
+    CARD_NAME_REFUSED = "card_name_refused"
+    #: This Telegram account has used today's free cards; ``details`` has ``limit``/``resetsAt``.
+    CARD_DAILY_LIMIT = "card_daily_limit"
+    #: A card of this account is still rendering (``details.id``), or it is not done yet.
+    CARD_BUSY = "card_busy"
+    #: Too many cards are rendering across all accounts; ``Retry-After`` says when to retry.
+    CARD_QUEUE_FULL = "card_queue_full"
+    #: Cards are switched off, priced, unwired or the store failed. Try again later.
+    CARD_UNAVAILABLE = "card_unavailable"
+    #: A name-video recipient name refused by ``clean_name``, the moderator or the engine's
+    #: own spelling rules; ``details.reason`` is the ``NameRefusal`` value.
+    VIDEO_NAME_REFUSED = "video_name_refused"
+    #: The uploaded photo was refused; ``details.reason`` is ``too_large``, ``not_an_image``
+    #: or ``unsupported_type``.
+    VIDEO_PHOTO_REFUSED = "video_photo_refused"
+    #: Today's free name videos are used up; ``details`` has ``limit``/``resetsAt``.
+    VIDEO_DAILY_LIMIT = "video_daily_limit"
+    #: A name video of this account is still being made (``details.id``).
+    VIDEO_BUSY = "video_busy"
+    #: Too many name videos are rendering; ``Retry-After`` says when to retry.
+    VIDEO_QUEUE_FULL = "video_queue_full"
+    #: Name videos are switched off, priced, unwired, not offered here, or the store failed.
+    VIDEO_UNAVAILABLE = "video_unavailable"
+    #: Today's free video is used and the next one may be bought (NEW_YEAR_NAME_VIDEO_SPEC
+    #: §10.6): ``details`` has ``purchaseId``/``amountMinor``/``currency``/``resetsAt``/
+    #: ``validUntil``. The request is kept as an offer; pay it through the purchase route.
+    VIDEO_PAYMENT_REQUIRED = "video_payment_required"
+    #: The paid-extra offer lapsed (or was replaced) before it was paid: make the video again.
+    VIDEO_OFFER_EXPIRED = "video_offer_expired"
+    #: The request body is larger than the route accepts (name-video photo upload).
+    PAYLOAD_TOO_LARGE = "payload_too_large"
     RANGE_NOT_SATISFIABLE = "range_not_satisfiable"
     METHOD_NOT_ALLOWED = "method_not_allowed"
     VALIDATION_FAILED = "validation_failed"
@@ -113,6 +148,20 @@ STATUS_BY_CODE: Final[dict[WebApiErrorCode, int]] = {
     WebApiErrorCode.CHECKOUT_FAILED: 502,
     WebApiErrorCode.SHARE_UNAVAILABLE: 409,
     WebApiErrorCode.SHARE_GONE: 410,
+    WebApiErrorCode.CARD_NAME_REFUSED: 422,
+    WebApiErrorCode.CARD_DAILY_LIMIT: 429,
+    WebApiErrorCode.CARD_BUSY: 409,
+    WebApiErrorCode.CARD_QUEUE_FULL: 503,
+    WebApiErrorCode.CARD_UNAVAILABLE: 503,
+    WebApiErrorCode.VIDEO_NAME_REFUSED: 422,
+    WebApiErrorCode.VIDEO_PHOTO_REFUSED: 422,
+    WebApiErrorCode.VIDEO_DAILY_LIMIT: 429,
+    WebApiErrorCode.VIDEO_BUSY: 409,
+    WebApiErrorCode.VIDEO_QUEUE_FULL: 503,
+    WebApiErrorCode.VIDEO_UNAVAILABLE: 503,
+    WebApiErrorCode.VIDEO_PAYMENT_REQUIRED: 402,
+    WebApiErrorCode.VIDEO_OFFER_EXPIRED: 410,
+    WebApiErrorCode.PAYLOAD_TOO_LARGE: 413,
     WebApiErrorCode.RANGE_NOT_SATISFIABLE: 416,
     WebApiErrorCode.METHOD_NOT_ALLOWED: 405,
     WebApiErrorCode.VALIDATION_FAILED: 422,

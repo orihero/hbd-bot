@@ -6,6 +6,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { describe, expect, it } from "vitest";
 
 import { checkoutUrlStore, draftIdStore } from "@/app/storage";
+import { parseStartParam } from "@/platform/launch";
 import { Checkout } from "@/features/checkout/Checkout";
 import { OrderPage } from "@/features/order/OrderPage";
 import { PlayerPage } from "@/features/player/Player";
@@ -13,6 +14,7 @@ import { ShareSheet } from "@/features/player/ShareSheet";
 import { songFileName } from "@/features/player/SongActions";
 import {
   DRAFT_ID,
+  NAMEVIDEO_CATALOG,
   ORDER_ID,
   SHARE_LINK,
   SIGNED_IN,
@@ -66,6 +68,122 @@ describe("the Mini App shell", () => {
     expect(await screen.findByRole("button", { name: /Tugʻilgan kun/ })).toBeInTheDocument();
     expect(api.createDraft).not.toHaveBeenCalled();
     expect(window.location.pathname).toBe("/");
+  });
+});
+
+describe("New Year cards in the Mini App (NEW_YEAR_CARDS_SPEC §6.1)", () => {
+  const GALLERY = "2027-yil tabriknomalari";
+  const FORM = "Tabriknomaga kimning ismini yozamiz?";
+
+  it("parses ny, ny_<style> and drops a malformed style", () => {
+    expect(parseStartParam("ny")).toEqual({ kind: "newyear" });
+    expect(parseStartParam("ny_s07")).toEqual({ kind: "newyear", styleId: "s07" });
+    expect(parseStartParam("ny_x1")).toEqual({ kind: "newyear" });
+  });
+
+  it("opens the gallery for startapp=ny", async () => {
+    const platform = telegramPlatform({ startParam: () => parseStartParam("ny") });
+    render(<App platform={platform} api={fakeApi()} eventSource={fakeEventSource} language="uz_latn" />);
+    expect(await screen.findByRole("heading", { name: GALLERY })).toBeInTheDocument();
+    expect(window.location.pathname).toBe("/tabriknomalar");
+  });
+
+  it("preselects the card for startapp=ny_s07", async () => {
+    const platform = telegramPlatform({ startParam: () => parseStartParam("ny_s07") });
+    render(<App platform={platform} api={fakeApi()} eventSource={fakeEventSource} language="uz_latn" />);
+    expect(await screen.findByRole("heading", { name: FORM })).toBeInTheDocument();
+    expect(screen.getByText("Oltin yozuv")).toBeInTheDocument();
+    expect(window.location.search).toBe("?style=s07");
+  });
+
+  it("opens the gallery without preselection for startapp=ny_x1", async () => {
+    const platform = telegramPlatform({ startParam: () => parseStartParam("ny_x1") });
+    render(<App platform={platform} api={fakeApi()} eventSource={fakeEventSource} language="uz_latn" />);
+    expect(await screen.findByRole("heading", { name: GALLERY })).toBeInTheDocument();
+    expect(window.location.search).toBe("");
+    expect(screen.queryByRole("heading", { name: FORM })).toBeNull();
+  });
+
+  it("opens the page when launched at /tabriknomalar (the bot's web_app button)", async () => {
+    window.history.replaceState(null, "", "/tabriknomalar");
+    render(<App platform={telegramPlatform()} api={fakeApi()} eventSource={fakeEventSource} language="uz_latn" />);
+    expect(await screen.findByRole("heading", { name: GALLERY })).toBeInTheDocument();
+  });
+
+  it("links the home tile to the page", async () => {
+    render(<App platform={telegramPlatform()} api={fakeApi()} eventSource={fakeEventSource} language="uz_latn" />);
+    const tile = await screen.findByRole("link", { name: /Yangi yil tabriknomalari/ });
+    expect(tile).toHaveAttribute("href", "/tabriknomalar");
+  });
+
+  it("hides the home tile when listNewYearCards fails", async () => {
+    const api = fakeApi({ listNewYearCards: () => fail("unavailable", 503) });
+    render(<App platform={telegramPlatform()} api={api} eventSource={fakeEventSource} language="uz_latn" />);
+    expect(await screen.findByRole("button", { name: /Tugʻilgan kun/ })).toBeInTheDocument();
+    await waitFor(() => expect(api.listNewYearCards).toHaveBeenCalled());
+    expect(screen.queryByRole("link", { name: /Yangi yil tabriknomalari/ })).toBeNull();
+  });
+});
+
+describe("New Year name videos in the Mini App (NEW_YEAR_NAME_VIDEO_SPEC §6.1)", () => {
+  const GALLERY = "Yangi yil tabriklari";
+  const FORM = "Videoda kimning ismi boʻladi?";
+
+  it("parses nv, nv_<template> and drops a malformed template id", () => {
+    expect(parseStartParam("nv")).toEqual({ kind: "namevideo" });
+    expect(parseStartParam("nv_qorbobo")).toEqual({ kind: "namevideo", templateId: "qorbobo" });
+    expect(parseStartParam("nv_yarim_tun")).toEqual({ kind: "namevideo", templateId: "yarim_tun" });
+    expect(parseStartParam("nv_BAD!")).toBeNull(); // not even a valid start_param
+    expect(parseStartParam("nv_BAD")).toEqual({ kind: "namevideo" });
+    expect(parseStartParam("nv_9x")).toEqual({ kind: "namevideo" });
+  });
+
+  it("opens the gallery for startapp=nv", async () => {
+    const platform = telegramPlatform({ startParam: () => parseStartParam("nv") });
+    render(<App platform={platform} api={fakeApi()} eventSource={fakeEventSource} language="uz_latn" />);
+    expect(await screen.findByRole("heading", { name: GALLERY })).toBeInTheDocument();
+    expect(window.location.pathname).toBe("/yangi-yil");
+  });
+
+  it("preselects the template for startapp=nv_qorbobo", async () => {
+    const platform = telegramPlatform({ startParam: () => parseStartParam("nv_qorbobo") });
+    render(<App platform={platform} api={fakeApi()} eventSource={fakeEventSource} language="uz_latn" />);
+    expect(await screen.findByRole("heading", { name: FORM })).toBeInTheDocument();
+    expect(screen.getByText("Qorbobo tabrigi")).toBeInTheDocument();
+    expect(window.location.search).toBe("?t=qorbobo");
+  });
+
+  it("opens the page without preselection for a malformed nv_ id", async () => {
+    const platform = telegramPlatform({ startParam: () => parseStartParam("nv_BAD") });
+    render(<App platform={platform} api={fakeApi()} eventSource={fakeEventSource} language="uz_latn" />);
+    expect(await screen.findByRole("heading", { name: GALLERY })).toBeInTheDocument();
+    expect(window.location.search).toBe("");
+    expect(screen.queryByRole("heading", { name: FORM })).toBeNull();
+  });
+
+  it("opens the page when launched at /yangi-yil (the bot's web_app button)", async () => {
+    window.history.replaceState(null, "", "/yangi-yil");
+    render(<App platform={telegramPlatform()} api={fakeApi()} eventSource={fakeEventSource} language="uz_latn" />);
+    expect(await screen.findByRole("heading", { name: GALLERY })).toBeInTheDocument();
+  });
+
+  it("links the home tile to the page, above the cards tile", async () => {
+    render(<App platform={telegramPlatform()} api={fakeApi()} eventSource={fakeEventSource} language="uz_latn" />);
+    const tile = await screen.findByRole("link", { name: /Yangi yil tabriklari/ });
+    expect(tile).toHaveAttribute("href", "/yangi-yil");
+    const cards = await screen.findByRole("link", { name: /Yangi yil tabriknomalari/ });
+    expect(tile.compareDocumentPosition(cards) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it.each([
+    ["the call fails", () => fail("video_unavailable", 503)],
+    ["the switch is off", () => ok({ ...NAMEVIDEO_CATALOG, enabled: false })],
+  ])("hides the home tile when %s", async (_label, list) => {
+    const api = fakeApi({ listNameVideoTemplates: list });
+    render(<App platform={telegramPlatform()} api={api} eventSource={fakeEventSource} language="uz_latn" />);
+    expect(await screen.findByRole("button", { name: /Tugʻilgan kun/ })).toBeInTheDocument();
+    await waitFor(() => expect(api.listNameVideoTemplates).toHaveBeenCalled());
+    expect(screen.queryByRole("link", { name: /Yangi yil tabriklari/ })).toBeNull();
   });
 });
 

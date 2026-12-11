@@ -39,12 +39,16 @@ export type HapticKind = "selection" | "impact" | "success" | "warning" | "error
 /**
  * What the Mini App was launched for (`t.me/<bot>/app?startapp=…`, MOCKUP_SPEC §A "Global
  * behaviour"): `ref_<code>` attribution, `o_<paymentRef>` the order page (the Rahmat return,
- * `return_url_for(MINIAPP)`), `new_<occasion>` the wizard with the occasion chosen.
+ * `return_url_for(MINIAPP)`), `new_<occasion>` the wizard with the occasion chosen, `ny` or
+ * `ny_<style>` the New Year cards (NEW_YEAR_CARDS_SPEC §6.1), with that card preselected, `nv`
+ * or `nv_<template>` the New Year name videos (NEW_YEAR_NAME_VIDEO_SPEC §6.1).
  */
 export type StartParam =
   | { readonly kind: "ref"; readonly code: string }
   | { readonly kind: "order"; readonly ref: string }
-  | { readonly kind: "new"; readonly occasion: string };
+  | { readonly kind: "new"; readonly occasion: string }
+  | { readonly kind: "newyear"; readonly styleId?: string }
+  | { readonly kind: "namevideo"; readonly templateId?: string };
 
 export interface DownloadRequest {
   /** Absolute `https://` URL (a signed `/m/…?dl=1` link made absolute). */

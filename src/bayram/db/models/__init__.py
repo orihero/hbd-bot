@@ -29,6 +29,12 @@ from bayram.db.models.credit_ledger import CreditLedgerRow
 from bayram.db.models.generation_attempt import GenerationAttemptRow
 from bayram.db.models.lyric_budget import LyricBudgetRow
 from bayram.db.models.name_record import NameRecordRow
+from bayram.db.models.name_video import NameVideoRow
+from bayram.db.models.name_video_budget import NameVideoBudgetRow
+from bayram.db.models.name_video_media import NameVideoMediaRow
+from bayram.db.models.name_video_purchase import NameVideoPurchaseRow
+from bayram.db.models.newyear_card import NewYearCardRow
+from bayram.db.models.newyear_card_budget import NewYearCardBudgetRow
 from bayram.db.models.order import OrderRow
 from bayram.db.models.payme_rpc_log import PaymeRpcLogRow
 from bayram.db.models.payme_transaction import PaymeTransactionRow
@@ -88,4 +94,10 @@ __all__ = [
     "ChannelAttributionRow",
     "SupportTicketRow",
     "SupportTicketEventRow",
+    "NewYearCardRow",
+    "NewYearCardBudgetRow",
+    "NameVideoMediaRow",
+    "NameVideoRow",
+    "NameVideoBudgetRow",
+    "NameVideoPurchaseRow",
 ]

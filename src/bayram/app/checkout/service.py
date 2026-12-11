@@ -57,7 +57,9 @@ __all__ = [
     "CheckoutService",
     "CheckoutUnavailable",
     "FulfilmentFailed",
+    "NameVideoOutcome",
     "NowhereToPay",
+    "PaidInline",
     "PaymentStarted",
     "PlanStarted",
     "SingleFulfilled",
@@ -133,6 +135,19 @@ class PlanStarted:
     plan: PlanState
 
 
+@dataclass(frozen=True, slots=True)
+class PaidInline:
+    """An INLINE rail (the stub) answered paid for a name video. Nothing was fulfilled here:
+    the caller settles the purchase row and starts the video (NEW_YEAR_NAME_VIDEO_SPEC §10.6)."""
+
+    purchase: Purchase
+
+
+type NameVideoOutcome = (
+    CheckoutUnavailable | ChargeRefused | PaymentStarted | NowhereToPay | PaidInline
+)
+
+
 type CheckoutOutcome = (
     CheckoutUnavailable
     | ChargeRefused
@@ -200,6 +215,9 @@ class CheckoutService:
         refusal = self.unavailable(rail)
         if refusal is not None:
             return refusal
+        if product is Product.NAMEVIDEO:
+            # Not a song: it has no credit to grant and is sold by :meth:`start_namevideo`.
+            return CheckoutUnavailable("cannot_sell")
         # ``unavailable`` returned None, so both are set; spelled out for the type checker.
         store, pricing = self.purchases, self.pricing
         assert store is not None and pricing is not None
@@ -251,3 +269,51 @@ class CheckoutService:
         if isinstance(plan, Err):
             return FulfilmentFailed(purchase, plan.error)
         return PlanStarted(purchase, plan.value)
+
+    async def start_namevideo(
+        self,
+        account: Account,
+        *,
+        amount_minor: int,
+        rail: str | None,
+        idem_key: str,
+        channel: SaleChannel = SaleChannel.BOT,
+    ) -> NameVideoOutcome:
+        """Charge one extra name video (NEW_YEAR_NAME_VIDEO_SPEC §10.1). **Charge only.**
+
+        The same rails, the same refusals and the same link as a song, and no fulfiller: a
+        name video is not a credit. The amount is the purchase row's, quoted when the offer was
+        made; the key is ``namevideo:{purchase_id}[:{rail}]``. A redirect rail answers
+        :class:`PaymentStarted` (the settlement marks the purchase paid in the rail's process);
+        an inline rail (the stub) answers :class:`PaidInline` and the CALLER settles the row.
+        """
+        refusal = self.unavailable(rail)
+        if refusal is not None:
+            return refusal
+        pricing = self.pricing
+        assert pricing is not None
+        charged = await self.checkout.charge(
+            PurchaseRequest(
+                telegram_user_id=account.telegram_user_id,
+                product=Product.NAMEVIDEO,
+                amount_minor=amount_minor,
+                currency=pricing.currency,
+                idempotency_key=idem_key,
+                preferred_provider=rail,
+                return_url=return_url_resolver(channel),
+                channel=SaleChannel(channel),
+            )
+        )
+        if isinstance(charged, Err):
+            return ChargeRefused(charged.error)
+        purchase = charged.value
+        if not purchase.is_paid and purchase.checkout_url is not None:
+            return PaymentStarted(
+                purchase=purchase,
+                checkout_url=purchase.checkout_url,
+                amount_minor=purchase.amount_minor,
+                has_resume_marker=False,
+            )
+        if not purchase.is_paid:
+            return NowhereToPay(purchase)
+        return PaidInline(purchase)

@@ -145,6 +145,19 @@ Written from the tree; nothing on it is on the host yet.
 - [`WEB_AND_MINI_APP_MOCKUP_SPEC.md`](product/WEB_AND_MINI_APP_MOCKUP_SPEC.md) — screen-by-screen spec (MA-1…MA-9, W-1…W-4).
 - [`WEB_AND_MINI_APP_BUILD_PLAN.md`](product/WEB_AND_MINI_APP_BUILD_PLAN.md) — the build plan: processes, folder
   structure, refactors (F1–F8, `src/bayram/app/`), milestones R0–M3.
+- [`NEW_YEAR_CARDS_SPEC.md`](product/NEW_YEAR_CARDS_SPEC.md) — New Year 2027 animated cards: the
+  26-style catalogue and its copy (§2.2–§2.3), the worker render and the single `request_card`
+  entry point (§2.8), the free daily cap and its price switch (§2.10), migration `0046` (§3), the
+  bot carousel (§4), the web API and the website/Mini App gallery (§5–§6), and per-team file
+  ownership (§8). To be cited by section (`NEW_YEAR_CARDS_SPEC §2.6`) from `src/bayram/cards/`.
+- [`NEW_YEAR_NAME_VIDEO_SPEC.md`](product/NEW_YEAR_NAME_VIDEO_SPEC.md) — New Year name videos
+  (the recipient's name drawn and spoken in a pre-produced 720×1280 video, optional photo): the
+  verbatim engine copy from `feat/new-year` and its no-edit rule (§2.2), the template catalogue
+  and host offer (§2.3, §2.5), the Bayram CTA band on every video and every card (§2.6), the
+  `request_video` entry point and worker job (§2.8), the shared name cache (§2.9), migration
+  `0047` (§3), bot/web/Mini App surfaces (§4–§6), hiding both seasonal features when switched off
+  (§2.13), and per-team file ownership (§8). Cite as `NEW_YEAR_NAME_VIDEO_SPEC §2.4` from
+  `src/bayram/namevideo/` and `src/bayram/cta/`.
 
 ### `research/`
 

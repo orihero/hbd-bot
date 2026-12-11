@@ -111,6 +111,7 @@ from bayram.admin.security.permissions import Permission
 from bayram.admin.window import resolve_window
 from bayram.db.admin.audit import AuditEntry
 from bayram.db.admin.credits import ledger_for_key
+from bayram.db.admin.name_video_purchases import receipt_for_key as namevideo_receipt_for_key
 from bayram.db.admin.payme_rpc_log import (
     CallFilters,
     call_totals,
@@ -870,6 +871,10 @@ async def _receipt_for(
     """
     if detail.product == IntentProduct.STARTER.value:
         return await plan_receipt_for_key(db, idempotency_key=idempotency_key)
+    if detail.product == IntentProduct.NAMEVIDEO.value:
+        # A paid extra New Year name video settles into its own book (NEW_YEAR_NAME_VIDEO_SPEC
+        # §10.2), under ``paid_key`` = this intent's key.
+        return await namevideo_receipt_for_key(db, idempotency_key=idempotency_key)
     return await topup_receipt_for_key(db, idempotency_key=idempotency_key)
 
 

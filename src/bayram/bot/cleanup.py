@@ -53,6 +53,15 @@ from aiogram.types import Message, TelegramObject
 
 from bayram.bot.fsm_keys import (
     MENU_MESSAGE_ID_KEY,
+    NAMEVIDEO_LANG_KEY,
+    NAMEVIDEO_PARKED_STATE_KEY,
+    NAMEVIDEO_PREVIEW_MESSAGE_ID_KEY,
+    NAMEVIDEO_RECIPIENT_KEY,
+    NAMEVIDEO_TEMPLATE_KEY,
+    NEWYEAR_PARKED_STATE_KEY,
+    NEWYEAR_PREVIEW_MESSAGE_ID_KEY,
+    NEWYEAR_RECIPIENT_KEY,
+    NEWYEAR_STYLE_KEY,
     NOTICE_MESSAGE_IDS_KEY,
     PROGRESS_MESSAGE_ID_KEY,
     SCREEN_MESSAGE_ID_KEY,
@@ -66,6 +75,15 @@ __all__ = [
     "NOTICE_MESSAGE_IDS_KEY",
     "PROGRESS_MESSAGE_ID_KEY",
     "TRACKING_KEYS",
+    "NEWYEAR_PREVIEW_MESSAGE_ID_KEY",
+    "NEWYEAR_STYLE_KEY",
+    "NEWYEAR_RECIPIENT_KEY",
+    "NEWYEAR_PARKED_STATE_KEY",
+    "NAMEVIDEO_PREVIEW_MESSAGE_ID_KEY",
+    "NAMEVIDEO_TEMPLATE_KEY",
+    "NAMEVIDEO_LANG_KEY",
+    "NAMEVIDEO_RECIPIENT_KEY",
+    "NAMEVIDEO_PARKED_STATE_KEY",
     "ScreenTrackingMiddleware",
     "current_state",
     "ids_of",
@@ -83,7 +101,10 @@ _LOG = get_logger(__name__)
 #: The FSM-data keys this module tracks — ``SCREEN_MESSAGE_ID_KEY``, ``MENU_MESSAGE_ID_KEY``,
 #: ``NOTICE_MESSAGE_IDS_KEY``, ``PROGRESS_MESSAGE_ID_KEY`` and ``TRACKING_KEYS`` — are declared
 #: in the leaf module ``bayram.bot.fsm_keys`` (so the worker can read them without importing
-#: the bot) and re-exported here, where every caller already looks for them.
+#: the bot) and re-exported here, where every caller already looks for them. So are the four
+#: New Year card keys (NEW_YEAR_CARDS_SPEC §4.3); only ``NEWYEAR_PREVIEW_MESSAGE_ID_KEY`` is a
+#: tracking key. Likewise the five name-video keys (NEW_YEAR_NAME_VIDEO_SPEC §4.3), of which
+#: only ``NAMEVIDEO_PREVIEW_MESSAGE_ID_KEY`` is a tracking key.
 
 
 @dataclass(slots=True)

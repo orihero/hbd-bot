@@ -215,7 +215,11 @@ async def test_start_mid_wizard_returns_an_onboarded_customer_to_the_menu(
     assert translate("menu.prompt", Language.EN) in session.last_screen.text
     assert translate("start.welcome", Language.EN) not in session.last_screen.text
     labels = {label for row in reply_buttons(last_reply_keyboard(session)) for label in row}
-    assert {translate(key, Language.EN) for key in MENU_BUTTON_KEYS} <= labels
+    seasonal = {"menu.newyear", "menu.namevideo"}  # hidden while switched off (§2.13)
+    assert {translate(key, Language.EN) for key in MENU_BUTTON_KEYS if key not in seasonal} <= (
+        labels
+    )
+    assert not {translate(key, Language.EN) for key in seasonal} & labels
 
 
 async def test_the_cancelled_screen_offers_a_way_back_in(

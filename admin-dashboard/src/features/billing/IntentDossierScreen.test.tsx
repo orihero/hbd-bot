@@ -222,8 +222,44 @@ describe("IntentDossierScreen — where the chain stops", () => {
   });
 });
 
+describe("IntentDossierScreen — a paid New Year name video", () => {
+  it("shows the receipt from its own book and ends the chain at the video", async () => {
+    getIntentDossier.mockResolvedValue({
+      ok: true,
+      data: makeDossier({
+        intent: makeIntent({ product: "namevideo", amountMinor: 500_000 }),
+        receipt: makeReceipt({
+          source: "name_video_purchases",
+          amountMinor: 500_000,
+          provider: "rhmt",
+          reference: "rhmt-7781",
+          creditsGranted: null,
+        }),
+        chainStop: { kind: "name_video", songsUsed: null, songsIncluded: null, planEndsAt: null },
+      }),
+    });
+    renderDossier();
+
+    const receipt = await screen.findByTestId("dossier-receipt");
+    expect(receipt).toHaveTextContent("name_video_purchases");
+    expect(receipt).toHaveTextContent("5 000");
+    expect(receipt).toHaveTextContent("rhmt-7781");
+    const panel = screen.getByTestId("dossier-chain-stop");
+    expect(panel).toHaveTextContent(en.billing.dossier.chainStopNameVideo);
+    expect(panel).not.toHaveTextContent(en.billing.dossier.chainStopSingle);
+  });
+});
+
 describe("IntentDossierScreen — Payme's calls", () => {
   it("says Payme never called when the payment is younger than the journal's retention", async () => {
+    // Relative to the real clock: the fixture's fixed 2026-09-10 aged past the 90-day journal
+    // on 2026-12-09 and turned this into the PURGED case below.
+    getIntentDossier.mockResolvedValue({
+      ok: true,
+      data: makeDossier({
+        intent: makeIntent({ createdAt: new Date(Date.now() - 86_400_000).toISOString() }),
+      }),
+    });
     renderDossier();
     await waitFor(() => {
       expect(screen.getByTestId("dossier-calls")).toHaveTextContent(

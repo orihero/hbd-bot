@@ -1732,3 +1732,128 @@ async def test_a_web_order_with_no_draft_store_yet_is_still_announced(
     messages = _sent(session)
     assert len(messages) == 1
     assert messages[0].reply_markup is None
+
+
+# ---------------------------------------------------------------------------
+# A paid extra name video (NEW_YEAR_NAME_VIDEO_SPEC §10.4): render, then notify
+# ---------------------------------------------------------------------------
+class _JobQueue(_RecordingQueue):
+    """ARQ answers a ``Job`` for a fresh id; the name-video queue reads ``None`` as a refusal."""
+
+    async def enqueue_job(self, name: str, *args: Any, _job_id: str | None = None) -> Any:
+        await super().enqueue_job(name, *args, _job_id=_job_id)
+        return object()
+
+
+async def _paid_name_video(
+    container: AppContainer, rail: SqlPaymeLedger, clock: MovableClock
+) -> tuple[UUID, str]:
+    """An offer for ``_BUYER``, paid on Payme by the operator path (the rows a Perform writes)."""
+    from bayram.db.name_video_purchases import SqlNameVideoPurchases
+    from bayram.namevideo.catalogue import CATALOGUE
+    from bayram.namevideo.ports import NewPurchase
+    from bayram.namevideo.wire import purchase_key
+
+    store = SqlNameVideoPurchases(container.require_session_factory())
+    opened_offer = await store.open_offer(
+        NewPurchase(
+            owner_key=f"tg:{_BUYER}",
+            telegram_user_id=_BUYER,
+            channel="bot",
+            template_id=CATALOGUE[1].id,
+            template_version="v1",
+            lang="uz",
+            ui_language=Language.RU,
+            recipient_name="Malika",
+            photo=None,
+            photo_mime=None,
+            amount_minor=500_000,
+            currency="UZS",
+            valid_until=clock.now.replace(year=2099),
+        ),
+        clock.now,
+    )
+    assert is_ok(opened_offer)
+    purchase_id = opened_offer.value
+    opened = await rail.open_intent(
+        telegram_user_id=_BUYER,
+        product=Product.NAMEVIDEO,
+        amount_minor=500_000,
+        currency="UZS",
+        idempotency_key=purchase_key(purchase_id, "payme"),
+        language="ru",
+        merchant_id=_MERCHANT,
+        is_sandbox=True,
+    )
+    assert is_ok(opened)
+    await _settle(rail, opened.value.public_ref, now=clock.now)
+    return purchase_id, opened.value.public_ref
+
+
+async def test_a_paid_name_video_is_started_then_announced_once(
+    container: AppContainer,
+    rail: SqlPaymeLedger,
+    clock: MovableClock,
+    bot: Bot,
+    session: RecordingSession,
+    tmp_path: Path,
+) -> None:
+    from bayram.db.models.name_video_purchase import NameVideoPurchaseRow
+    from bayram.namevideo.catalogue import CATALOGUE
+    from bayram.namevideo.offer import OfferReader
+    from bayram.namevideo.queue import NAME_VIDEO_JOB_NAME
+    from bayram.runtime.newyear_job import NEWYEAR_HOST_OK_CTX_KEY
+    from tests.test_namevideo.fake_root import write_root
+
+    root = write_root(tmp_path / "nvroot", {CATALOGUE[1].id: {"languages": ["uz"]}})
+    wired = replace(
+        container,
+        settings=container.settings.model_copy(update={"namevideo_enabled": True}),
+        namevideo_offer=OfferReader(root),
+    )
+    purchase_id, public_ref = await _paid_name_video(wired, rail, clock)
+    queue = _JobQueue()
+    ctx = {**_ctx(wired, bot, queue), NEWYEAR_HOST_OK_CTX_KEY: True}
+
+    await notify_payment_settled(ctx, public_ref)
+    await notify_payment_settled(ctx, public_ref)
+
+    # Rendered: one name-video job, for the buyer's chat; no song credit was granted.
+    assert [job[0] for job in queue.jobs] == [NAME_VIDEO_JOB_NAME]
+    rows = await _rows(
+        wired,
+        sa.select(NameVideoPurchaseRow).where(NameVideoPurchaseRow.id == purchase_id),
+    )
+    assert rows[0].state == "used" and rows[0].video_id is not None
+    assert await _rows(wired, sa.select(TopupPurchaseRow)) == []
+    # Then told, once, in the language the offer was made in.
+    messages = _sent(session)
+    assert len(messages) == 1
+    assert messages[0].text == translate("namevideo.paid_started", Language.RU)
+    found = await rail.intent(public_ref=public_ref)
+    assert is_ok(found) and found.value is not None and found.value.notified_at is not None
+
+
+async def test_a_paid_name_video_a_worker_cannot_make_is_kept_as_a_credit_and_said_so(
+    container: AppContainer,
+    rail: SqlPaymeLedger,
+    clock: MovableClock,
+    bot: Bot,
+    session: RecordingSession,
+) -> None:
+    from bayram.db.models.name_video_purchase import NameVideoPurchaseRow
+
+    # Name videos are switched off on this worker (the default): the request is refused.
+    purchase_id, public_ref = await _paid_name_video(container, rail, clock)
+    queue = _JobQueue()
+
+    await notify_payment_settled(_ctx(container, bot, queue), public_ref)
+
+    assert queue.jobs == []
+    rows = await _rows(
+        container,
+        sa.select(NameVideoPurchaseRow.state).where(NameVideoPurchaseRow.id == purchase_id),
+    )
+    assert rows == ["credit"]
+    messages = _sent(session)
+    assert [m.text for m in messages] == [translate("namevideo.paid_credit", Language.RU)]

@@ -50,6 +50,9 @@ from bayram.bot.handlers.common import (
     ui_language,
     write_draft,
 )
+from bayram.bot.handlers.namevideo import open_video_carousel
+from bayram.bot.handlers.namevideo import restore_parked_state as restore_namevideo_state
+from bayram.bot.handlers.newyear import open_carousel, restore_parked_state
 from bayram.bot.i18n import SUPPORTED_LANGUAGES, translate
 from bayram.bot.keyboards import (
     MENU_BUTTON_KEYS,
@@ -87,8 +90,22 @@ _KEY_BY_LABEL: Final[Mapping[str, str]] = {
 }
 
 
+async def _hidden_feature_pressed(
+    message: Message, state: FSMContext, deps: BotDeps, unavailable_key: str
+) -> None:
+    """A seasonal button pressed while its feature is off (NEW_YEAR_NAME_VIDEO_SPEC §2.13).
+
+    The label is still pinned in the customer's client from an older menu. Say why nothing
+    opens, then draw the CURRENT menu: a reply keyboard is replaced only by a message carrying
+    a new one, so this is what takes the stale button away.
+    """
+    language = await ui_language(state, deps)
+    await say(message, translate(unavailable_key, language))
+    await present(message, menu_screen(language, features=deps.menu_features))
+
+
 async def handle_menu_label(message: Message, state: FSMContext, deps: BotDeps) -> None:
-    """One of the four pinned buttons, pressed in any of the four languages.
+    """One of the pinned buttons, pressed in any of the four languages.
 
     The dispatch is a map lookup rather than four ``F.text ==`` registrations because the
     labels are catalogue strings: four registrations would be sixteen filters, and a locale
@@ -108,16 +125,34 @@ async def handle_menu_label(message: Message, state: FSMContext, deps: BotDeps) 
     no profile store. Rendering the same key is what keeps the two honest.
     """
     text = (message.text or "").strip()
+    # A menu press at a New Year card name step abandons that card: the parked state (and with
+    # it any parked song draft) comes back first, so the customer is never stuck in the name
+    # step behind a button that went somewhere else (NEW_YEAR_CARDS_SPEC §4.1).
+    await restore_parked_state(state)
+    # The same for a name-video step (NEW_YEAR_NAME_VIDEO_SPEC §4.1).
+    await restore_namevideo_state(state)
     if text in RETIRED_MENU_LABELS:
         # A button from a retired feature, still pinned in the customer's client. Answering
         # with the current menu is what takes it away: a reply keyboard is replaced only by a
         # message carrying a new one. A parked draft is left exactly where it was.
         _LOG.info("a retired menu button was pressed")
-        await present(message, menu_screen(await ui_language(state, deps)))
+        await present(
+            message, menu_screen(await ui_language(state, deps), features=deps.menu_features)
+        )
         return
     key = _KEY_BY_LABEL.get(text)
     _LOG.info("a menu button was pressed", extra={"key": key})
     match key:
+        case "menu.namevideo":
+            if deps.name_videos_available:
+                await open_video_carousel(message, state, deps, start=None)
+            else:
+                await _hidden_feature_pressed(message, state, deps, "namevideo.unavailable")
+        case "menu.newyear":
+            if deps.newyear_cards_available:
+                await open_carousel(message, state, deps, start=None)
+            else:
+                await _hidden_feature_pressed(message, state, deps, "newyear.unavailable")
         case "menu.generate":
             await reset_to_welcome(message, state, deps)
         case "menu.balance":
@@ -192,6 +227,7 @@ async def handle_to_menu(callback: CallbackQuery, state: FSMContext, deps: BotDe
         callback,
         menu_screen(
             await ui_language(state, deps),
+            features=deps.menu_features,
         ),
     )
 
@@ -251,6 +287,7 @@ async def handle_settings_language_chosen(
         callback,
         menu_screen(
             language,
+            features=deps.menu_features,
         ),
     )
     # A no-op with no Telegram call unless BAYRAM_MINIAPP_URL is set (bot.miniapp_menu).

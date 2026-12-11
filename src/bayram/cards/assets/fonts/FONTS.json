@@ -1,0 +1,255 @@
+{
+  "schema": 1,
+  "note": "Vendored unmodified from github.com/google/fonts (ofl/<dir>/), 2026-11-26. POSTCARD_SPEC §5. Never subset, rename or edit a file here: the sha256 is pinned by tests/test_postcards/test_font_packaging.py.",
+  "faces": [
+    {
+      "id": "noto-sans",
+      "family": "Noto Sans",
+      "file": "notosans/NotoSans[wdth,wght].ttf",
+      "sha256": "bfb7bb691513f12e734dc346c03a03f784912432d7e3fa8e56efcf906fe86b3d",
+      "licence": "OFL-1.1",
+      "licence_file": "notosans/OFL.txt",
+      "source_url": "https://github.com/google/fonts/blob/main/ofl/notosans/NotoSans%5Bwdth%2Cwght%5D.ttf",
+      "axes_default": {
+        "wght": 400,
+        "wdth": 100
+      },
+      "glyph_aliases": {},
+      "roles": [
+        "sans",
+        "core"
+      ]
+    },
+    {
+      "id": "noto-serif",
+      "family": "Noto Serif",
+      "file": "notoserif/NotoSerif[wdth,wght].ttf",
+      "sha256": "4d8e6761424656867019081a1a01336f3cb086982682698714054fc33f782713",
+      "licence": "OFL-1.1",
+      "licence_file": "notoserif/OFL.txt",
+      "source_url": "https://github.com/google/fonts/blob/main/ofl/notoserif/NotoSerif%5Bwdth%2Cwght%5D.ttf",
+      "axes_default": {
+        "wght": 400,
+        "wdth": 100
+      },
+      "glyph_aliases": {},
+      "roles": [
+        "serif",
+        "core"
+      ]
+    },
+    {
+      "id": "montserrat",
+      "family": "Montserrat",
+      "file": "montserrat/Montserrat[wght].ttf",
+      "sha256": "0f7b311b2f3279e4eef9b2f968bcdbab6e28f4daeb1f049f4f278a902bcd82f7",
+      "licence": "OFL-1.1",
+      "licence_file": "montserrat/OFL.txt",
+      "source_url": "https://github.com/google/fonts/blob/main/ofl/montserrat/Montserrat%5Bwght%5D.ttf",
+      "axes_default": {
+        "wght": 500
+      },
+      "glyph_aliases": {},
+      "roles": [
+        "sans"
+      ]
+    },
+    {
+      "id": "nunito",
+      "family": "Nunito",
+      "file": "nunito/Nunito[wght].ttf",
+      "sha256": "bb55a5ca5c2042335b3991af27c4d0705d0ef41cac6164ac737fd8f2a1e85207",
+      "licence": "OFL-1.1",
+      "licence_file": "nunito/OFL.txt",
+      "source_url": "https://github.com/google/fonts/blob/main/ofl/nunito/Nunito%5Bwght%5D.ttf",
+      "axes_default": {
+        "wght": 600
+      },
+      "glyph_aliases": {},
+      "roles": [
+        "sans"
+      ]
+    },
+    {
+      "id": "raleway",
+      "family": "Raleway",
+      "file": "raleway/Raleway[wght].ttf",
+      "sha256": "8bbcc3eb8275c388f4bcd998832f8a4b943eadbaf6a595205312774b5951aefb",
+      "licence": "OFL-1.1",
+      "licence_file": "raleway/OFL.txt",
+      "source_url": "https://github.com/google/fonts/blob/main/ofl/raleway/Raleway%5Bwght%5D.ttf",
+      "axes_default": {
+        "wght": 300
+      },
+      "glyph_aliases": {},
+      "roles": [
+        "sans"
+      ]
+    },
+    {
+      "id": "lora",
+      "family": "Lora",
+      "file": "lora/Lora[wght].ttf",
+      "sha256": "822a6621ccbe8d97d20ac88c1c41f5615c9c2c202eaa75f272cd452aac6475a7",
+      "licence": "OFL-1.1",
+      "licence_file": "lora/OFL.txt",
+      "source_url": "https://github.com/google/fonts/blob/main/ofl/lora/Lora%5Bwght%5D.ttf",
+      "axes_default": {
+        "wght": 400
+      },
+      "glyph_aliases": {},
+      "roles": [
+        "serif"
+      ]
+    },
+    {
+      "id": "eb-garamond",
+      "family": "EB Garamond",
+      "file": "ebgaramond/EBGaramond[wght].ttf",
+      "sha256": "ef9512f92f6d579e5dc75af59a5a4b1b8b47d2eda89e00b954d44520e5369027",
+      "licence": "OFL-1.1",
+      "licence_file": "ebgaramond/OFL.txt",
+      "source_url": "https://github.com/google/fonts/blob/main/ofl/ebgaramond/EBGaramond%5Bwght%5D.ttf",
+      "axes_default": {
+        "wght": 400
+      },
+      "glyph_aliases": {},
+      "roles": [
+        "serif"
+      ]
+    },
+    {
+      "id": "cormorant-garamond",
+      "family": "Cormorant Garamond",
+      "file": "cormorantgaramond/CormorantGaramond[wght].ttf",
+      "sha256": "b20b7d9626dd956b2c5e558692ad328b1f19e3275e2782db4fa07670d83f35e0",
+      "licence": "OFL-1.1",
+      "licence_file": "cormorantgaramond/OFL.txt",
+      "source_url": "https://github.com/google/fonts/blob/main/ofl/cormorantgaramond/CormorantGaramond%5Bwght%5D.ttf",
+      "axes_default": {
+        "wght": 500
+      },
+      "glyph_aliases": {},
+      "roles": [
+        "serif",
+        "display"
+      ]
+    },
+    {
+      "id": "playfair",
+      "family": "Playfair",
+      "file": "playfair/Playfair[opsz,wdth,wght].ttf",
+      "sha256": "33cfecbc9948cf9eafe54dc9f36d19a03b393cf12221b20be235926d1ca1db61",
+      "licence": "OFL-1.1",
+      "licence_file": "playfair/OFL.txt",
+      "source_url": "https://github.com/google/fonts/blob/main/ofl/playfair/Playfair%5Bopsz%2Cwdth%2Cwght%5D.ttf",
+      "axes_default": {
+        "opsz": 96,
+        "wdth": 100,
+        "wght": 700
+      },
+      "glyph_aliases": {},
+      "roles": [
+        "display"
+      ]
+    },
+    {
+      "id": "oswald",
+      "family": "Oswald",
+      "file": "oswald/Oswald[wght].ttf",
+      "sha256": "5b38c246e255a12f5712d640d56bcced0472466fc68983d2d0410ec0457c2817",
+      "licence": "OFL-1.1",
+      "licence_file": "oswald/OFL.txt",
+      "source_url": "https://github.com/google/fonts/blob/main/ofl/oswald/Oswald%5Bwght%5D.ttf",
+      "axes_default": {
+        "wght": 500
+      },
+      "glyph_aliases": {},
+      "roles": [
+        "display"
+      ]
+    },
+    {
+      "id": "playpen-sans",
+      "family": "Playpen Sans",
+      "file": "playpensans/PlaypenSans[wght].ttf",
+      "sha256": "e083f9da8be210e08ea982ab510894641aab37590e70620d6db73f8de881ec4a",
+      "licence": "OFL-1.1",
+      "licence_file": "playpensans/OFL.txt",
+      "source_url": "https://github.com/google/fonts/blob/main/ofl/playpensans/PlaypenSans%5Bwght%5D.ttf",
+      "axes_default": {
+        "wght": 400
+      },
+      "glyph_aliases": {},
+      "roles": [
+        "handwritten"
+      ]
+    },
+    {
+      "id": "caveat",
+      "family": "Caveat",
+      "file": "caveat/Caveat[wght].ttf",
+      "sha256": "0bdb6b660482d31531b3945849fba5916b3ef8695da7024a9e6b9ee3c4157988",
+      "licence": "OFL-1.1",
+      "licence_file": "caveat/OFL.txt",
+      "source_url": "https://github.com/google/fonts/blob/main/ofl/caveat/Caveat%5Bwght%5D.ttf",
+      "axes_default": {
+        "wght": 500
+      },
+      "glyph_aliases": {
+        "ʻ": "‘"
+      },
+      "roles": [
+        "script"
+      ]
+    },
+    {
+      "id": "bad-script",
+      "family": "Bad Script",
+      "file": "badscript/BadScript-Regular.ttf",
+      "sha256": "40ec737eee65ec4efbc24ae636fa31d7d84d1ccca83ab54cd555edb72cb3eaf0",
+      "licence": "OFL-1.1",
+      "licence_file": "badscript/OFL.txt",
+      "source_url": "https://github.com/google/fonts/blob/main/ofl/badscript/BadScript-Regular.ttf",
+      "axes_default": {},
+      "glyph_aliases": {
+        "ʻ": "‘"
+      },
+      "roles": [
+        "script"
+      ]
+    },
+    {
+      "id": "pacifico",
+      "family": "Pacifico",
+      "file": "pacifico/Pacifico-Regular.ttf",
+      "sha256": "5b6c0d5334a7bf77dea52b975c5a0c408878c0f7115ed5b6fb151f634b7bf701",
+      "licence": "OFL-1.1",
+      "licence_file": "pacifico/OFL.txt",
+      "source_url": "https://github.com/google/fonts/blob/main/ofl/pacifico/Pacifico-Regular.ttf",
+      "axes_default": {},
+      "glyph_aliases": {
+        "ʻ": "‘"
+      },
+      "roles": [
+        "script"
+      ]
+    },
+    {
+      "id": "marmelad",
+      "family": "Marmelad",
+      "file": "marmelad/Marmelad-Regular.ttf",
+      "sha256": "aadcea7a972d84294ab5399b99654506559d328e03169a2351854c7046b77fc6",
+      "licence": "OFL-1.1",
+      "licence_file": "marmelad/OFL.txt",
+      "source_url": "https://github.com/google/fonts/blob/main/ofl/marmelad/Marmelad-Regular.ttf",
+      "axes_default": {},
+      "glyph_aliases": {
+        "ʻ": "‘"
+      },
+      "roles": [
+        "handwritten"
+      ]
+    }
+  ]
+}

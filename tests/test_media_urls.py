@@ -18,7 +18,7 @@ from bayram.media_urls import (
     UrlSigner,
     is_archive_key,
 )
-from bayram.storage import archive_key
+from bayram.storage import archive_key, card_key, namevideo_key
 
 _SECRET = b"s" * 32
 _NOW = datetime(2026, 11, 27, 9, 0, tzinfo=UTC)
@@ -133,3 +133,71 @@ def test_only_archive_keys_short_lived_links_and_long_secrets_are_accepted() -> 
         signer.url_for(_key(), purpose=MediaPurpose.PLAY, ttl_s=0, now=_NOW)
     with pytest.raises(ValueError):
         HmacMediaSigner(b"short")
+
+
+def test_card_keys_are_signable_and_nothing_else_under_cards_is() -> None:
+    """NEW_YEAR_CARDS_SPEC §3.1: exactly ``cards/<uuid>/card.(mp4|jpg|gif)``."""
+    # Arrange
+    signer = HmacMediaSigner(_SECRET)
+    card_id = uuid4()
+
+    # Act / Assert
+    keys = (
+        card_key(card_id, "card.mp4"),
+        card_key(card_id, "card.jpg"),
+        card_key(card_id, "card.gif"),
+    )
+    assert keys[0] == f"cards/{card_id}/card.mp4"
+    assert all(is_archive_key(key) for key in keys)
+    path = signer.url_for(keys[0], purpose=MediaPurpose.PLAY, ttl_s=60, now=_NOW)
+    expires, signature, key = _split(path)
+    assert key == keys[0]
+    verdict = signer.verify(
+        expires=expires, signature=signature, key=key, purpose=MediaPurpose.PLAY, now=_NOW
+    )
+    assert verdict is MediaVerdict.VALID
+    for refused in (
+        f"cards/{card_id}/x.mp4",
+        f"cards/{card_id}/card.png",
+        f"cards/{card_id}/card.mp4/extra",
+        f"cards/{card_id}/sub/card.mp4",
+        f"cards/../orders/{card_id}/card.mp4",
+        "cards/not-a-uuid/card.mp4",
+        f"cards/{str(card_id).upper()}/card.mp4",
+    ):
+        assert not is_archive_key(refused), refused
+        with pytest.raises(ValueError):
+            signer.url_for(refused, purpose=MediaPurpose.PLAY, ttl_s=60, now=_NOW)
+
+
+def test_name_video_keys_are_signable_but_not_the_thumbnail() -> None:
+    """NEW_YEAR_NAME_VIDEO_SPEC §3.1: exactly ``namevideos/<uuid>/(video.mp4|poster.jpg)``."""
+    # Arrange
+    signer = HmacMediaSigner(_SECRET)
+    media_id = uuid4()
+
+    # Act / Assert
+    video = namevideo_key(media_id, "video.mp4")
+    poster = namevideo_key(media_id, "poster.jpg")
+    assert video == f"namevideos/{media_id}/video.mp4"
+    assert is_archive_key(video)
+    assert is_archive_key(poster)
+    path = signer.url_for(video, purpose=MediaPurpose.DOWNLOAD, ttl_s=60, now=_NOW)
+    expires, signature, key = _split(path)
+    assert key == video
+    verdict = signer.verify(
+        expires=expires, signature=signature, key=key, purpose=MediaPurpose.DOWNLOAD, now=_NOW
+    )
+    assert verdict is MediaVerdict.VALID
+    for refused in (
+        namevideo_key(media_id, "thumb.jpg"),
+        f"namevideos/{media_id}/card.mp4",
+        f"namevideos/{media_id}/video.mp4/extra",
+        f"namevideos/{media_id}/sub/video.mp4",
+        f"namevideos/../orders/{media_id}/video.mp4",
+        "namevideos/not-a-uuid/video.mp4",
+        f"namevideos/{str(media_id).upper()}/video.mp4",
+    ):
+        assert not is_archive_key(refused), refused
+        with pytest.raises(ValueError):
+            signer.url_for(refused, purpose=MediaPurpose.PLAY, ttl_s=60, now=_NOW)

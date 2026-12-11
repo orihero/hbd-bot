@@ -101,9 +101,10 @@ export const INTENT_STATE_VALUES = [
 export const intentStateSchema = z.enum(INTENT_STATE_VALUES);
 export type IntentState = z.infer<typeof intentStateSchema>;
 
-/** `IntentProduct` — a single song, or the starter plan. Two members, and `starter` is the
- * only one that carries `planSongs`/`planDays`. */
-export const INTENT_PRODUCT_VALUES = ["single", "starter"] as const;
+/** `IntentProduct` — a single song, the starter plan, or a paid extra New Year name video
+ * (`namevideo`, NEW_YEAR_NAME_VIDEO_SPEC §10). `starter` is the only one that carries
+ * `planSongs`/`planDays`. */
+export const INTENT_PRODUCT_VALUES = ["single", "starter", "namevideo"] as const;
 export const intentProductSchema = z.enum(INTENT_PRODUCT_VALUES);
 export type IntentProduct = z.infer<typeof intentProductSchema>;
 
@@ -207,6 +208,7 @@ export const LIFELINE_NOTE_VALUES = [
   "awaiting_rail",
   "buyer_erased",
   "plan_grants_nothing",
+  "name_video_grants_nothing",
   "not_settled",
   "already_told",
   "purged",
@@ -214,8 +216,8 @@ export const LIFELINE_NOTE_VALUES = [
 export const lifelineNoteSchema = z.enum(LIFELINE_NOTE_VALUES);
 export type LifelineNote = z.infer<typeof lifelineNoteSchema>;
 
-/** `ChainStopKind` — which of the two endings this payment has. See `ChainStopView`. */
-export const CHAIN_STOP_KIND_VALUES = ["single_song", "plan"] as const;
+/** `ChainStopKind` — which of the three endings this payment has. See `ChainStopView`. */
+export const CHAIN_STOP_KIND_VALUES = ["single_song", "plan", "name_video"] as const;
 export const chainStopKindSchema = z.enum(CHAIN_STOP_KIND_VALUES);
 export type ChainStopKind = z.infer<typeof chainStopKindSchema>;
 
@@ -244,7 +246,11 @@ export type LookupMatch = z.infer<typeof lookupMatchSchema>;
 
 /** `PaymentReceipt.source` — the literal table name the sale landed in. Never collapsed: a
  * top-up and a plan are two products with two shapes, and one word for both hides which. */
-export const RECEIPT_SOURCE_VALUES = ["topup_purchases", "plan_purchases"] as const;
+export const RECEIPT_SOURCE_VALUES = [
+  "topup_purchases",
+  "plan_purchases",
+  "name_video_purchases",
+] as const;
 export const receiptSourceSchema = z.enum(RECEIPT_SOURCE_VALUES);
 export type ReceiptSource = z.infer<typeof receiptSourceSchema>;
 

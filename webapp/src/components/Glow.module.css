@@ -1,0 +1,41 @@
+/*
+ * The festive glow for the New Year greetings' titles — "Festive aurora", the owner's pick of
+ * six variations (2026-12-09; NEW_YEAR_NAME_VIDEO_SPEC §6.1). The ONE place the effect lives:
+ * <GlowText> (components/GlowText.tsx) renders it in the header nav link, the landing section
+ * title, the Mini App home tile title and the page H1.
+ *
+ * The words are filled with a gold → orange → red → yellow → green → mint gradient clipped to
+ * the text, flowing sideways (background-position), with a two-layer warm `drop-shadow` halo
+ * (a drop-shadow, not a text-shadow: with a transparent fill a text-shadow would paint over the
+ * gradient). Paint-only, so nothing shifts. On the light page `.onLight` adds a faint dark edge
+ * so the paler stops stay legible. prefers-reduced-motion: the flow stops; the glow stays.
+ */
+.glow {
+  background: var(--glow-aurora);
+  background-size: 300% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+  filter: var(--glow-aurora-halo);
+  animation: glow-flow 3s linear infinite;
+}
+
+.onLight {
+  -webkit-text-stroke: 0.5px var(--glow-aurora-edge);
+}
+
+@keyframes glow-flow {
+  to {
+    background-position: 300% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .glow {
+    animation: none;
+    background-position: 0 0;
+  }
+}

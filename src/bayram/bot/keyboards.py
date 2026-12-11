@@ -29,6 +29,7 @@ Three rules hold everywhere:
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from typing import Final
 from uuid import UUID
 
@@ -39,6 +40,7 @@ from aiogram.types import (
     InlineKeyboardMarkup,
     KeyboardButton,
     ReplyKeyboardMarkup,
+    WebAppInfo,
 )
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
@@ -51,6 +53,8 @@ from bayram.bot.callbacks import (
     LanguageSlot,
     NavAction,
     NavCB,
+    NewYearAction,
+    NewYearCB,
     OccasionCB,
     SupportAction,
     SupportCB,
@@ -67,7 +71,15 @@ from bayram.bot.i18n import (
     translate,
     vocal_gender_label,
 )
-from bayram.bot.pricing import CheckoutOffer
+from bayram.bot.namevideo_callbacks import (
+    NAMEVIDEO_NO_TEMPLATE,
+    NameVideoAction,
+    NameVideoCB,
+    NameVideoPayCB,
+)
+from bayram.bot.newyear_callbacks import NEWYEAR_NO_STYLE
+from bayram.bot.pricing import CheckoutOffer, format_amount
+from bayram.cards.catalogue import StyleId, neighbours
 from bayram.contracts import OFFERED_OCCASIONS, Genre, Language, Occasion
 
 __all__ = [
@@ -94,6 +106,21 @@ __all__ = [
     "contact_request_keyboard",
     "settings_keyboard",
     "back_to_settings_keyboard",
+    "newyear_carousel_keyboard",
+    "newyear_name_keyboard",
+    "newyear_sender_keyboard",
+    "NEWYEAR_MINIAPP_PATH",
+    "NEWYEAR_BUTTON_STYLES",
+    "MenuFeatures",
+    "NO_SEASONAL_FEATURES",
+    "namevideo_carousel_keyboard",
+    "namevideo_language_keyboard",
+    "namevideo_name_keyboard",
+    "namevideo_photo_keyboard",
+    "namevideo_offer_keyboard",
+    "NAMEVIDEO_MINIAPP_PATH",
+    "NAMEVIDEO_BUTTON_STYLES",
+    "NAMEVIDEO_LANG_LABEL_KEYS",
     "LANGUAGE_COLUMNS",
     "GENRE_COLUMNS",
     "OCCASION_COLUMNS",
@@ -105,6 +132,8 @@ __all__ = [
     "MENU_BUTTON_KEYS",
     "MENU_LABELS",
     "RETIRED_MENU_LABELS",
+    "MENU_NEWYEAR_LABEL_KEY",
+    "MENU_NAMEVIDEO_LABEL_KEY",
     "MENU_GENERATE_LABEL_KEY",
     "MENU_BALANCE_LABEL_KEY",
     "MENU_SETTINGS_LABEL_KEY",
@@ -203,6 +232,13 @@ MAX_REPLY_ROW_LABEL_CHARS: Final[int] = 34
 #: computed prefixes, so without these four names a typo would ship as a reply button
 #: reading ``menu.generat`` with the whole suite green — the ``support.no_contact`` failure,
 #: on the one surface a customer cannot avoid.
+#: The New Year cards button (NEW_YEAR_CARDS_SPEC §4.1): FIRST in the tuple below and
+#: full-width on top of the menu. When the season ends, its four labels move to
+#: :data:`RETIRED_MENU_LABELS` rather than vanishing from a keyboard customers keep pinned.
+MENU_NEWYEAR_LABEL_KEY: Final[str] = "menu.newyear"
+#: The New Year name videos button (NEW_YEAR_NAME_VIDEO_SPEC §4.1): full-width, drawn ABOVE
+#: the cards button when both features are on, and not drawn at all when off (§2.13).
+MENU_NAMEVIDEO_LABEL_KEY: Final[str] = "menu.namevideo"
 MENU_GENERATE_LABEL_KEY: Final[str] = "menu.generate"
 MENU_BALANCE_LABEL_KEY: Final[str] = "menu.balance"
 MENU_SETTINGS_LABEL_KEY: Final[str] = "menu.settings"
@@ -214,6 +250,8 @@ MENU_HELP_LABEL_KEY: Final[str] = "menu.help"
 #: a prompt in a locale they do not read — would be routed into a dispatcher with no button
 #: to dispatch to, or have their note silently refused.
 MENU_BUTTON_KEYS: Final[tuple[str, ...]] = (
+    MENU_NAMEVIDEO_LABEL_KEY,
+    MENU_NEWYEAR_LABEL_KEY,
     MENU_GENERATE_LABEL_KEY,
     MENU_BALANCE_LABEL_KEY,
     MENU_SETTINGS_LABEL_KEY,
@@ -1045,35 +1083,64 @@ def support_reasons_keyboard(
     return builder.as_markup()
 
 
-def main_menu_keyboard(language: Language) -> ReplyKeyboardMarkup:
-    """The persistent menu. Two rows of two, and it is never taken away.
+@dataclass(frozen=True, slots=True)
+class MenuFeatures:
+    """Which seasonal buttons the persistent menu draws (NEW_YEAR_NAME_VIDEO_SPEC §2.13).
+
+    "Hide it for now": a feature that is off is not drawn. Built per menu draw by
+    ``BotDeps.menu_features``; the default is both off, the pre-cards two-row menu.
+    """
+
+    newyear_cards: bool = False
+    name_videos: bool = False
+
+
+#: Both seasonal features off: the menu is the two rows of the song product.
+NO_SEASONAL_FEATURES: Final[MenuFeatures] = MenuFeatures()
+
+
+def main_menu_keyboard(
+    language: Language, features: MenuFeatures = NO_SEASONAL_FEATURES
+) -> ReplyKeyboardMarkup:
+    """The persistent menu. Two rows, plus one full-width row per seasonal feature that is on.
 
     ``is_persistent=True`` is what makes this a MENU rather than a prompt: the keyboard is
     chat-level state that stays on screen between messages and survives a restart of the
     bot, so the customer always has somewhere to go and no message is a dead end. The
     consequence is that its labels are cached in the customer's client, which is why
-    :data:`MENU_LABELS` is computed over all four languages and why the menu is re-sent
-    after a language change — those are the same fact seen from two sides.
+    :data:`MENU_LABELS` is computed over all four languages AND all buttons, drawn or not, and
+    why the menu is re-sent after a language change and when a hidden seasonal label is
+    pressed — those are the same fact seen from two sides.
 
     ``one_time_keyboard=False`` for the same reason; ``resize_keyboard=True`` because the
-    default height is sized for a keyboard of five rows and this one has two.
+    default height is sized for a keyboard of five rows and this one has two to four.
 
-    Generate and Balance share the first row and Settings and Help the second, so the two
-    things a customer came to do are under the thumb and the two they came to read are not.
+    Top to bottom: 🎬 name videos (only when ``features.name_videos``), 🎄 cards (only when
+    ``features.newyear_cards``) — each full-width, so its label never shares a row — then
+    Generate and Balance, then Settings and Help (NEW_YEAR_NAME_VIDEO_SPEC §2.13). With both
+    off this is exactly the pre-cards menu.
 
-    The buttons that start a song are green (:data:`GO_STYLE`); Balance, Settings and Help
-    are things to read and stay the default colour.
+    The button that starts a song is green (:data:`GO_STYLE`) and it is the only one: the
+    seasonal buttons, Balance, Settings and Help stay the default colour, so green keeps
+    meaning "the song".
     """
-    rows = [
+    rows: list[list[KeyboardButton]] = []
+    if features.name_videos:
+        rows.append([KeyboardButton(text=translate(MENU_NAMEVIDEO_LABEL_KEY, language))])
+    if features.newyear_cards:
+        rows.append([KeyboardButton(text=translate(MENU_NEWYEAR_LABEL_KEY, language))])
+    rows.extend(
         [
-            KeyboardButton(text=translate(MENU_GENERATE_LABEL_KEY, language), style=GO_STYLE),
-            KeyboardButton(text=translate(MENU_BALANCE_LABEL_KEY, language)),
-        ],
-        [
-            KeyboardButton(text=translate(MENU_SETTINGS_LABEL_KEY, language)),
-            KeyboardButton(text=translate(MENU_HELP_LABEL_KEY, language)),
-        ],
-    ]
+            [
+                KeyboardButton(text=translate(MENU_GENERATE_LABEL_KEY, language), style=GO_STYLE),
+                KeyboardButton(text=translate(MENU_BALANCE_LABEL_KEY, language)),
+            ],
+            [
+                KeyboardButton(text=translate(MENU_SETTINGS_LABEL_KEY, language)),
+                KeyboardButton(text=translate(MENU_HELP_LABEL_KEY, language)),
+            ],
+        ]
+    )
     return ReplyKeyboardMarkup(
         keyboard=rows, resize_keyboard=True, is_persistent=True, one_time_keyboard=False
     )
@@ -1148,4 +1215,269 @@ def back_to_settings_keyboard(language: Language) -> InlineKeyboardMarkup:
     """
     builder = InlineKeyboardBuilder()
     builder.row(_nav_button(NavAction.TO_SETTINGS, language))
+    return builder.as_markup()
+
+
+# ---------------------------------------------------------------------------
+# New Year cards (NEW_YEAR_CARDS_SPEC §4.4, §4.5)
+# ---------------------------------------------------------------------------
+#: Where the Mini App draws the whole gallery (§6.1), appended to ``BAYRAM_MINIAPP_URL``.
+NEWYEAR_MINIAPP_PATH: Final[str] = "/tabriknomalar"
+
+#: The card buttons' label keys, named so ``test_locale_contract``'s key scan sees each one.
+NEWYEAR_PREV_LABEL_KEY: Final[str] = "button.newyear_prev"
+NEWYEAR_NEXT_LABEL_KEY: Final[str] = "button.newyear_next"
+NEWYEAR_PICK_LABEL_KEY: Final[str] = "button.newyear_pick"
+NEWYEAR_ALL_LABEL_KEY: Final[str] = "button.newyear_all"
+NEWYEAR_CLOSE_LABEL_KEY: Final[str] = "button.newyear_close"
+NEWYEAR_BACK_TO_CARDS_LABEL_KEY: Final[str] = "button.newyear_back_to_cards"
+NEWYEAR_SKIP_SENDER_LABEL_KEY: Final[str] = "button.newyear_skip_sender"
+
+#: The colour policy for the card buttons, the same way :data:`NAV_BUTTON_STYLES` is for nav
+#: buttons: Pick is the one button on the carousel that moves the customer forward, so it is
+#: green; everything else, Close included, stays the default (red is Cancel's alone).
+NEWYEAR_BUTTON_STYLES: Final[Mapping[NewYearAction, ButtonStyle]] = {
+    NewYearAction.PICK: GO_STYLE,
+}
+
+
+def _newyear_button(
+    key: str, language: Language, action: NewYearAction, style_id: str
+) -> InlineKeyboardButton:
+    return InlineKeyboardButton(
+        text=translate(key, language),
+        callback_data=NewYearCB(action=action, style=style_id).pack(),
+        style=NEWYEAR_BUTTON_STYLES.get(action),
+    )
+
+
+def newyear_carousel_keyboard(
+    style_id: StyleId, language: Language, miniapp_url: str = ""
+) -> InlineKeyboardMarkup:
+    """The carousel under one animated preview: ◀️ ▶️, then Pick, then all cards, then Close.
+
+    Prev and next carry the TARGET style id, never an index, so a catalogue reorder can never
+    make a press land on a different card than the one it was drawn for (§4.2). The web_app
+    row is drawn only when ``BAYRAM_MINIAPP_URL`` is set; the validator allows a trailing
+    slash, so it is stripped before the path is appended.
+    """
+    previous, following = neighbours(style_id)
+    builder = InlineKeyboardBuilder()
+    builder.row(
+        _newyear_button(NEWYEAR_PREV_LABEL_KEY, language, NewYearAction.SHOW, previous),
+        _newyear_button(NEWYEAR_NEXT_LABEL_KEY, language, NewYearAction.SHOW, following),
+    )
+    builder.row(_newyear_button(NEWYEAR_PICK_LABEL_KEY, language, NewYearAction.PICK, style_id))
+    if miniapp_url:
+        builder.row(
+            InlineKeyboardButton(
+                text=translate(NEWYEAR_ALL_LABEL_KEY, language),
+                web_app=WebAppInfo(url=miniapp_url.rstrip("/") + NEWYEAR_MINIAPP_PATH),
+            )
+        )
+    builder.row(
+        _newyear_button(NEWYEAR_CLOSE_LABEL_KEY, language, NewYearAction.CLOSE, NEWYEAR_NO_STYLE)
+    )
+    return builder.as_markup()
+
+
+def newyear_name_keyboard(style_id: StyleId, language: Language) -> InlineKeyboardMarkup:
+    """Under "who is the card for?": the way back to the carousel, at the card picked."""
+    builder = InlineKeyboardBuilder()
+    builder.row(
+        _newyear_button(NEWYEAR_BACK_TO_CARDS_LABEL_KEY, language, NewYearAction.AGAIN, style_id)
+    )
+    return builder.as_markup()
+
+
+def newyear_sender_keyboard(language: Language) -> InlineKeyboardMarkup:
+    """Under "sign the card?": Skip submits the card with no signature."""
+    builder = InlineKeyboardBuilder()
+    builder.row(
+        _newyear_button(
+            NEWYEAR_SKIP_SENDER_LABEL_KEY, language, NewYearAction.SKIP_SENDER, NEWYEAR_NO_STYLE
+        )
+    )
+    return builder.as_markup()
+
+
+# ---------------------------------------------------------------------------
+# New Year name videos (NEW_YEAR_NAME_VIDEO_SPEC §4.4, §4.5)
+# ---------------------------------------------------------------------------
+#: Where the Mini App draws every template (§6.1), appended to ``BAYRAM_MINIAPP_URL``.
+NAMEVIDEO_MINIAPP_PATH: Final[str] = "/yangi-yil"
+
+NAMEVIDEO_PREV_LABEL_KEY: Final[str] = "button.namevideo_prev"
+NAMEVIDEO_NEXT_LABEL_KEY: Final[str] = "button.namevideo_next"
+NAMEVIDEO_PICK_LABEL_KEY: Final[str] = "button.namevideo_pick"
+NAMEVIDEO_ALL_LABEL_KEY: Final[str] = "button.namevideo_all"
+NAMEVIDEO_CLOSE_LABEL_KEY: Final[str] = "button.namevideo_close"
+NAMEVIDEO_BACK_LABEL_KEY: Final[str] = "button.namevideo_back"
+NAMEVIDEO_SKIP_PHOTO_LABEL_KEY: Final[str] = "button.namevideo_skip_photo"
+NAMEVIDEO_LANG_UZ_LABEL_KEY: Final[str] = "button.namevideo_lang_uz"
+NAMEVIDEO_LANG_RU_LABEL_KEY: Final[str] = "button.namevideo_lang_ru"
+#: The paid-extra offer's buttons (§10.6). The default rail gets its own label; a NAMED rail
+#: reuses the song paywall's product-neutral "Pay via Payme: {amount}" labels.
+NAMEVIDEO_PAY_LABEL_KEY: Final[str] = "button.namevideo_pay"
+NAMEVIDEO_PAY_PAYME_LABEL_KEY: Final[str] = "button.pay_payme"
+NAMEVIDEO_PAY_CHECKOUTUZ_LABEL_KEY: Final[str] = "button.pay_checkoutuz"
+_NAMEVIDEO_PAY_LABEL_BY_RAIL: Final[Mapping[str, str]] = {
+    "payme": NAMEVIDEO_PAY_PAYME_LABEL_KEY,
+    "checkoutuz": NAMEVIDEO_PAY_CHECKOUTUZ_LABEL_KEY,
+}
+
+#: Video language -> its button label key. Written out (no runtime key building), so the
+#: locale-contract scan sees every key; a language without an entry is drawn as its code.
+NAMEVIDEO_LANG_LABEL_KEYS: Final[Mapping[str, str]] = {
+    "uz": NAMEVIDEO_LANG_UZ_LABEL_KEY,
+    "ru": NAMEVIDEO_LANG_RU_LABEL_KEY,
+}
+
+#: Pick is the one forward move on the carousel, so it is green; everything else stays the
+#: default colour. The default language button is green too (drawn explicitly below).
+NAMEVIDEO_BUTTON_STYLES: Final[Mapping[NameVideoAction, ButtonStyle]] = {
+    NameVideoAction.PICK: GO_STYLE,
+}
+
+
+def _namevideo_button(
+    key: str,
+    language: Language,
+    action: NameVideoAction,
+    template_id: str,
+    *,
+    lang: str | None = None,
+    style: ButtonStyle | None = None,
+) -> InlineKeyboardButton:
+    data = NameVideoCB(action=action, template=template_id)
+    if lang is not None:
+        data = NameVideoCB(action=action, template=template_id, lang=lang)
+    return InlineKeyboardButton(
+        text=translate(key, language),
+        callback_data=data.pack(),
+        style=style if style is not None else NAMEVIDEO_BUTTON_STYLES.get(action),
+    )
+
+
+def namevideo_carousel_keyboard(
+    template_id: str,
+    language: Language,
+    miniapp_url: str = "",
+    *,
+    neighbours: tuple[str, str],
+) -> InlineKeyboardMarkup:
+    """The carousel under one preview video: ◀️ ▶️, Pick, all videos (Mini App), Close.
+
+    ``neighbours`` is ``Offer.neighbours(template_id)`` — over the OFFERED templates only, so
+    a template not built on this host is never a step target. The buttons carry template ids,
+    never indexes (§4.2). With a single offered template the arrows point at itself.
+    """
+    previous, following = neighbours
+    builder = InlineKeyboardBuilder()
+    builder.row(
+        _namevideo_button(
+            NAMEVIDEO_PREV_LABEL_KEY, language, NameVideoAction.SHOW, previous or template_id
+        ),
+        _namevideo_button(
+            NAMEVIDEO_NEXT_LABEL_KEY, language, NameVideoAction.SHOW, following or template_id
+        ),
+    )
+    builder.row(
+        _namevideo_button(NAMEVIDEO_PICK_LABEL_KEY, language, NameVideoAction.PICK, template_id)
+    )
+    if miniapp_url:
+        builder.row(
+            InlineKeyboardButton(
+                text=translate(NAMEVIDEO_ALL_LABEL_KEY, language),
+                web_app=WebAppInfo(url=miniapp_url.rstrip("/") + NAMEVIDEO_MINIAPP_PATH),
+            )
+        )
+    builder.row(
+        _namevideo_button(
+            NAMEVIDEO_CLOSE_LABEL_KEY, language, NameVideoAction.CLOSE, NAMEVIDEO_NO_TEMPLATE
+        )
+    )
+    return builder.as_markup()
+
+
+def namevideo_language_keyboard(
+    template_id: str, languages: Sequence[str], default: str, language: Language
+) -> InlineKeyboardMarkup:
+    """One button per offered video language, the default FIRST and green, then Back."""
+    ordered = [default, *(lang for lang in languages if lang != default)]
+    builder = InlineKeyboardBuilder()
+    for lang in ordered:
+        key = NAMEVIDEO_LANG_LABEL_KEYS.get(lang)
+        builder.row(
+            InlineKeyboardButton(
+                text=translate(key, language) if key is not None else lang,
+                callback_data=NameVideoCB(
+                    action=NameVideoAction.LANG, template=template_id, lang=lang
+                ).pack(),
+                style=GO_STYLE if lang == default else None,
+            )
+        )
+    builder.row(
+        _namevideo_button(NAMEVIDEO_BACK_LABEL_KEY, language, NameVideoAction.AGAIN, template_id)
+    )
+    return builder.as_markup()
+
+
+def namevideo_name_keyboard(template_id: str, language: Language) -> InlineKeyboardMarkup:
+    """Under "who is the video for?": the way back to the carousel, at the template picked."""
+    builder = InlineKeyboardBuilder()
+    builder.row(
+        _namevideo_button(NAMEVIDEO_BACK_LABEL_KEY, language, NameVideoAction.AGAIN, template_id)
+    )
+    return builder.as_markup()
+
+
+def namevideo_offer_keyboard(
+    language: Language,
+    purchase_id: UUID,
+    *,
+    amount_minor: int,
+    rails: Sequence[str],
+) -> InlineKeyboardMarkup:
+    """Under "the free video of the day is used; the next one costs …" (§10.6).
+
+    One pay button per rail that may sell, in ``rails`` order: the FIRST is the generic 💳
+    button (the stub's :data:`NAMEVIDEO_DEFAULT_RAIL`, or Rahmat/Payme/checkout.uz when it is
+    wired first), every later one its named label — the song paywall's rule
+    (:func:`_rail_actions`). One button per row, for the width budget. Then the way out.
+    """
+    builder = InlineKeyboardBuilder()
+    amount = format_amount(amount_minor)
+    for index, rail in enumerate(rails):
+        key = (
+            NAMEVIDEO_PAY_LABEL_KEY
+            if index == 0
+            else _NAMEVIDEO_PAY_LABEL_BY_RAIL.get(rail, NAMEVIDEO_PAY_LABEL_KEY)
+        )
+        builder.row(
+            InlineKeyboardButton(
+                text=translate(key, language, amount=amount),
+                callback_data=NameVideoPayCB(purchase=purchase_id.hex, rail=rail).pack(),
+                style=PAY_STYLE,
+            )
+        )
+    builder.row(
+        _namevideo_button(
+            NAMEVIDEO_CLOSE_LABEL_KEY, language, NameVideoAction.CLOSE, NAMEVIDEO_NO_TEMPLATE
+        )
+    )
+    return builder.as_markup()
+
+
+def namevideo_photo_keyboard(language: Language) -> InlineKeyboardMarkup:
+    """Under "add a photo?": Skip submits the video with no photo."""
+    builder = InlineKeyboardBuilder()
+    builder.row(
+        _namevideo_button(
+            NAMEVIDEO_SKIP_PHOTO_LABEL_KEY,
+            language,
+            NameVideoAction.SKIP_PHOTO,
+            NAMEVIDEO_NO_TEMPLATE,
+        )
+    )
     return builder.as_markup()

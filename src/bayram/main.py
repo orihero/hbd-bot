@@ -49,6 +49,8 @@ from bayram.bot.app import (
 from bayram.bot.chatlog import ChatLogOutboundMiddleware, ChatRecorder
 from bayram.bot.deps import BotDeps
 from bayram.bot.ports import OrderSubmitter, SupportTicketEraser
+from bayram.cards.policy import resolve_newyear_card_policy
+from bayram.cards.queue import ArqCardQueue
 from bayram.checkout import STUB_PROVIDER_NAME
 from bayram.checkout_rails import publish_wired_rails, wired_rails
 from bayram.config import FOREIGN_SECRET_ENV_VARS, Settings, env_file, load_settings
@@ -62,6 +64,8 @@ from bayram.free_song_guard import (
     refuse_placeholder_rhmt_credentials,
 )
 from bayram.logging import configure_logging, get_logger
+from bayram.namevideo.policy import resolve_name_video_policy
+from bayram.namevideo.queue import ArqNameVideoQueue
 from bayram.pipeline.content import LlmContentWriter
 from bayram.rhmt.settings import build_rhmt_settings
 from bayram.runtime.container import AppContainer, build_container
@@ -73,7 +77,7 @@ from bayram.runtime.jobs import (
     deliver_to_library,
     generate_and_deliver,
 )
-from bayram.runtime.startup import verify_host
+from bayram.runtime.startup import probe_libx264, verify_host
 from bayram.runtime.submitter import ArqOrderSubmitter, InProcessOrderSubmitter
 from bayram.support import resolve_support_quota
 
@@ -466,6 +470,18 @@ async def run(settings: Settings, *, data_root: Path | None = None) -> None:
     # ``AppServices`` bundle (WEB_AND_MINI_APP_BUILD_PLAN §4.5); why each port is what it
     # is, is written where the bundle is built (``AppContainer.services``). Below is the
     # Telegram half only.
+    # New Year cards (NEW_YEAR_CARDS_SPEC §4.8). The queue rides the pool already open (the
+    # demo path has none, so cards stay unwired there and the 🎄 button answers "unavailable").
+    # The libx264 probe NEVER raises and is not part of ``verify_host``: a host that cannot
+    # encode keeps cards dark and keeps selling songs (§1, §2.7).
+    newyear_queue = ArqCardQueue(pool) if pool is not None else None
+    # The libx264 probe runs once; the cards and the name videos share its answer.
+    host_encodes = await asyncio.to_thread(probe_libx264, settings.ffmpeg_binary)
+    newyear_policy = resolve_newyear_card_policy(settings, host_ok=host_encodes)
+    # New Year name videos (NEW_YEAR_NAME_VIDEO_SPEC §4.8): same shape as the cards. Repo,
+    # budget and offer come from ``AppServices``, the moderator is the cards' one per process.
+    namevideo_queue = ArqNameVideoQueue(pool) if pool is not None else None
+    namevideo_policy = resolve_name_video_policy(settings, host_ok=host_encodes)
     deps = BotDeps.from_services(
         services,
         settings=settings,
@@ -517,6 +533,10 @@ async def run(settings: Settings, *, data_root: Path | None = None) -> None:
         # ``/forget`` also erases what the website holds — drafts, sessions, share links
         # (WEB_AND_MINI_APP_BUILD_PLAN §4.4). Empty tables for a bot-only customer.
         erasure_arms=web_erasure_arms(container.session_factory),
+        newyear_queue=newyear_queue,
+        newyear_policy=newyear_policy,
+        namevideo_queue=namevideo_queue,
+        namevideo_policy=namevideo_policy,
     )
     # The lock that makes a state filter a real gate. Built from the same Redis as the
     # storage, so it holds across every process that could handle this chat.

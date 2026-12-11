@@ -28,6 +28,8 @@ __all__ = [
     "WizardStep",
     "Wizard",
     "Onboarding",
+    "NewYearCard",
+    "NameVideo",
     "WIZARD_ORDER",
     "OWN_LYRICS_ORDER",
     "PARKED_ONLY_STEPS",
@@ -82,6 +84,34 @@ class Onboarding(StatesGroup):
 
     language = State()
     contact = State()
+
+
+class NewYearCard(StatesGroup):
+    """The two typed steps of a New Year card: who it is for, and who it is from.
+
+    NEW_YEAR_CARDS_SPEC §4.3. A separate group, never members of :class:`Wizard`, for the
+    reasons :class:`Onboarding` gives: a ``Wizard`` member is read everywhere as a step of an
+    order. The carousel itself carries no state at all (its buttons are stateless callbacks);
+    these two states exist only while a name is being typed, and the state the customer was in
+    before — possibly a parked song draft — is stored under ``NEWYEAR_PARKED_STATE_KEY`` and
+    put back the moment the card is submitted or abandoned.
+    """
+
+    name = State()
+    sender = State()
+
+
+class NameVideo(StatesGroup):
+    """The typed steps of a New Year name video: language, recipient name, optional photo.
+
+    NEW_YEAR_NAME_VIDEO_SPEC §4.3. Like :class:`NewYearCard`: never members of ``Wizard``; the
+    carousel is stateless, and the state the customer was in before is parked under
+    ``NAMEVIDEO_PARKED_STATE_KEY`` and put back on submit or cancel.
+    """
+
+    language = State()
+    name = State()
+    photo = State()
 
 
 _STATE_BY_STEP: Final[dict[WizardStep, State]] = {

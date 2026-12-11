@@ -1813,13 +1813,17 @@ class OrderFunnel:
 class RevenueSource(StrEnum):
     """Which receipts table a revenue row came from.
 
-    Two tables and not one because a plan and a top-up are different products sold under
-    different terms; they share a column vocabulary so a revenue read is a clean union, and
-    this member is what keeps the union from collapsing into an unattributable total.
+    Separate tables and not one because a plan, a top-up and a paid New Year name video are
+    different products sold under different terms; they share a column vocabulary so a
+    revenue read is a clean union, and this member is what keeps the union from collapsing
+    into an unattributable total.
     """
 
     PLAN = "plan"
     TOPUP = "topup"
+    #: A paid extra New Year name video (``name_video_purchases``, NEW_YEAR_NAME_VIDEO_SPEC §10):
+    #: not a song at all, so it is its own book rather than a third ``topup`` product.
+    NAMEVIDEO = "namevideo"
 
 
 @dataclass(frozen=True, slots=True)

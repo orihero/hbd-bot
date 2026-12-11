@@ -72,4 +72,17 @@ describe("OrderPage (W-4c, /o/<ref>)", () => {
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(api.getPayment.mock.calls.length).toBe(calls);
   });
+
+  it("sends the payer of an extra name video back to that video's page", async () => {
+    const purchaseId = "0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d";
+    const api = fakeApi({
+      getSession: () => ok(SIGNED_IN),
+      getPayment: () => ok(payment({ product: "namevideo", nameVideoPurchaseId: purchaseId })),
+    });
+    renderWithApp(<OrderPage paymentRef="abc123" pollMs={10} />, api);
+
+    await waitFor(() => expect(window.location.pathname + window.location.search).toBe(`/yangi-yil?p=${purchaseId}`));
+    expect(api.getPayment).toHaveBeenCalledTimes(1);
+    window.history.replaceState(null, "", "/");
+  });
 });

@@ -177,6 +177,22 @@ def plan_receipt() -> PaymentReceipt:
     )
 
 
+def name_video_receipt() -> PaymentReceipt:
+    """A paid extra New Year name video: its own book, no song credit, no plan."""
+    return PaymentReceipt(
+        source="name_video_purchases",
+        amount_minor=500_000,
+        currency="UZS",
+        provider="rhmt",
+        reference="rhmt-7781",
+        credits_granted=None,
+        songs_included=None,
+        songs_used=None,
+        plan_ends_at=None,
+        created_at=SETTLED_AT,
+    )
+
+
 def grant() -> PaymentGrant:
     return PaymentGrant(
         kind="grant", delta=1, reason="topup_purchase", actor="checkout", created_at=SETTLED_AT
@@ -392,6 +408,37 @@ def test_a_paid_plan_grants_no_credit_and_that_is_not_applicable() -> None:
     )
 
 
+def test_a_paid_name_video_grants_no_song_credit_and_that_is_not_applicable() -> None:
+    """A name video settles into ``name_video_purchases`` and never into the ledger, so its
+    grant step must read "not applicable" rather than the one status that asks for work."""
+    # Arrange
+    lifeline = build_lifeline(
+        intent(
+            state=PaymentIntentState.PAID.value,
+            product=IntentProduct.NAMEVIDEO.value,
+            settled_at=SETTLED_AT,
+            settle_note="rhmt",
+            notified_at=TOLD_AT,
+            has_receipt=True,
+        ),
+        transactions=(),
+        receipt=name_video_receipt(),
+        grants=(),
+    )
+
+    # Act
+    steps = steps_by_key(lifeline.steps)
+
+    # Assert
+    assert steps[LifelineStep.RECEIPT].status is LifelineStatus.DONE
+    grant_step = steps[LifelineStep.CREDIT_GRANTED]
+    assert (grant_step.status.value, grant_step.note_code) == (
+        "not_applicable",
+        LifelineNote.NAME_VIDEO_GRANTS_NOTHING,
+    )
+    assert LifelineNote.NAME_VIDEO_GRANTS_NOTHING.value == "name_video_grants_nothing"
+
+
 def test_an_erased_buyer_is_a_state_and_never_a_discrepancy() -> None:
     """``/forget`` ran between paying and settling: the money moved, ``_settle`` claimed the
     intent and wrote no sale, and there is nobody left to grant to or tell. Every one of the
@@ -558,6 +605,17 @@ def test_every_note_the_server_can_send_is_reachable_from_some_fixture() -> None
             grants=(),
         ),
         build_lifeline(
+            intent(
+                state=PaymentIntentState.PAID.value,
+                product=IntentProduct.NAMEVIDEO.value,
+                settled_at=SETTLED_AT,
+                settle_note="rhmt",
+            ),
+            transactions=(),
+            receipt=name_video_receipt(),
+            grants=(),
+        ),
+        build_lifeline(
             intent(state=PaymentIntentState.PAID.value, settled_at=SETTLED_AT, settle_note="payme"),
             transactions=(),
             receipt=single_receipt(),
@@ -639,6 +697,18 @@ def test_the_chain_continues_past_the_receipt_for_a_plan() -> None:
     # Assert
     assert view.kind.value == "plan"
     assert (view.songs_used, view.songs_included) == (2, 5)
+
+
+def test_the_chain_ends_at_the_video_for_a_name_video() -> None:
+    # Arrange — a name video buys one video, never a song: "did it become a song?" is the
+    # wrong question, and the panel must not answer it with the single-song sentence.
+    view = to_chain_stop_view(
+        intent(product=IntentProduct.NAMEVIDEO.value), receipt=name_video_receipt()
+    )
+
+    # Assert
+    assert view.kind.value == "name_video"
+    assert (view.songs_used, view.songs_included, view.plan_ends_at) == (None, None, None)
 
 
 def test_the_settle_command_carries_the_public_reference_and_nothing_else() -> None:

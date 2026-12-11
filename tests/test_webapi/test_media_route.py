@@ -15,10 +15,13 @@ import pytest
 from bayram.audio.lyrics_image import LYRICS_IMAGE_MIME
 from bayram.contracts import AssetKind, OrderState, is_ok
 from bayram.db.models import AssetRow
+from bayram.db.models.name_video_media import NameVideoMediaRow
+from bayram.db.models.newyear_card import NewYearCardRow
 from bayram.db.repository import SqlKitRepository
 from bayram.db.retention import DEFAULT_RETENTION_POLICY, RetentionClass
 from bayram.db.web_media import LYRIC_CARD_MIME
 from bayram.media_urls import MediaPurpose
+from bayram.storage import NameVideoFilename, card_key, namevideo_key
 from bayram.webapi.container import WebApiContainer
 from tests.test_db.conftest import new_order
 from tests.test_webapi.conftest import Clock
@@ -313,3 +316,248 @@ async def test_a_404_never_says_whether_the_order_exists(
     first, second = await client.get(forged), await client.get(missing)
     assert first.status_code == second.status_code == 404
     assert first.json()["error"]["code"] == second.json()["error"]["code"]
+
+
+# ---------------------------------------------------------------------------
+# New Year cards under cards/ (NEW_YEAR_CARDS_SPEC §5.7)
+# ---------------------------------------------------------------------------
+_CARD_SHA: Final[str] = "cd" * 32
+
+
+async def _card(
+    container: WebApiContainer,
+    clock: Clock,
+    *,
+    status: str = "done",
+    expires_in: timedelta = timedelta(days=30),
+    with_gif: bool = False,
+    erased: bool = False,
+) -> UUID:
+    """One ``newyear_cards`` row with its files written; returns the card id."""
+    card_id = uuid4()
+    keys = {
+        "mp4": card_key(card_id, "card.mp4"),
+        "jpg": card_key(card_id, "card.jpg"),
+        "gif": card_key(card_id, "card.gif"),
+    }
+    is_done = status == "done"
+    async with container.session_factory.begin() as session:
+        session.add(
+            NewYearCardRow(
+                id=card_id,
+                owner_key="tg:424242",
+                telegram_user_id=424242,
+                channel="miniapp",
+                style_id="s07",
+                locale="uz_latn",
+                ui_language="uz_latn",
+                recipient_name=None if erased else "Zulfiya",
+                sender_name=None,
+                render_hash="ef" * 32,
+                renderer_version=1,
+                status=status,
+                failure_code=None if status != "failed" else "render",
+                budget_day_index=None,
+                mp4_key=keys["mp4"] if is_done else None,
+                jpg_key=keys["jpg"] if is_done else None,
+                gif_key=keys["gif"] if is_done and with_gif else None,
+                mp4_sha256=_CARD_SHA if is_done else None,
+                jpg_sha256=_CARD_SHA if is_done else None,
+                gif_sha256=_CARD_SHA if is_done and with_gif else None,
+                mp4_bytes=len(_BODY) if is_done else None,
+                jpg_bytes=len(_BODY) if is_done else None,
+                gif_bytes=len(_BODY) if is_done and with_gif else None,
+                finished_at=clock.now if is_done else None,
+                expires_at=clock.now + expires_in,
+            )
+        )
+    for key in keys.values():
+        target = container.settings.archive_root / key
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(_BODY)
+    return card_id
+
+
+@pytest.mark.parametrize(("ext", "mime"), [("mp4", "video/mp4"), ("jpg", "image/jpeg")])
+async def test_a_card_file_is_served_with_range_and_its_stored_etag(
+    container: WebApiContainer, clock: Clock, client: httpx.AsyncClient, ext: str, mime: str
+) -> None:
+    card_id = await _card(container, clock)
+    link = _link(container, clock, f"cards/{card_id}/card.{ext}")
+    whole = await client.get(link)
+    assert whole.status_code == 200
+    assert whole.content == _BODY
+    assert whole.headers["content-type"] == mime
+    assert whole.headers["etag"] == f'"{_CARD_SHA}"'
+    assert whole.headers["content-disposition"] == f'inline; filename="bayram-yangi-yil.{ext}"'
+    part = await client.get(link, headers={"Range": "bytes=10-19"})
+    assert part.status_code == 206
+    assert part.content == _BODY[10:20]
+    unchanged = await client.get(link, headers={"If-None-Match": f'"{_CARD_SHA}"'})
+    assert unchanged.status_code == 304
+
+
+async def test_a_card_download_is_named_bayram_yangi_yil_never_the_name(
+    container: WebApiContainer, clock: Clock, client: httpx.AsyncClient
+) -> None:
+    card_id = await _card(container, clock)
+    link = _link(container, clock, f"cards/{card_id}/card.mp4", purpose=MediaPurpose.DOWNLOAD)
+    response = await client.get(f"{link}?dl=1")
+    assert response.status_code == 200
+    assert response.headers["content-disposition"] == (
+        'attachment; filename="bayram-yangi-yil.mp4"'
+    )
+    assert "Zulfiya" not in str(response.headers)
+
+
+async def test_a_card_gif_is_served_only_when_the_row_records_it(
+    container: WebApiContainer, clock: Clock, client: httpx.AsyncClient
+) -> None:
+    with_gif = await _card(container, clock, with_gif=True)
+    without = await _card(container, clock)
+    served = await client.get(_link(container, clock, f"cards/{with_gif}/card.gif"))
+    assert served.status_code == 200
+    assert served.headers["content-type"] == "image/gif"
+    missing = await client.get(_link(container, clock, f"cards/{without}/card.gif"))
+    assert missing.status_code == 404
+
+
+@pytest.mark.parametrize(
+    "state",
+    ["expired", "failed", "rendering", "erased", "no_row"],
+)
+async def test_a_card_that_is_not_servable_is_a_404(
+    container: WebApiContainer, clock: Clock, client: httpx.AsyncClient, state: str
+) -> None:
+    if state == "no_row":
+        card_id = uuid4()
+    else:
+        card_id = await _card(
+            container,
+            clock,
+            status={"failed": "failed", "rendering": "rendering"}.get(state, "done"),
+            expires_in=timedelta(seconds=-1) if state == "expired" else timedelta(days=30),
+            erased=state == "erased",
+        )
+    response = await client.get(_link(container, clock, f"cards/{card_id}/card.mp4"))
+    assert response.status_code == 404
+    assert response.json()["error"]["code"] == "not_found"
+
+
+# ---------------------------------------------------------------------------
+# New Year name videos under namevideos/ (NEW_YEAR_NAME_VIDEO_SPEC §5.7)
+# ---------------------------------------------------------------------------
+_VIDEO_SHA: Final[str] = "9e" * 32
+_POSTER_SHA: Final[str] = "8f" * 32
+
+
+async def _name_video(
+    container: WebApiContainer,
+    clock: Clock,
+    *,
+    expires_in: timedelta = timedelta(days=30),
+    write_files: bool = True,
+) -> UUID:
+    """One ``name_video_media`` row with its files written; returns the media id."""
+    media_id = uuid4()
+    async with container.session_factory.begin() as session:
+        session.add(
+            NameVideoMediaRow(
+                id=media_id,
+                cache_key=None,
+                template_id="qorbobo",
+                template_version="v1",
+                lang="uz",
+                photo_used=False,
+                video_key=namevideo_key(media_id, "video.mp4"),
+                poster_key=namevideo_key(media_id, "poster.jpg"),
+                thumb_key=namevideo_key(media_id, "thumb.jpg"),
+                video_sha256=_VIDEO_SHA,
+                poster_sha256=_POSTER_SHA,
+                thumb_sha256="7a" * 32,
+                video_bytes=len(_BODY),
+                poster_bytes=len(_BODY),
+                thumb_bytes=len(_BODY),
+                duration_ms=27_000,
+                width=720,
+                height=1280,
+                expires_at=clock.now + expires_in,
+            )
+        )
+    if write_files:
+        names: tuple[NameVideoFilename, ...] = ("video.mp4", "poster.jpg", "thumb.jpg")
+        for name in names:
+            target = container.settings.archive_root / namevideo_key(media_id, name)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(_BODY)
+    return media_id
+
+
+@pytest.mark.parametrize(
+    ("name", "mime", "sha"),
+    [("video.mp4", "video/mp4", _VIDEO_SHA), ("poster.jpg", "image/jpeg", _POSTER_SHA)],
+)
+async def test_a_name_video_file_is_served_with_range_and_its_stored_etag(
+    container: WebApiContainer,
+    clock: Clock,
+    client: httpx.AsyncClient,
+    name: str,
+    mime: str,
+    sha: str,
+) -> None:
+    media_id = await _name_video(container, clock)
+    link = _link(container, clock, f"namevideos/{media_id}/{name}")
+    whole = await client.get(link)
+    assert whole.status_code == 200
+    assert whole.content == _BODY
+    assert whole.headers["content-type"] == mime
+    assert whole.headers["etag"] == f'"{sha}"'
+    ext = name.rsplit(".", 1)[1]
+    assert (
+        whole.headers["content-disposition"] == f'inline; filename="bayram-yangi-yil-tabrik.{ext}"'
+    )
+    part = await client.get(link, headers={"Range": "bytes=10-19"})
+    assert part.status_code == 206
+    assert part.content == _BODY[10:20]
+    unchanged = await client.get(link, headers={"If-None-Match": f'"{sha}"'})
+    assert unchanged.status_code == 304
+
+
+async def test_a_name_video_download_is_named_bayram_yangi_yil_tabrik(
+    container: WebApiContainer, clock: Clock, client: httpx.AsyncClient
+) -> None:
+    media_id = await _name_video(container, clock)
+    link = _link(
+        container, clock, f"namevideos/{media_id}/video.mp4", purpose=MediaPurpose.DOWNLOAD
+    )
+    response = await client.get(f"{link}?dl=1")
+    assert response.status_code == 200
+    assert response.headers["content-disposition"] == (
+        'attachment; filename="bayram-yangi-yil-tabrik.mp4"'
+    )
+
+
+@pytest.mark.parametrize("state", ["expired", "no_row", "missing_file"])
+async def test_a_name_video_that_is_not_servable_is_a_404(
+    container: WebApiContainer, clock: Clock, client: httpx.AsyncClient, state: str
+) -> None:
+    if state == "no_row":
+        media_id = uuid4()
+    else:
+        media_id = await _name_video(
+            container,
+            clock,
+            expires_in=timedelta(seconds=-1) if state == "expired" else timedelta(days=30),
+            write_files=state != "missing_file",
+        )
+    response = await client.get(_link(container, clock, f"namevideos/{media_id}/video.mp4"))
+    assert response.status_code == 404
+    assert response.json()["error"]["code"] == "not_found"
+
+
+async def test_a_name_video_thumb_is_never_signable(
+    container: WebApiContainer, clock: Clock
+) -> None:
+    media_id = await _name_video(container, clock)
+    with pytest.raises(ValueError):
+        _link(container, clock, f"namevideos/{media_id}/thumb.jpg")

@@ -69,11 +69,19 @@ async def test_media_src_is_scoped_to_the_media_and_share_paths(tmp_path: Path) 
         await container.aclose()
 
     # Assert
-    assert _directives(response)["media-src"] == [
+    # The New Year galleries' previews (NEW_YEAR_CARDS_SPEC §5.8, NEW_YEAR_NAME_VIDEO_SPEC
+    # §5.8) on the app origin, and
+    # nothing broader: no 'self', no origin without a path.
+    media_src = _directives(response)["media-src"]
+    assert media_src == [
         "https://app.bayrambot.uz/m/",
         "https://bayrambot.uz/g/",
         "https://app.bayrambot.uz/g/",
+        "https://app.bayrambot.uz/api/newyear/previews/",
+        "https://app.bayrambot.uz/api/namevideo/previews/",
     ]
+    assert "'self'" not in media_src
+    assert all(source.endswith("/") and source.count("/") > 3 for source in media_src)
 
 
 async def test_the_style_nonce_differs_per_response(client: httpx.AsyncClient) -> None:
@@ -103,6 +111,19 @@ async def test_the_csp_lets_telegram_load_and_frame_the_mini_app(
     # The SDK needs no frame, connection or style source of its own.
     assert directives["connect-src"] == ["'self'"]
     assert TELEGRAM_SDK_ORIGIN not in directives["frame-src"]
+
+
+@pytest.mark.parametrize("allow_self_media", [False, True])
+def test_media_src_names_self_only_for_dev(allow_self_media: bool) -> None:
+    template = build_csp_template(
+        public_origin="https://app.bayrambot.uz",
+        share_origin="https://bayrambot.uz",
+        allow_self_media=allow_self_media,
+    )
+    media = next(part.split()[1:] for part in template.split("; ") if part.startswith("media-src "))
+    assert ("'self'" in media) is allow_self_media
+    # The scoped paths stay either way.
+    assert "https://app.bayrambot.uz/api/namevideo/previews/" in media
 
 
 def test_the_csp_template_has_no_field_but_the_nonce() -> None:

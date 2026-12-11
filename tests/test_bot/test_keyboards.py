@@ -26,11 +26,22 @@ from __future__ import annotations
 from collections.abc import Iterator
 from dataclasses import replace
 from typing import Final
+from uuid import UUID
 
 import pytest
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, ReplyKeyboardMarkup
 
-from bayram.bot.callbacks import EditAction, EditSongCB, LanguageSlot, NavAction, NavCB
+from bayram.bot.callbacks import (
+    EditAction,
+    EditSongCB,
+    LanguageSlot,
+    NameVideoAction,
+    NameVideoCB,
+    NavAction,
+    NavCB,
+    NewYearAction,
+    NewYearCB,
+)
 from bayram.bot.i18n import translate
 from bayram.bot.keyboards import (
     ALL_PAY_METHODS_LABEL_KEY,
@@ -44,6 +55,7 @@ from bayram.bot.keyboards import (
     PAY_NOW_LABEL_KEY,
     PAY_STYLE,
     SKIP_LABEL_KEY,
+    MenuFeatures,
     back_to_settings_keyboard,
     checkout_keyboard,
     checkout_link_keyboard,
@@ -58,6 +70,14 @@ from bayram.bot.keyboards import (
     lyrics_writing_keyboard,
     main_menu_keyboard,
     name_prompt_keyboard,
+    namevideo_carousel_keyboard,
+    namevideo_language_keyboard,
+    namevideo_name_keyboard,
+    namevideo_offer_keyboard,
+    namevideo_photo_keyboard,
+    newyear_carousel_keyboard,
+    newyear_name_keyboard,
+    newyear_sender_keyboard,
     note_keyboard,
     occasion_keyboard,
     own_lyrics_keyboard,
@@ -69,6 +89,7 @@ from bayram.bot.keyboards import (
     vocal_gender_keyboard,
 )
 from bayram.bot.pricing import CheckoutOffer, Pricing
+from bayram.cards.catalogue import StyleId
 from bayram.contracts import Language
 from tests.test_bot.conftest import buttons
 
@@ -149,6 +170,10 @@ SAMPLE_PAY_OPTIONS: tuple[tuple[str, str], ...] = tuple(
     (method, f"https://checkout.uz/pay/550e8400-e29b-41d4-a716-446655440000/{method}")
     for method in ("click", "payme", "card", "plum", "paylov", "xazna", "oson")
 )
+
+
+#: A fixed purchase id for the paid-extra offer keyboard (NEW_YEAR_NAME_VIDEO_SPEC §10.6).
+_PURCHASE = UUID("7d6c5b4a-3e2f-4a1b-8c9d-0e1f2a3b4c5d")
 
 
 def every_keyboard(language: Language) -> Iterator[tuple[str, InlineKeyboardMarkup]]:
@@ -253,6 +278,47 @@ def every_keyboard(language: Language) -> Iterator[tuple[str, InlineKeyboardMark
     yield "support_reasons", support_reasons_keyboard(language)
     yield "settings", settings_keyboard(language)
     yield "back_to_settings", back_to_settings_keyboard(language)
+    # New Year cards (NEW_YEAR_CARDS_SPEC §4.4, §4.5). The carousel is measured both with and
+    # without the Mini App row, because the web_app button is the one row a deployment toggles.
+    yield "newyear_carousel", newyear_carousel_keyboard(StyleId("s01"), language)
+    yield (
+        "newyear_carousel_with_miniapp",
+        newyear_carousel_keyboard(StyleId("s07"), language, "https://app.example/"),
+    )
+    yield "newyear_name", newyear_name_keyboard(StyleId("s07"), language)
+    yield "newyear_sender", newyear_sender_keyboard(language)
+    # New Year name videos (NEW_YEAR_NAME_VIDEO_SPEC §4.4, §4.5); the carousel with and
+    # without the Mini App row, the language step with each default first.
+    yield (
+        "namevideo_carousel",
+        namevideo_carousel_keyboard("qorbobo", language, neighbours=("mahalla", "qorqiz")),
+    )
+    yield (
+        "namevideo_carousel_with_miniapp",
+        namevideo_carousel_keyboard(
+            "bughujon", language, "https://app.example/", neighbours=("qorqiz", "chaqqon")
+        ),
+    )
+    yield (
+        "namevideo_language",
+        namevideo_language_keyboard("qorbobo", ("uz", "ru"), "uz", language),
+    )
+    yield (
+        "namevideo_language_ru_first",
+        namevideo_language_keyboard("qorbobo", ("uz", "ru"), "ru", language),
+    )
+    yield "namevideo_name", namevideo_name_keyboard("qorbobo", language)
+    yield "namevideo_photo", namevideo_photo_keyboard(language)
+    yield (
+        "namevideo_offer_stub",
+        namevideo_offer_keyboard(language, _PURCHASE, amount_minor=500_000, rails=("-",)),
+    )
+    yield (
+        "namevideo_offer_rails",
+        namevideo_offer_keyboard(
+            language, _PURCHASE, amount_minor=500_000, rails=("rhmt", "payme", "checkoutuz")
+        ),
+    )
 
 
 def every_reply_keyboard(language: Language) -> Iterator[tuple[str, ReplyKeyboardMarkup]]:
@@ -270,6 +336,11 @@ def every_reply_keyboard(language: Language) -> Iterator[tuple[str, ReplyKeyboar
     builder that enters ``keyboards.__all__`` without a line here still fails loudly.
     """
     yield "main_menu", main_menu_keyboard(language)
+    # Every seasonal button on: the tallest menu, so each seasonal label is measured too.
+    yield (
+        "main_menu_with_seasonal_features",
+        main_menu_keyboard(language, MenuFeatures(newyear_cards=True, name_videos=True)),
+    )
     yield "contact_request", contact_request_keyboard(language)
 
 
@@ -901,16 +972,46 @@ def test_answers_to_a_question_stay_the_default_colour(language: Language) -> No
     for name, markup in every_keyboard(language):
         for row in markup.inline_keyboard:
             for button in row:
-                if button.url is None and _nav_action(button) is None:
+                if (
+                    button.url is None
+                    and _nav_action(button) is None
+                    and not _is_newyear_pick(button)
+                    and not _is_namevideo_forward(button)
+                    and not _is_namevideo_pay(button)
+                ):
                     assert button.style is None, (name, button.text)
                 assert button.style != "primary", (name, button.text)
 
 
+def _is_newyear_pick(button: InlineKeyboardButton) -> bool:
+    """The card carousel's ✅ This one: the one forward move on that screen, so green (§4.4)."""
+    data = button.callback_data or ""
+    if not data.startswith("ny:"):
+        return False
+    return NewYearCB.unpack(data).action is NewYearAction.PICK
+
+
+def _is_namevideo_pay(button: InlineKeyboardButton) -> bool:
+    """A paid-extra video's price button (NEW_YEAR_NAME_VIDEO_SPEC §10.6): it buys, so green."""
+    return (button.callback_data or "").startswith("nvp:")
+
+
+def _is_namevideo_forward(button: InlineKeyboardButton) -> bool:
+    """The name-video ✅ This one and the default video language: the forward moves (§4.4)."""
+    data = button.callback_data or ""
+    if not data.startswith("nv:"):
+        return False
+    return NameVideoCB.unpack(data).action in (NameVideoAction.PICK, NameVideoAction.LANG)
+
+
 def test_the_menu_paints_only_the_way_to_a_song_green() -> None:
-    rows = main_menu_keyboard(Language.EN).keyboard
+    """Green means "the song": the seasonal buttons stay the default colour (§4.1)."""
+    rows = main_menu_keyboard(
+        Language.EN, MenuFeatures(newyear_cards=True, name_videos=True)
+    ).keyboard
     styles = {b.text: b.style for row in rows for b in row}
     assert styles[translate("menu.generate", Language.EN)] == "success"
-    for key in ("menu.balance", "menu.settings", "menu.help"):
+    for key in ("menu.namevideo", "menu.newyear", "menu.balance", "menu.settings", "menu.help"):
         assert styles[translate(key, Language.EN)] is None
 
 
@@ -921,3 +1022,101 @@ def test_the_style_reaches_the_wire_as_a_plain_string() -> None:
     assert sent["style"] == "success"
     back = next(b for b in row[-1] if _nav_action(b) is NavAction.BACK)
     assert "style" not in back.model_dump(mode="json", exclude_none=True)
+
+
+# --- New Year cards (NEW_YEAR_CARDS_SPEC §4.2, §4.4) ------------------------------------------
+
+
+def test_every_newyear_callback_fits_telegram_s_64_bytes() -> None:
+    """Every packed ``NewYearCB`` is at most 64 bytes, over every action and every style id."""
+    from bayram.bot.newyear_callbacks import NEWYEAR_NO_STYLE
+    from bayram.cards.catalogue import STYLE_IDS
+
+    for action in NewYearAction:
+        for style_id in (*STYLE_IDS, NEWYEAR_NO_STYLE):
+            packed = NewYearCB(action=action, style=style_id).pack()
+            assert len(packed.encode()) <= 64, packed
+
+
+def test_the_carousel_pick_is_green_and_close_is_unstyled() -> None:
+    markup = newyear_carousel_keyboard(StyleId("s07"), Language.EN)
+    by_action = {
+        NewYearCB.unpack(b.callback_data).action: b
+        for row in markup.inline_keyboard
+        for b in row
+        if b.callback_data and b.callback_data.startswith("ny:")
+    }
+    assert by_action[NewYearAction.PICK].style == "success"
+    assert by_action[NewYearAction.CLOSE].style is None
+    assert NewYearCB.unpack(by_action[NewYearAction.PICK].callback_data or "").style == "s07"
+
+
+def test_the_carousel_steps_carry_the_target_style_id_and_wrap() -> None:
+    from bayram.cards.catalogue import STYLE_IDS
+
+    first = newyear_carousel_keyboard(STYLE_IDS[0], Language.EN)
+    prev_button, next_button = first.inline_keyboard[0]
+    assert NewYearCB.unpack(prev_button.callback_data or "").style == STYLE_IDS[-1]
+    assert NewYearCB.unpack(next_button.callback_data or "").style == STYLE_IDS[1]
+
+
+@pytest.mark.parametrize("url", ["https://app.example", "https://app.example/"])
+def test_the_all_cards_button_opens_the_mini_app_gallery_without_a_double_slash(url: str) -> None:
+    markup = newyear_carousel_keyboard(StyleId("s07"), Language.EN, url)
+    web_apps = [b.web_app for row in markup.inline_keyboard for b in row if b.web_app]
+    assert [w.url for w in web_apps] == ["https://app.example/tabriknomalar"]
+
+
+def test_the_carousel_has_no_mini_app_row_when_no_url_is_set() -> None:
+    markup = newyear_carousel_keyboard(StyleId("s07"), Language.EN, "")
+    assert not any(b.web_app for row in markup.inline_keyboard for b in row)
+
+
+# --- New Year name videos (NEW_YEAR_NAME_VIDEO_SPEC §4.2, §4.4, §4.5) -------------------------
+
+
+def test_every_namevideo_callback_fits_telegram_s_64_bytes() -> None:
+    """A 24-character template id (the pattern's maximum) still packs into 64 bytes."""
+    longest = "a" + "b" * 23
+    for action in NameVideoAction:
+        packed = NameVideoCB(action=action, template=longest, lang="uz").pack()
+        assert len(packed.encode()) <= 64, packed
+
+
+def test_the_namevideo_carousel_pick_is_green_and_steps_carry_the_neighbours() -> None:
+    markup = namevideo_carousel_keyboard("qorqiz", Language.EN, neighbours=("qorbobo", "bughujon"))
+    prev_button, next_button = markup.inline_keyboard[0]
+    assert NameVideoCB.unpack(prev_button.callback_data or "").template == "qorbobo"
+    assert NameVideoCB.unpack(next_button.callback_data or "").template == "bughujon"
+    pick = markup.inline_keyboard[1][0]
+    assert NameVideoCB.unpack(pick.callback_data or "").action is NameVideoAction.PICK
+    assert pick.style == "success"
+    close = markup.inline_keyboard[-1][0]
+    assert NameVideoCB.unpack(close.callback_data or "").action is NameVideoAction.CLOSE
+    assert close.style is None
+
+
+@pytest.mark.parametrize("url", ["https://app.example", "https://app.example/"])
+def test_the_all_videos_button_opens_the_mini_app_without_a_double_slash(url: str) -> None:
+    markup = namevideo_carousel_keyboard("qorbobo", Language.EN, url, neighbours=("a1", "b1"))
+    web_apps = [b.web_app for row in markup.inline_keyboard for b in row if b.web_app]
+    assert [w.url for w in web_apps] == ["https://app.example/yangi-yil"]
+
+
+def test_the_language_step_puts_the_default_first_and_green() -> None:
+    markup = namevideo_language_keyboard("qorbobo", ("uz", "ru"), "ru", Language.RU)
+    langs = [
+        NameVideoCB.unpack(row[0].callback_data or "")
+        for row in markup.inline_keyboard
+        if (row[0].callback_data or "").startswith("nv:l:")
+    ]
+    assert [cb.lang for cb in langs] == ["ru", "uz"]
+    assert markup.inline_keyboard[0][0].style == "success"
+    assert markup.inline_keyboard[1][0].style is None
+    back = NameVideoCB.unpack(markup.inline_keyboard[-1][0].callback_data or "")
+    assert (back.action, back.template) == (NameVideoAction.AGAIN, "qorbobo")
+
+
+def test_a_language_without_a_label_is_drawn_as_its_code() -> None:
+    markup = namevideo_language_keyboard("qorbobo", ("uz", "kk"), "uz", Language.EN)
+    assert markup.inline_keyboard[1][0].text == "kk"

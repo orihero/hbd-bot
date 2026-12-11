@@ -116,11 +116,24 @@ boot — it runs the web ledger or plan on different terms from the bot's. The f
 `BAYRAM_CREDITS_ENFORCED`, `BAYRAM_FREE_ALLOWANCE_CREDITS`, `BAYRAM_SETTLEMENT_GRACE_S`,
 `BAYRAM_QUEUE_JOB_TIMEOUT_S`, `BAYRAM_QUEUE_MAX_TRIES`, `BAYRAM_PROVIDER_BACKOFF_BASE_S`,
 `BAYRAM_LYRIC_WRITES_PER_DAY`, `BAYRAM_CHECKOUT_PROVIDER`, `BAYRAM_CHECKOUTUZ_ENABLED`,
-`BAYRAM_AUTO_RENDER_ON_PAYMENT` — each one only if the bot's file sets it (an unset variable is the
-same default in both processes). Plus the Rahmat public mirrors: `BAYRAM_RHMT_IS_SANDBOX`,
+`BAYRAM_AUTO_RENDER_ON_PAYMENT`, and the New Year card settings (NEW_YEAR_CARDS_SPEC §2.6)
+`BAYRAM_NEWYEAR_CARDS_ENABLED`, `BAYRAM_NEWYEAR_CARDS_PER_DAY`,
+`BAYRAM_NEWYEAR_CARD_PRICE_CREDITS`, `BAYRAM_NEWYEAR_CARD_RETENTION_DAYS`,
+`BAYRAM_NEWYEAR_CARD_GIF`, `BAYRAM_NEWYEAR_MAX_BACKLOG`, and the New Year name-video settings
+(NEW_YEAR_NAME_VIDEO_SPEC §2.4) `BAYRAM_NAMEVIDEO_ENABLED`, `BAYRAM_NAMEVIDEO_PER_DAY`,
+`BAYRAM_NAMEVIDEO_PRICE_CREDITS`, `BAYRAM_NAMEVIDEO_EXTRA_PRICE_MINOR`, `BAYRAM_NAMEVIDEO_RETENTION_DAYS`,
+`BAYRAM_NAMEVIDEO_MAX_BACKLOG`, `BAYRAM_NAMEVIDEO_ROOT` (absolute: the web API serves the
+previews from it) — each one only if the bot's file sets
+it (an unset variable is the same default in both processes). Plus the Rahmat public mirrors: `BAYRAM_RHMT_IS_SANDBOX`,
 `BAYRAM_PAYME_INTENT_TTL_S` (how long a web intent and its Rahmat invoice stay payable), and —
 only if the bot keeps them in its own file rather than in `.env.rhmt` — `BAYRAM_RHMT_APPLICATION_ID`,
 `BAYRAM_RHMT_STORE_ID`, `BAYRAM_RHMT_CHECKOUT_BASE_URL`, `BAYRAM_RHMT_CALLBACK_URL`.
+
+**The six `BAYRAM_NEWYEAR_*` variables** (§7.7) are the D19 hazard again: a drift makes the
+website and the bot disagree on the daily cap and the backlog. The on/off switch is safe either
+way — the worker re-reads it from the bot's file before every render — but turn the website's
+gallery on and off by setting `BAYRAM_NEWYEAR_CARDS_ENABLED` in **both** files and restarting
+both units.
 
 A quick drift check on the host (names only, no values):
 
@@ -252,6 +265,18 @@ Neither is reachable from the internet (§4).
   404: the purpose is signed.
 - Only archive keys `orders/{uuid}/{file}`; only the song and the lyric card; only `audio/mpeg`,
   `audio/ogg`, `audio/mp4`, `image/png` (exact match); only within the asset's retention.
+- **New Year cards** (`[TREE 2026-12-09]`, NEW_YEAR_CARDS_SPEC §5.7): a key
+  `cards/{uuid}/card.(mp4|jpg|gif)` is looked up in `newyear_cards` instead, and served only
+  while that row is `done`, unexpired, still records that very key and carries its sha256 (the
+  ETag). The attachment name is `bayram-yangi-yil.mp4` / `.jpg` / `.gif` — never the recipient's
+  name. Ownership is checked when the link is minted (`GET /api/newyear/renders/{id}`).
+- **New Year name videos** (`[TREE 2026-12-09]`, NEW_YEAR_NAME_VIDEO_SPEC §5.7): a key
+  `namevideos/{uuid}/(video.mp4|poster.jpg)` is looked up in `name_video_media`, and served only
+  while that row is unexpired, still records that very key and carries its sha256 (the ETag).
+  `thumb.jpg` is never signable (a Telegram-only file). The attachment is
+  `bayram-yangi-yil-tabrik.mp4` / `.jpg`. A media row can be shared by several requests (a cached
+  name-only render), so ownership is checked when the link is minted
+  (`GET /api/namevideo/renders/{id}`), as for cards.
 - `Range` → 206 / 416; `ETag` = the asset's sha256; `If-None-Match` → 304. HEAD is supported.
 - `Cache-Control: no-store` and `Referrer-Policy: no-referrer` on every response: a signed link
   is a bearer credential.
@@ -372,7 +397,17 @@ apex = `bayrambot.uz`. **W** = a write: needs our `Origin`, plus `X-CSRF-Token` 
 | `GET\|POST\|DELETE /api/orders/{id}/share` | `app.` | signed in, owner | **W** (POST/DELETE) the share switch |
 | `POST /api/auth/miniapp` | `app.` | a Mini App | `{initData}` → a one-hour bearer (§7.5); `Origin` checked when sent |
 | `POST /api/orders/{id}/share/prepared` | `app.` | Mini App bearer, owner | **W** `savePreparedInlineMessage` via the worker's `prepare_share_message` job, for `shareMessage` (§7.5) |
-| `GET\|HEAD /m/{exp}/{sig}/{key}` | `app.` | the signed link | song / lyric card bytes (§7) |
+| `GET /api/newyear/cards` | `app.` | anyone | the New Year gallery: 26 styles, the switch, today's remaining free cards for a Telegram caller (§7.7) |
+| `GET\|HEAD /api/newyear/previews/{file}` | `app.` | anyone | static preview MP4/JPG from the wheel, `immutable` for a year (§7.7) |
+| `POST /api/newyear/renders` | `app.` | Telegram identity (session or Mini App bearer) | **W** start a personalised card; limiter, then the daily cap; anonymous → 401 (§7.7) |
+| `GET /api/newyear/renders/{id}` | `app.` | owner | status poll, with one-hour `/m/` links once `done` (§7.7) |
+| `POST /api/newyear/renders/{id}/send` | `app.` | owner with a Telegram id | **W** the Mini App's "send to my chat" — the worker job delivers (§7.7) |
+| `GET /api/namevideo/templates` | `app.` | anyone | the name-video gallery: the host's offer, the switch, today's remaining free videos for a Telegram caller (§7.8) |
+| `GET\|HEAD /api/namevideo/previews/{file}` | `app.` | anyone | preview MP4/JPG from `<root>/previews/` (read-only), `immutable` for a year (§7.8) |
+| `POST /api/namevideo/renders` | `app.` | Telegram identity (session or Mini App bearer) | **W** start a name video (JSON, optional base64 photo, 9 000 000-byte cap); limiter, then the daily cap; anonymous → 401 (§7.8) |
+| `GET /api/namevideo/renders/{id}` | `app.` | owner | status poll, with one-hour `/m/` links once `done` (§7.8) |
+| `POST /api/namevideo/renders/{id}/send` | `app.` | owner with a Telegram id | **W** "send to my Telegram chat" — the worker job delivers (§7.8) |
+| `GET\|HEAD /m/{exp}/{sig}/{key}` | `app.` | the signed link | song / lyric card / New Year card bytes (§7) |
 | `GET /g/<code>` · `GET\|HEAD /g/<code>/audio` · `GET /g/<code>/lyrics` | apex | anyone with the code | the share page and its media (§7.3) |
 | `POST /rhmt/callback` | `pay.bayrambot.uz` — **the payme gateway, not this process** | Rahmat | signature-verified settlement (08-payme, §7.2) |
 
@@ -494,6 +529,120 @@ tapped a language while the button was on) still carries the **old** `web_app` U
 customer taps a language again. Before moving the Mini App to another host, keep the old
 address serving — at least as a redirect to the new one — for as long as those chats exist.
 
+## 7.7 New Year 2027 cards
+
+`[TREE 2026-12-09]` Built in the tree, **off by default** (`BAYRAM_NEWYEAR_CARDS_ENABLED=false`),
+not deployed. `bayram.webapi.routers.newyear`, NEW_YEAR_CARDS_SPEC §5. The web API only admits
+and reads cards; the worker renders them (`render_newyear_card`, enqueued on the bytes ArqRedis)
+and this process never imports the renderer, PIL or numpy (`test_import_boundary.py`).
+
+- **Wiring.** `WebApiContainer.newyear` holds the card repo, the per-account daily budget, the
+  denylist moderator and the queue, plus the policy resolved from the mirrored variables (§2.1)
+  with the host check assumed good — the worker re-checks the switch and its libx264 probe on
+  every job. If building them fails, the boot goes on (`webapi.boot.newyear_unwired`, ERROR) and
+  every `/api/newyear/*` route answers **503 `card_unavailable`**; songs are untouched.
+- **Gallery** `GET /api/newyear/cards` — always 200 while wired, `no-store`. `enabled: false`
+  when the switch is off (the SPA shows its "unavailable" copy). `remainingToday` is `null` for
+  an anonymous caller (`signInRequired: true`) and when the budget cannot be read
+  (`webapi.newyear.peek_failed`).
+- **Previews** `GET|HEAD /api/newyear/previews/s01-v1.mp4` — only a file named in the wheel's
+  `PREVIEWS.json`, everything else 404; `Cache-Control: public, max-age=31536000, immutable`
+  (stamped by `PreviewCacheHeaders` outside the security headers), the manifest sha256 as ETag,
+  Range supported. No limiter; Cloudflare may cache them. A new preview set ships under a new
+  `-v{N}` name, never over the old one. `webapi.newyear.previews_unreadable` at the first request
+  means the manifest is missing from the installed wheel.
+- **Render** `POST /api/newyear/renders {styleId, recipientName, senderName?, locale?}` — a
+  Telegram identity is required (anonymous → **401 `auth_required`**, no visitor cookie).
+  Limiter first, refusing closed on a Redis fault (503 `limiter_unavailable`): 3/min per account,
+  10/min and 30/day per IP. Then the shared `request_card`. Answers: **202** `{id, status,
+  cached, statusPath}`; 422 `validation_failed` (`styleId`) / `card_name_refused` (`field`,
+  `reason`); 429 `card_daily_limit` (`limit`, `resetsAt`, `Retry-After`); 409 `card_busy`
+  (`details.id` — the card still rendering); 503 `card_queue_full` (`Retry-After: 60`); 503
+  `card_unavailable` (off, priced, store or queue fault). The website has no server-side UI
+  language per caller, so the request's `locale` (default `uz_latn`) is also the row's UI
+  language.
+- **Status** `GET /api/newyear/renders/{id}` — owner only; another owner's, an unknown or a
+  malformed id are all **404**. `media` (play and `?dl=1` links, one hour each) only when
+  `done`; `failure` only when `failed`; `delivery.error` is the last "send to chat" outcome
+  (`blocked`/`chat_not_found` → the customer must open the bot and press Start).
+- **Send to chat** `POST /api/newyear/renders/{id}/send` — owner, `done` only (409 `card_busy`
+  while rendering), once per card per 30 s (429, `Retry-After: 30`) and 5 per 10 min per account.
+  202 means queued, not delivered.
+- **CSP.** `media-src` gains exactly `{BAYRAM_WEBAPI_PUBLIC_ORIGIN}/api/newyear/previews/`;
+  personalised cards play from `/m/`, already allowed. Posters are `<img>` under `img-src 'self'`.
+- **Logs never carry a name**: `webapi.newyear.requested` has `card_id`, `style_id`, `channel`,
+  `cached` only.
+
+**Turning cards on** (after the release that carries them, and after the libx264 check of
+04-release): set `BAYRAM_NEWYEAR_CARDS_ENABLED=true` in the bot's env file **and**
+`webapi.env`, restart `bayram-bot`, `bayram-worker` and `bayram-webapi`, then
+`curl -s https://app.bayrambot.uz/api/newyear/cards | jq .enabled` → `true`. **Off:** the same
+variable `false` in both, restart; already-made cards stay playable until their retention ends.
+
+## 7.8 New Year name videos
+
+`[TREE 2026-12-09]` Built in the tree, **off by default** (`BAYRAM_NAMEVIDEO_ENABLED=false`), not
+deployed. `bayram.webapi.routers.namevideo`, NEW_YEAR_NAME_VIDEO_SPEC §5. As for cards, this
+process only admits and reads videos; the worker renders them (`render_name_video`, on the bytes
+ArqRedis). It never imports the engine (`bayram.newyear`), OpenCV, PIL, the CTA band drawing or
+the render child (`test_import_boundary.py`).
+
+- **Wiring.** `WebApiContainer.namevideo` holds the SQL repo and daily budget, the cards'
+  denylist moderator, the queue, an `OfferReader` over `BAYRAM_NAMEVIDEO_ROOT` and the policy
+  (host check assumed good; the worker re-checks). A build failure is
+  `webapi.boot.namevideo_unwired` (ERROR) and every `/api/namevideo/*` route answers **503
+  `video_unavailable`**.
+- **The asset root, read-only.** The web API reads `<root>/previews/PREVIEWS.json` and the
+  preview files, and `stat`s `<root>/plates/` and `<root>/masters/` to decide what is offered
+  (re-read at most once a minute, so an rsynced template appears without a restart). It never
+  writes there. `BAYRAM_NAMEVIDEO_ROOT` must be set **absolute** in `webapi.env`
+  (`/srv/bayram/var/newyear`): this unit's working directory is not the bot's. `ProtectSystem=strict`
+  leaves `/srv/bayram/var` readable; no `ReadWritePaths` change is needed.
+- **Gallery** `GET /api/namevideo/templates` — 200 while wired, `no-store`. `enabled` is the
+  switch **and** a non-empty offer; with `enabled: false` the `templates` list is empty (off means
+  invisible). `remainingToday` is `null` for an anonymous caller (`signInRequired: true`) or when
+  the budget cannot be read (`webapi.namevideo.peek_failed`). `limits` carries the name and
+  photo bounds the form enforces client-side.
+- **Previews** `GET|HEAD /api/namevideo/previews/<id>-<version>-<lang>-<sha8>.(mp4|jpg)` — only a
+  file the current manifest names for an **offered** template language; anything else 404
+  (traversal is impossible: the name is matched against the manifest before a path is built).
+  `Cache-Control: public, max-age=31536000, immutable` (`NameVideoPreviewCacheHeaders`), the
+  manifest sha256 as ETag, Range supported, no limiter. A regenerated preview gets a new name.
+- **Render** `POST /api/namevideo/renders {templateId, lang?, recipientName, photo?: {mime,
+  data(base64)}, locale?}` — JSON only (`python-multipart` is deliberately absent). The body is
+  read by hand: a `Content-Length` over **9 000 000** (or a chunked body with no length) is
+  **413 `payload_too_large`** before a byte is read, and the running count caps a lying length.
+  Telegram identity required (anonymous → 401). Name typos and undecodable base64 are answered
+  422 **before** the limiter (3/min per account, 10/min and 30/day per IP, refusing closed on a
+  Redis fault), then the shared `request_video`. Answers: **202** `{id, status, cached,
+  statusPath}`; 422 `validation_failed` (`details.field` `templateId`/`lang`), 422
+  `video_name_refused` / `video_photo_refused` (`details.reason`); 429 `video_daily_limit`
+  (`limit`, `resetsAt`, `Retry-After`); 409 `video_busy` (`details.id`); 503 `video_queue_full`
+  (`Retry-After: 60`); 503 `video_unavailable` (off, priced, not offered here, store or queue
+  fault). `locale` (optional, default `uz_latn`) is the row's UI language and picks the default
+  video language when `lang` is absent.
+- **Status** `GET /api/namevideo/renders/{id}` — owner only, everything else 404. `media` (video
+  and poster, play + `?dl=1` links for one hour, `durationS`, `width`, `height`) only when
+  `done`; `failure` is `{code, reason}` only when `failed`; `delivery.error` is the last "send to
+  chat" outcome.
+- **Send to chat** `POST /api/namevideo/renders/{id}/send` — owner, `done` only (409
+  `video_busy` while rendering), once per video per 30 s (429, `Retry-After: 30`) and 5 per
+  10 min per account. 202 means queued, not delivered.
+- **Catalog.** `GET /api/catalog` carries `features: {newyearCards, nameVideos}`; the SPA shows a
+  seasonal header link, landing section or Mini App tile only when its flag is true
+  (NEW_YEAR_NAME_VIDEO_SPEC §2.13).
+- **CSP.** `media-src` gains exactly `{BAYRAM_WEBAPI_PUBLIC_ORIGIN}/api/namevideo/previews/`;
+  personalised videos play from `/m/`. Posters are `<img>` under `img-src 'self'`.
+- **Logs never carry** the name, the photo, its size or any base64: `webapi.namevideo.requested`
+  has `video_id`, `template_id`, `lang`, `channel`, `cached`, `has_photo` only; a validation
+  failure reports field locations only.
+
+**Turning name videos on** is the 04-release §3.2 procedure: assets rsynced, preflight clean,
+then `BAYRAM_NAMEVIDEO_ENABLED=true` (and the same `BAYRAM_NAMEVIDEO_ROOT`) in the bot's env file
+**and** `webapi.env`, restart `bayram-bot`, `bayram-worker`, `bayram-webapi`, and
+`curl -s https://app.bayrambot.uz/api/namevideo/templates | jq '.enabled, (.templates|length)'`
+→ `true` and the number of offered templates.
+
 ## 8. Troubleshooting
 
 | Symptom | Look at |
@@ -504,6 +653,13 @@ address serving — at least as a redirect to the new one — for as long as tho
 | `webapi.boot.foreign_env_present` WARNING (dev) / refusal (prod) | the variable is in the environment or `webapi.env`; remove it |
 | `/m/` links 404 right after a restart on a dev box | no media key configured → an ephemeral key per boot (`webapi.boot.ephemeral_media_key`) |
 | `/m/` 404 with `webapi.media.object_missing` | the row exists, the archive file does not (swept or never archived) |
+| every `/api/newyear/*` answers 503 `card_unavailable` | `webapi.boot.newyear_unwired` at boot: the card ports failed to build (§7.7) |
+| `POST /api/newyear/renders` answers 503 `card_unavailable` but the gallery loads | the switch is off or a price is set in `webapi.env` (`GET /api/newyear/cards` → `enabled: false`), or the card store / queue failed (§7.7) |
+| the gallery is on but every card ends `failed` | the worker's side: the switch off in the bot's file, the libx264 probe failed, or a render timeout — the worker log, not this one (§7.7) |
+| every `/api/namevideo/*` answers 503 `video_unavailable` | `webapi.boot.namevideo_unwired` at boot: the ports failed to build (§7.8) |
+| `GET /api/namevideo/templates` → `enabled: false` with the switch on | the offer is empty on this unit: `BAYRAM_NAMEVIDEO_ROOT` unset or relative in `webapi.env`, or `PREVIEWS.json` / a master missing under it — `namevideo.offer.unreadable` WARNING, or run the worker's preflight (§7.8) |
+| name-video upload answers 413 `payload_too_large` | the body was over 9 000 000 bytes: the client must downscale the photo first (NEW_YEAR_NAME_VIDEO_SPEC §6.4) |
+| New Year previews 404 | `webapi.newyear.previews_unreadable` — `PREVIEWS.json` missing from the installed wheel (§7.7) |
 | Mini App blank inside Telegram Web | check the response's `frame-ancestors`; a proxy that rewrites or strips CSP, or adds `X-Frame-Options`, breaks it |
 | Mini App opens as the website (signed out, web landing, no MainButton) | `telegram-web-app.js` did not load within 5 s: the CSP must carry `https://telegram.org` in `script-src`; check the browser console for a CSP report or a blocked request to `telegram.org` |
 | `webapi.boot.bundle_missing` | no SPA built into the wheel yet — expected in M0 |

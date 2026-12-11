@@ -23,6 +23,8 @@ from bayram.app.catalog.pricing import Pricing
 from bayram.app.services import AppServices
 from bayram.audio.processor import FfmpegAudioPostProcessor
 from bayram.bot_chats import BotChatDirectory
+from bayram.cards.ports import CardBudgetStore, NewYearCardRepo
+from bayram.cards.text import CardTextModerator, DenylistModerator
 from bayram.checkout import (
     STUB_PROVIDER_NAME,
     CheckoutProvider,
@@ -48,6 +50,9 @@ from bayram.db.churn import SqlBotBlocks
 from bayram.db.credits import SqlCreditLedger
 from bayram.db.engine import create_engine, create_session_factory
 from bayram.db.lyric_budget import SqlLyricBudget
+from bayram.db.name_video_purchases import SqlNameVideoPurchases
+from bayram.db.name_videos import SqlNameVideoRepo, SqlVideoBudget
+from bayram.db.newyear_cards import SqlCardBudget, SqlNewYearCardRepo
 from bayram.db.payme import SqlPaymeLedger
 from bayram.db.purchases import SqlPurchaseLedger
 from bayram.db.repository import SqlKitRepository
@@ -60,6 +65,9 @@ from bayram.free_song_guard import PLACEHOLDER_PREFIX, resolve_rhmt_credentials
 from bayram.logging import get_logger
 from bayram.lyric_budget import LyricBudgetStore, resolve_lyric_budget_policy
 from bayram.names import name_similarity
+from bayram.namevideo.offer import OfferReader
+from bayram.namevideo.policy import namevideo_root
+from bayram.namevideo.ports import NameVideoPurchaseStore, NameVideoRepo, VideoBudgetStore
 from bayram.payme.link import resolve_base_url
 from bayram.payme.provider import PaymeCheckoutProvider
 from bayram.payments import CreditGatedPaymentProvider, NoopPaymentProvider
@@ -230,6 +238,24 @@ class AppContainer:
     #: group registration writes nothing, nothing is ever selectable, and the group leg of the
     #: support feature is off while tickets keep working.
     bot_chats: BotChatDirectory | None = None
+    #: The New Year cards wiring (NEW_YEAR_CARDS_SPEC §2.8). ``card_slots`` bounds concurrent
+    #: renders in THIS process (``newyear_render_concurrency``); the repo, the budget and the
+    #: moderator are the ports ``request_card`` and the worker job use. Defaulted and inside the
+    #: tail for ``profiles``' reason below; ``None`` means "not wired", and the card job then
+    #: fails the card with ``render`` rather than raising.
+    card_slots: asyncio.Semaphore | None = None
+    newyear_repo: NewYearCardRepo | None = None
+    newyear_budget: CardBudgetStore | None = None
+    newyear_moderator: CardTextModerator | None = None
+    #: The New Year name-video wiring (NEW_YEAR_NAME_VIDEO_SPEC §2.8). Renders share
+    #: ``card_slots`` with the cards, so at most one heavy render runs at a time; the offer
+    #: reader says what this host's asset root can render. ``None`` means "not wired".
+    namevideo_repo: NameVideoRepo | None = None
+    namevideo_budget: VideoBudgetStore | None = None
+    namevideo_offer: OfferReader | None = None
+    #: The paid-extra purchases (NEW_YEAR_NAME_VIDEO_SPEC §10.2): the settlement job starts a
+    #: paid request from it, and a failed paid render gives its payment back through it.
+    namevideo_purchases: NameVideoPurchaseStore | None = None
     #: The onboarding record — which language the customer chose, the number they shared, and
     #: the username, name and profile photo behind it. Written by the BOT and by nothing else:
     #: the worker has no customer in front of it and never learns anything new about one, so
@@ -323,6 +349,16 @@ class AppContainer:
             # does not route, or hidden for one it does, is the drift this pair exists to prevent.
             checkout_rails=wired_rails(self.settings),
             rail_enabled=rail_enabled,
+            # New Year cards (NEW_YEAR_CARDS_SPEC §2.8, §4.8): the surface adds its own queue
+            # and clock to build ``CardPorts``.
+            newyear_repo=self.newyear_repo,
+            newyear_budget=self.newyear_budget,
+            newyear_moderator=self.newyear_moderator,
+            # New Year name videos (NEW_YEAR_NAME_VIDEO_SPEC §2.8, §4.8).
+            namevideo_repo=self.namevideo_repo,
+            namevideo_budget=self.namevideo_budget,
+            namevideo_offer=self.namevideo_offer,
+            namevideo_purchases=self.namevideo_purchases,
         )
 
     def require_providers(self) -> ProviderSet:
@@ -896,6 +932,21 @@ async def build_container(
         # DELETEs the row and the absence IS the erasure record — so a ``retention=`` here
         # would be a sweep that never runs, which is how a reader concludes one was forgotten.
         profiles=SqlUserProfiles(session_factory, storage=storage),
+        # New Year cards (NEW_YEAR_CARDS_SPEC §2.8), built beside the lyric budget and for its
+        # reason: always built, never behind the kill switch, which ``request_card`` and the
+        # worker job read from the resolved policy instead. The semaphore is per process and
+        # only the worker acquires it.
+        card_slots=asyncio.Semaphore(settings.newyear_render_concurrency),
+        newyear_repo=SqlNewYearCardRepo(session_factory),
+        newyear_budget=SqlCardBudget(session_factory),
+        newyear_moderator=DenylistModerator(),
+        # New Year name videos (NEW_YEAR_NAME_VIDEO_SPEC §2.8): always built, never behind the
+        # switch, for the cards' reason. The offer reader touches the filesystem only when
+        # asked, and an absent root is an empty offer, never an error.
+        namevideo_repo=SqlNameVideoRepo(session_factory),
+        namevideo_budget=SqlVideoBudget(session_factory),
+        namevideo_offer=OfferReader(namevideo_root(settings)),
+        namevideo_purchases=SqlNameVideoPurchases(session_factory),
         # THIS WAS THE PAYME SEAM, AND THE RAIL HAS LANDED. What stood here for the life of
         # the repository was a promise — "the day a real rail lands, this line is the whole
         # change" — and it is replaced by a record of what actually happened, including the

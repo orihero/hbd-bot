@@ -603,6 +603,7 @@ async def _buy_from_balance(
             callback,
             menu_screen(
                 language,
+                features=deps.menu_features,
             ),
         )
 

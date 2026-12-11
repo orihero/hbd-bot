@@ -72,10 +72,20 @@ dependencies = [
     # resampled copy could not be compared that way across Pillow versions. That test is
     # what stops the copy rotting the next time somebody redraws the artwork.
     "pillow>=10.4,<12",
+    # The New Year cards' render child (src/bayram/cards/engine.py, recipes.py): gradients,
+    # chrome bevels and particle sprites, ported from the prototype as is (NEW_YEAR_CARDS_SPEC
+    # §2.7). ONLY that child process imports it; the bot, worker and webapi never load it.
+    # RELEASE HAZARD: `bayram-release` installs the wheel with --no-deps and then runs
+    # `pip check`, after migrating, so the release that first carries this pin needs numpy
+    # installed on the host venv BEFOREHAND (docs/deployment/04-release.md).
+    "numpy>=2.1,<3",
     "typing-extensions>=4.12,<5",
 ]
 
 [project.optional-dependencies]
+# New Year name videos: face detection to crop the recipient's photo (bayram.newyear.photo).
+# Optional so the bot wheel stays small; without it the photo is centre-cropped instead.
+newyear = ["opencv-python-headless>=4.10,<5"]
 dev = [
     "pytest>=8.3,<9",
     "pytest-asyncio>=0.24,<0.26",
@@ -179,6 +189,22 @@ mypy_path = "src"
 [[tool.mypy.overrides]]
 module = ["json_repair.*", "arq.*", "PIL.*"]
 ignore_missing_imports = true
+
+# The New Year name-video engine (src/bayram/newyear/**, tests/test_newyear/**) is a VERBATIM
+# copy of feat/new-year and is never edited on this branch (NEW_YEAR_NAME_VIDEO_SPEC §2.2), so
+# its lint/type findings are silenced here instead of fixed there. cv2 is the optional
+# `newyear` extra: absent locally, which also makes photo.py's cv2 `type: ignore` look unused.
+[[tool.mypy.overrides]]
+module = ["cv2", "cv2.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = ["bayram.newyear.*"]
+warn_unused_ignores = false
+
+[[tool.mypy.overrides]]
+module = ["tests.test_newyear.*"]
+ignore_errors = true
 
 # ---------------------------------------------------------------------------
 # pytest

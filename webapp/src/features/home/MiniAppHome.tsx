@@ -7,10 +7,13 @@ import { Link, PATHS } from "@/app/router";
 import { ExternalLink } from "@/components/ExternalLink";
 import { ROBOT_SMALL } from "@/components/Header";
 import { SiteFooter } from "@/components/SiteFooter";
+import { GlowText } from "@/components/GlowText";
 import ui from "@/components/ui.module.css";
 import { useBackAction } from "@/components/useBackAction";
 import type { LandingStart } from "@/features/landing/Landing";
 import { statusOf } from "@/features/library/Library";
+import { useNameVideoPosters } from "@/features/namevideo/namevideo";
+import { useNewYearPosters } from "@/features/newyear/cards";
 
 import styles from "./MiniAppHome.module.css";
 
@@ -34,6 +37,8 @@ export function MiniAppHome({ onStart }: MiniAppHomeProps) {
   const songsId = useId();
   const [recent, setRecent] = useState<readonly Order[] | null>(null);
   const signedIn = session?.isSignedIn === true;
+  const posters = useNewYearPosters();
+  const videoPosters = useNameVideoPosters();
   useBackAction(null);
 
   useEffect(() => {
@@ -87,6 +92,48 @@ export function MiniAppHome({ onStart }: MiniAppHomeProps) {
           {hasCustom ? tile(CUSTOM_OCCASION, styles["wideTile"]) : null}
         </div>
       </section>
+
+      {videoPosters?.[0] === undefined ? null : (
+        <section className={ui["stack"]}>
+          <Link to={PATHS.namevideo} className={styles["namevideoTile"]}>
+            <img
+              className={styles["namevideoPoster"]}
+              src={videoPosters[0].posterUrl}
+              alt=""
+              width={360}
+              height={640}
+              decoding="async"
+            />
+            <span className={styles["newyearCopy"]}>
+              <strong className={styles["sectionTitle"]}>
+                <GlowText text={t("web.namevideo.section.title")} />
+              </strong>
+              <span className={ui["muted"]}>{t("web.namevideo.section.lead")}</span>
+              <span className={styles["newyearCta"]}>{t("web.namevideo.section.cta")} →</span>
+            </span>
+          </Link>
+        </section>
+      )}
+
+      {posters?.[0] === undefined ? null : (
+        <section className={ui["stack"]}>
+          <Link to={PATHS.newyear} className={styles["newyearTile"]}>
+            <img
+              className={styles["newyearPoster"]}
+              src={posters[0].posterUrl}
+              alt=""
+              width={540}
+              height={675}
+              decoding="async"
+            />
+            <span className={styles["newyearCopy"]}>
+              <strong className={styles["sectionTitle"]}>{t("web.newyear.section.title")}</strong>
+              <span className={ui["muted"]}>{t("web.newyear.section.lead")}</span>
+              <span className={styles["newyearCta"]}>{t("web.newyear.section.cta")} →</span>
+            </span>
+          </Link>
+        </section>
+      )}
 
       {recent === null || recent.length === 0 ? null : (
         <section className={ui["stack"]} aria-labelledby={songsId}>

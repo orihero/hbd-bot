@@ -74,6 +74,7 @@ __all__ = [
     "IDEMPOTENCY_HEADER",
     "CheckoutBody",
     "build_checkout_router",
+    "dev_settle_intent",
 ]
 
 _LOGGER: Final = get_logger(__name__)
@@ -162,15 +163,20 @@ async def _dev_settle(container: WebApiContainer, answer: dict[str, Any]) -> boo
     The settings refuse the flag outside ``dev``; this re-checks so a mis-built settings
     object can never give a song away in production.
     """
+    return await dev_settle_intent(container, answer["intentRef"], answer["amountMinor"])
+
+
+async def dev_settle_intent(container: WebApiContainer, ref: str, amount_minor: int) -> bool:
+    """:func:`_dev_settle` by reference — shared with the paid-extra name videos
+    (NEW_YEAR_NAME_VIDEO_SPEC §10.6), whose settlement runs through the same Rahmat path."""
     if container.settings.environment != "dev":
         return False
-    ref = answer["intentRef"]
     outcome = await settle_rhmt_payment(
         container.session_factory,
         invoice_id=ref,
         uuid=f"devfree-{ref}",
         status=RhmtInvoiceStatus.SUCCESS.value,
-        amount_minor=answer["amountMinor"],
+        amount_minor=amount_minor,
         now=container.clock(),
         notifier=_dev_notifier(container),
         source="dev_free_checkout",

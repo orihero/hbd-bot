@@ -155,3 +155,58 @@
   color: var(--color-accent-text);
   font-weight: 700;
 }
+
+/* The New Year cards tile (NEW_YEAR_CARDS_SPEC §6.1): a poster and a call to action. */
+.newyearTile {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr);
+  gap: var(--space-4);
+  align-items: center;
+  padding: var(--space-3);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-card);
+  color: var(--color-text);
+  text-decoration: none;
+}
+
+.newyearPoster {
+  display: block;
+  width: 112px;
+  height: 140px;
+  object-fit: cover;
+  border-radius: var(--radius-field);
+}
+
+.newyearCopy {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.newyearCta {
+  font-weight: 900;
+  color: var(--color-accent-text);
+}
+
+/* NEW_YEAR_NAME_VIDEO_SPEC §6.1: the large name-video tile, above the cards tile. */
+.namevideoTile {
+  display: grid;
+  grid-template-columns: 120px minmax(0, 1fr);
+  gap: var(--space-4);
+  align-items: center;
+  padding: var(--space-3);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-card);
+  color: var(--color-text);
+  text-decoration: none;
+}
+
+.namevideoPoster {
+  display: block;
+  width: 120px;
+  height: 213px;
+  object-fit: cover;
+  border-radius: var(--radius-field);
+}

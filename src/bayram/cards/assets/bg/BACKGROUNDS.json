@@ -1,0 +1,162 @@
+{
+  "schema": 1,
+  "note": "Converted once from the prototype PNGs (scratchpad ny/bg) to JPEG q90; full-frame ones fitted to 1080x1350, 01_photo_pic kept at source size. NEW_YEAR_CARDS_SPEC §2.7.",
+  "backgrounds": {
+    "01_photo_paper": {
+      "file": "01_photo_paper.jpg",
+      "sha256": "9ff7319105c0f6934375951ec42949a1f26e84cf0a3b8299a0d7d8a11b19fd28",
+      "bytes": 237078,
+      "prompt_id": "01_photo_paper"
+    },
+    "01_photo_pic": {
+      "file": "01_photo_pic.jpg",
+      "sha256": "ee6103c38cf3ba05d980ae4d66de42c2d508812e57e9d184e10e785fb6cba69e",
+      "bytes": 288794,
+      "prompt_id": "01_photo_pic"
+    },
+    "02_winter_street": {
+      "file": "02_winter_street.jpg",
+      "sha256": "8d7ddb085ee935f4fea102d81e1aab4d69c75f88b5f071d4be60612438480d50",
+      "bytes": 234875,
+      "prompt_id": "02_winter_street"
+    },
+    "03_retro_tashkent": {
+      "file": "03_retro_tashkent.jpg",
+      "sha256": "e5f73014062e8137a32e589f45e55197122a1cab48d773a290d36bc49dfc1112",
+      "bytes": 383790,
+      "prompt_id": "03_retro_tashkent"
+    },
+    "04_fireworks_skyline": {
+      "file": "04_fireworks_skyline.jpg",
+      "sha256": "b83a0ce259721370ba566f7a893e5fd20307b19318eef64ca5c83d7ff96c08ab",
+      "bytes": 108935,
+      "prompt_id": "04_fireworks_skyline"
+    },
+    "05_black_gold": {
+      "file": "05_black_gold.jpg",
+      "sha256": "6a6e71772f5451ac956f429de21acbd778e2b74a726fb4c29fbcf0a64d418d33",
+      "bytes": 216262,
+      "prompt_id": "05_black_gold"
+    },
+    "06_navy_texture": {
+      "file": "06_navy_texture.jpg",
+      "sha256": "f36628298e35a1c0da9633dbb72477b5a0742439991156153da5ce8cb00d4db1",
+      "bytes": 282559,
+      "prompt_id": "06_navy_texture"
+    },
+    "07_gold_bokeh": {
+      "file": "07_gold_bokeh.jpg",
+      "sha256": "89bfc3dd07d9542f3462e6e4373e35609673ae8576f597a08bee24d6f02d7371",
+      "bytes": 121803,
+      "prompt_id": "07_gold_bokeh"
+    },
+    "08_disco_ball": {
+      "file": "08_disco_ball.jpg",
+      "sha256": "23d4064a73679df7eb3a03579f5d1c4f59fc860d94366e8f0cb911ee5e6e0d04",
+      "bytes": 188999,
+      "prompt_id": "08_disco_ball"
+    },
+    "09_evergreen": {
+      "file": "09_evergreen.jpg",
+      "sha256": "b019510af2714ccba0ebd892074c2aef46275d750fc66beb3c5e1ce4c940e036",
+      "bytes": 179675,
+      "prompt_id": "09_evergreen"
+    },
+    "10_humour_snow": {
+      "file": "10_humour_snow.jpg",
+      "sha256": "9e5d2a3d520d4f23cacb2d4fa7774c8d85000ca12d876f522475f9db462d3326",
+      "bytes": 261056,
+      "prompt_id": "10_humour_snow"
+    },
+    "11_cheeky_illustration": {
+      "file": "11_cheeky_illustration.jpg",
+      "sha256": "06cc43a7cc17b7eb48cae626d3e27f6857724d5ffe04d2ee6aa91d2040a6b0f7",
+      "bytes": 142596,
+      "prompt_id": "11_cheeky_illustration"
+    },
+    "13_split_spring": {
+      "file": "13_split_spring.jpg",
+      "sha256": "3c6182f56e829538af3d43fcc687cc7a96c3aee7e4d5d9f4505918ed3fc15920",
+      "bytes": 105842,
+      "prompt_id": "13_split_spring"
+    },
+    "13_split_winter": {
+      "file": "13_split_winter.jpg",
+      "sha256": "64970867564519e01a5fe4ccc82e5fef937694936f92e0bbd165a18958273712",
+      "bytes": 277588,
+      "prompt_id": "13_split_winter"
+    },
+    "14_frost_ornaments": {
+      "file": "14_frost_ornaments.jpg",
+      "sha256": "60c97adee7ca2991a9ef54a2f9e5487bd993627ad902d6e8d1606d44bf2d9173",
+      "bytes": 110652,
+      "prompt_id": "14_frost_ornaments"
+    },
+    "15_goat_linocut": {
+      "file": "15_goat_linocut.jpg",
+      "sha256": "22495d9abc28b49413b396e8225406d96490fc9f7f92237917ab92f81831b9d0",
+      "bytes": 256882,
+      "prompt_id": "15_goat_linocut"
+    },
+    "17_fire_goat": {
+      "file": "17_fire_goat.jpg",
+      "sha256": "ae700a5d1d1a9929e8a3cb4ce8bc5848217e731da119e49db17291ff79d4b920",
+      "bytes": 343822,
+      "prompt_id": "17_fire_goat"
+    },
+    "18_cozy_window": {
+      "file": "18_cozy_window.jpg",
+      "sha256": "2e00f146c5c43404ced8ab2e1a10fb56d9e6afb96ad8d85eff043e0a9fd18931",
+      "bytes": 178196,
+      "prompt_id": "18_cozy_window"
+    },
+    "19_frosty_blue": {
+      "file": "19_frosty_blue.jpg",
+      "sha256": "602f9e0a2e3d6565247883bf78ecdb1eea278276e822768e0f2c2c6264f78c48",
+      "bytes": 175308,
+      "prompt_id": "19_frosty_blue"
+    },
+    "20_tea_toast": {
+      "file": "20_tea_toast.jpg",
+      "sha256": "80b82bf761e54d7b3ded26ee98ebae9bbcd2563d9288f3bfa56891fa271e46d8",
+      "bytes": 183007,
+      "prompt_id": "20_tea_toast"
+    },
+    "21_glass_ornament": {
+      "file": "21_glass_ornament.jpg",
+      "sha256": "0c64f354bf2661ff7b01508681b6201b51e5d5303ad9a573debbac5da3ff77b1",
+      "bytes": 151011,
+      "prompt_id": "21_glass_ornament"
+    },
+    "23_handdrawn": {
+      "file": "23_handdrawn.jpg",
+      "sha256": "008323c3428ff3114cd9458227a9375257605bd7d134f935ddbbb44d4bed866a",
+      "bytes": 234918,
+      "prompt_id": "23_handdrawn"
+    },
+    "24_stamp": {
+      "file": "24_stamp.jpg",
+      "sha256": "7ecbca2b8533276927453c68ea191467939cc5687fee3308bf22b8a13e41b9fe",
+      "bytes": 318314,
+      "prompt_id": "24_stamp"
+    },
+    "25_art_deco": {
+      "file": "25_art_deco.jpg",
+      "sha256": "051062b5f7443145e0bf42679ec4da2150a118cb53e9fcfddeab1911c5553489",
+      "bytes": 201812,
+      "prompt_id": "25_art_deco"
+    },
+    "27_sparkler_night": {
+      "file": "27_sparkler_night.jpg",
+      "sha256": "bd4a9b0848c53ef2d8b84928fa4e6c4aa61bfb2683b670188df8cea1567b4823",
+      "bytes": 112721,
+      "prompt_id": "27_sparkler_night"
+    },
+    "28_snow_globe": {
+      "file": "28_snow_globe.jpg",
+      "sha256": "1d98e58221743f3d9664cdb413b797de3568884297301f371eaa824892b75a31",
+      "bytes": 182142,
+      "prompt_id": "28_snow_globe"
+    }
+  }
+}

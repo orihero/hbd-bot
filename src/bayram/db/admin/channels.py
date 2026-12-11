@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from bayram.contracts import OrderState
 from bayram.db.admin.sql import TimeWindow, apply_window
 from bayram.db.models.channel_attribution import ChannelAttributionRow
+from bayram.db.models.name_video_purchase import NameVideoPurchaseRow
 from bayram.db.models.order import OrderRow
 from bayram.db.models.plan_purchase import PlanPurchaseRow
 from bayram.db.models.topup_purchase import TopupPurchaseRow
@@ -155,18 +156,38 @@ async def channel_performance(
         if channel in channels_map:
             channels_map[channel]["revenue_minor"] += int(amount)
 
-    # 7. Unique paying users per channel (union of topup and plan buyers)
-    paying_union = (
+    # 6b. Paid New Year name-video revenue per channel (NEW_YEAR_NAME_VIDEO_SPEC §10): a row
+    # with ``paid_key`` set is money taken — paid, used, or kept as a video credit.
+    namevideo_paid = NameVideoPurchaseRow.paid_key.is_not(None)
+    namevideo_q = (
+        sa.select(
+            acq.c.channel,
+            sa.func.coalesce(sa.func.sum(NameVideoPurchaseRow.amount_minor), 0),
+        )
+        .select_from(acq)
+        .join(NameVideoPurchaseRow, NameVideoPurchaseRow.telegram_user_id == acq.c.uid)
+        .where(namevideo_paid)
+        .group_by(acq.c.channel)
+    )
+    for channel, amount in (await session.execute(namevideo_q)).all():
+        if channel in channels_map:
+            channels_map[channel]["revenue_minor"] += int(amount)
+
+    # 7. Unique paying users per channel (union of topup, plan and name-video buyers)
+    paying_union = sa.union(
         sa.select(acq.c.channel.label("channel"), TopupPurchaseRow.telegram_user_id.label("uid"))
         .select_from(acq)
-        .join(TopupPurchaseRow, TopupPurchaseRow.telegram_user_id == acq.c.uid)
-        .union(
-            sa.select(acq.c.channel.label("channel"), PlanPurchaseRow.telegram_user_id.label("uid"))
-            .select_from(acq)
-            .join(PlanPurchaseRow, PlanPurchaseRow.telegram_user_id == acq.c.uid)
+        .join(TopupPurchaseRow, TopupPurchaseRow.telegram_user_id == acq.c.uid),
+        sa.select(acq.c.channel.label("channel"), PlanPurchaseRow.telegram_user_id.label("uid"))
+        .select_from(acq)
+        .join(PlanPurchaseRow, PlanPurchaseRow.telegram_user_id == acq.c.uid),
+        sa.select(
+            acq.c.channel.label("channel"), NameVideoPurchaseRow.telegram_user_id.label("uid")
         )
-        .subquery("paying_users_subq")
-    )
+        .select_from(acq)
+        .join(NameVideoPurchaseRow, NameVideoPurchaseRow.telegram_user_id == acq.c.uid)
+        .where(namevideo_paid),
+    ).subquery("paying_users_subq")
     paying_q = sa.select(
         paying_union.c.channel,
         sa.func.count(sa.distinct(paying_union.c.uid)),

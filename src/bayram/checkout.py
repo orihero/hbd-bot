@@ -106,6 +106,10 @@ class Product(StrEnum):
 
     SINGLE = "single"
     STARTER = "starter"
+    #: One extra New Year name video (NEW_YEAR_NAME_VIDEO_SPEC §10): NOT a song credit. Sold on
+    #: the same rails, settled into ``name_video_purchases`` rather than ``topup_purchases``, and
+    #: never fulfilled by :class:`PurchaseFulfiller` (which refuses it like any non-song product).
+    NAMEVIDEO = "namevideo"
 
 
 class Plan(StrEnum):

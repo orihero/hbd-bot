@@ -45,7 +45,7 @@ from bayram.bot.callbacks import (
 from bayram.bot.draft import UI_LANGUAGE_KEY, WizardDraft, load_draft
 from bayram.bot.handlers.common import privacy_text, support_text
 from bayram.bot.i18n import language_label, translate
-from bayram.bot.keyboards import MENU_BUTTON_KEYS, main_menu_keyboard
+from bayram.bot.keyboards import MENU_BUTTON_KEYS, MenuFeatures, main_menu_keyboard
 from bayram.bot.states import Wizard
 from bayram.config import Settings
 from bayram.contracts import Genre, Language, Occasion, VoiceGender, is_ok
@@ -162,19 +162,34 @@ async def test_no_flow_in_this_product_ever_takes_the_keyboard_away(
 
 
 @pytest.mark.parametrize("language", list(Language))
-def test_the_menu_is_two_rows_of_two_in_the_declared_order(language: Language) -> None:
+@pytest.mark.parametrize(
+    ("features", "seasonal_keys"),
+    [
+        (MenuFeatures(), ()),
+        (MenuFeatures(newyear_cards=True), ("menu.newyear",)),
+        (MenuFeatures(name_videos=True), ("menu.namevideo",)),
+        (MenuFeatures(newyear_cards=True, name_videos=True), ("menu.namevideo", "menu.newyear")),
+    ],
+)
+def test_the_menu_rows_are_in_the_declared_order(
+    language: Language, features: MenuFeatures, seasonal_keys: tuple[str, ...]
+) -> None:
     """Layout is a contract, and this is the one keyboard whose layout the customer keeps.
 
-    Generate and Balance share the first row and Settings and Help the second, so the two
-    things a customer came to DO are under the thumb and the two they came to READ are not.
+    "Hide it for now" (NEW_YEAR_NAME_VIDEO_SPEC §2.13): a seasonal button is drawn only when
+    its feature is on — 🎬 name videos above 🎄 cards, each full-width on top — and with both
+    off the menu is the two rows of the song product. Below them, Generate and Balance share
+    a row and Settings and Help the last one, so the two things a customer came to DO are
+    under the thumb and the two they came to READ are not.
     ``reply_buttons`` preserves the rows for exactly this assertion: flattened, a two-by-two
     grid and a column of four are the same tuple, and the second one does not fit a phone.
 
     Parametrised over every locale because the labels are catalogue strings and a translation
-    is where an accidental fifth button or a swapped pair would arrive.
+    is where an accidental extra button or a swapped pair would arrive.
     """
     # Arrange / Act / Assert
-    assert reply_buttons(main_menu_keyboard(language)) == (
+    assert reply_buttons(main_menu_keyboard(language, features)) == (
+        *((translate(key, language),) for key in seasonal_keys),
         (translate("menu.generate", language), translate("menu.balance", language)),
         (translate("menu.settings", language), translate("menu.help", language)),
     )
@@ -195,7 +210,14 @@ def test_the_button_keys_are_the_buttons_and_the_prompt_is_not_one_of_them() -> 
     a key REMOVED here is a button that keeps being drawn and stops routing.
     """
     # Arrange / Act / Assert
-    assert MENU_BUTTON_KEYS == ("menu.generate", "menu.balance", "menu.settings", "menu.help")
+    assert MENU_BUTTON_KEYS == (
+        "menu.namevideo",
+        "menu.newyear",
+        "menu.generate",
+        "menu.balance",
+        "menu.settings",
+        "menu.help",
+    )
     assert "menu.prompt" not in MENU_BUTTON_KEYS
 
 

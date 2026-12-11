@@ -183,6 +183,8 @@ async def test_the_erasure_arms_delete_this_accounts_drafts_and_sessions(
         "web_drafts",
         "web_sessions",
         "share_links",
+        "newyear_cards",
+        "name_videos",
     ]
     assert web_erasure_arms(None) == ()
     assert isinstance(web_erasure_arms(sessions)[0], WebDraftEraser)

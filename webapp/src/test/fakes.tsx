@@ -9,7 +9,20 @@ import { vi } from "vitest";
 import type { BayramApi } from "@/api/bayram";
 import type { ApiFailure, ApiResult } from "@/api/client";
 import type { EventSourceFactory, EventSourceLike } from "@/api/events";
-import type { Catalog, Draft, Order, Payment, Session, ShareLink } from "@/api/schemas";
+import type {
+  Catalog,
+  Draft,
+  NameVideoCatalog,
+  NameVideoRender,
+  NameVideoTemplate,
+  NewYearCatalog,
+  NewYearRender,
+  NewYearStyle,
+  Order,
+  Payment,
+  Session,
+  ShareLink,
+} from "@/api/schemas";
 import { AppProvider } from "@/app/AppContext";
 import type { Platform } from "@/platform";
 
@@ -47,6 +60,7 @@ export const CATALOG: Catalog = {
   rails: ["rhmt"],
   limits: { recipientNameMaxChars: 40, noteMaxChars: 600, lyricWritesPerDraft: 5 },
   client: { telegramBotUsername: "bayram_uzbot", turnstileSiteKey: null },
+  features: { newyearCards: true, nameVideos: true },
 };
 
 export const SIGNED_OUT: Session = {
@@ -160,6 +174,170 @@ export const SHARE_LINK: ShareLink = {
   plays: 2,
 };
 
+/** The 26 New Year styles in catalogue order (NEW_YEAR_CARDS_SPEC §2.2), uz_latn/en titles only. */
+const NEWYEAR_STYLE_ROWS: readonly (readonly [string, string, string])[] = [
+  ["s01", "Bayram dasturxoni", "Festive table"],
+  ["s02", "Qishki oqshom", "Winter evening"],
+  ["s03", "Retro Toshkent", "Retro Tashkent"],
+  ["s04", "Oltin mushak", "Golden fireworks"],
+  ["s05", "Qora va oltin", "Black and gold"],
+  ["s06", "Yil almashuvi", "Year rollover"],
+  ["s07", "Oltin yozuv", "Golden script"],
+  ["s08", "Disko", "Disco"],
+  ["s09", "Archa va mandarin", "Fir and tangerines"],
+  ["s10", "2027-yil rejalari", "Plans for 2027"],
+  ["s11", "1-yanvar rejasi", "January 1st plan"],
+  ["s13", "2026 / 2027", "2026 / 2027"],
+  ["s14", "Ayozli 2027", "Frosted 2027"],
+  ["s15", "Echki yili", "Year of the Goat"],
+  ["s16", "Harakatdagi yozuv", "Kinetic type"],
+  ["s17", "Olovli echki", "Fire Goat"],
+  ["s18", "Iliq deraza", "Cozy window"],
+  ["s19", "Qirov", "Frost"],
+  ["s20", "Choy ustida tilak", "Tea toast"],
+  ["s21", "Shisha oʻyinchoq", "Glass ornament"],
+  ["s23", "Qoʻlda chizilgan", "Hand-drawn"],
+  ["s24", "Pochta markasi", "Postage stamp"],
+  ["s25", "Ar-deko", "Art deco"],
+  ["s27", "Bengal olovi", "Sparkler"],
+  ["s28", "Qorli shar", "Snow globe"],
+  ["s29", "2027 sizniki", "2027 is yours"],
+];
+
+export const NEWYEAR_STYLES: readonly NewYearStyle[] = NEWYEAR_STYLE_ROWS.map(([id, uz, en], index) => ({
+  id,
+  order: index + 1,
+  titles: { uz_latn: uz, en },
+  previewUrl: `/api/newyear/previews/${id}-v1.mp4`,
+  posterUrl: `/api/newyear/previews/${id}-v1.jpg`,
+}));
+
+/** `GET /api/newyear/cards` for a signed-in caller with 3 of 5 left today (§5.2). */
+export const NEWYEAR_CATALOG: NewYearCatalog = {
+  enabled: true,
+  free: true,
+  priceCredits: 0,
+  dailyLimit: 5,
+  remainingToday: 3,
+  resetsAt: "2026-12-08T00:00:00Z",
+  signInRequired: false,
+  previewVersion: 1,
+  styles: [...NEWYEAR_STYLES],
+};
+
+export const CARD_ID = "3c2b1a09-8f7e-4d6c-9b5a-4e3d2c1b0a99";
+
+/** A `GET /api/newyear/renders/{id}` body (§5.5); `done` carries media. */
+export function newYearRender(overrides: Partial<NewYearRender> = {}): NewYearRender {
+  return {
+    id: CARD_ID,
+    styleId: "s07",
+    status: "done",
+    failure: null,
+    media: {
+      video: {
+        url: `/m/sig/cards/${CARD_ID}/card.mp4`,
+        downloadUrl: `/m/sig/cards/${CARD_ID}/card.mp4?dl=1`,
+        mime: "video/mp4",
+        expiresInS: 3600,
+      },
+      still: {
+        url: `/m/sig/cards/${CARD_ID}/card.jpg`,
+        downloadUrl: `/m/sig/cards/${CARD_ID}/card.jpg?dl=1`,
+        mime: "image/jpeg",
+        expiresInS: 3600,
+      },
+      gif: null,
+    },
+    delivery: { deliveredAt: null, error: null },
+    expiresAt: "2027-01-06T10:00:00Z",
+    ...overrides,
+  };
+}
+
+/** The six name-video templates (NEW_YEAR_NAME_VIDEO_SPEC §2.3) as `GET /api/namevideo/templates` lists them. */
+const NAMEVIDEO_ROWS: readonly (readonly [string, string, string, readonly string[], boolean, boolean])[] = [
+  ["qorbobo", "Qorbobo tabrigi", "Grandfather Frost's greeting", ["uz", "ru"], true, true],
+  ["qorqiz", "Qorqiz tabrigi", "Snow Maiden's greeting", ["uz", "ru"], true, true],
+  ["chaqqon", "Chaqqon elf", "The nimble elf", ["uz", "ru"], false, true],
+  ["bughujon", "Bugʻujon", "Bughujon the reindeer", ["uz"], true, true],
+  ["yarim_tun", "Yarim tun", "Midnight", ["uz", "ru"], true, false],
+  ["mahalla", "Mahalla bayrami", "Mahalla party", ["ru"], true, true],
+];
+
+export const NAMEVIDEO_TEMPLATES: readonly NameVideoTemplate[] = NAMEVIDEO_ROWS.map(
+  ([id, uz, en, languages, takesPhoto, speaksName], index) => ({
+    id,
+    order: index + 1,
+    titles: { uz_latn: uz, en },
+    languages: [...languages],
+    takesPhoto,
+    speaksName,
+    previews: Object.fromEntries(
+      languages.map((lang) => [
+        lang,
+        {
+          videoUrl: `/api/namevideo/previews/${id}-v1-${lang}-1a2b3c4d.mp4`,
+          posterUrl: `/api/namevideo/previews/${id}-v1-${lang}-1a2b3c4d.jpg`,
+        },
+      ]),
+    ),
+  }),
+);
+
+/** `GET /api/namevideo/templates` for a signed-in caller with today's one free video left (§5.2). */
+export const NAMEVIDEO_CATALOG: NameVideoCatalog = {
+  enabled: true,
+  free: true,
+  priceCredits: 0,
+  dailyLimit: 1,
+  remainingToday: 1,
+  resetsAt: "2026-12-10T00:00:00Z",
+  signInRequired: false,
+  maxWaitS: 600,
+  limits: {
+    nameMaxChars: 24,
+    photoMaxBytes: 6_291_456,
+    photoTypes: ["image/jpeg", "image/png", "image/webp"],
+  },
+  templates: [...NAMEVIDEO_TEMPLATES],
+  extraPrice: { amountMinor: 500_000, amount: "5\u00a0000", currency: "UZS" },
+  paidCredits: 0,
+};
+
+export const NAMEVIDEO_ID = "7d6c5b4a-3e2f-4a1b-8c9d-0e1f2a3b4c5d";
+
+/** A `GET /api/namevideo/renders/{id}` body (§5.5); `done` carries media. */
+export function nameVideoRender(overrides: Partial<NameVideoRender> = {}): NameVideoRender {
+  return {
+    id: NAMEVIDEO_ID,
+    templateId: "qorbobo",
+    lang: "uz",
+    status: "done",
+    failure: null,
+    media: {
+      video: {
+        url: `/m/sig/namevideos/${NAMEVIDEO_ID}/video.mp4`,
+        downloadUrl: `/m/sig/namevideos/${NAMEVIDEO_ID}/video.mp4?dl=1`,
+        mime: "video/mp4",
+        expiresInS: 3600,
+      },
+      poster: {
+        url: `/m/sig/namevideos/${NAMEVIDEO_ID}/poster.jpg`,
+        downloadUrl: `/m/sig/namevideos/${NAMEVIDEO_ID}/poster.jpg?dl=1`,
+        mime: "image/jpeg",
+        expiresInS: 3600,
+      },
+      durationS: 27,
+      width: 720,
+      height: 1280,
+    },
+    delivery: { deliveredAt: null, error: null },
+    expiresAt: "2026-12-16T10:00:00Z",
+    ...overrides,
+  };
+}
+
 export type FakeApi = { [K in keyof BayramApi]: ReturnType<typeof vi.fn<BayramApi[K]>> };
 
 export function fakeApi(overrides: Partial<BayramApi> = {}): FakeApi {
@@ -183,6 +361,16 @@ export function fakeApi(overrides: Partial<BayramApi> = {}): FakeApi {
     revokeShare: () => ok(undefined),
     signInMiniApp: never,
     prepareShareMessage: never,
+    listNewYearCards: () => ok(NEWYEAR_CATALOG),
+    startNewYearCard: never,
+    getNewYearCard: never,
+    sendNewYearCardToChat: () => ok({ sent: true }),
+    listNameVideoTemplates: () => ok(NAMEVIDEO_CATALOG),
+    startNameVideo: never,
+    getNameVideo: never,
+    sendNameVideoToChat: () => ok({ sent: true }),
+    getNameVideoPurchase: never,
+    payNameVideo: never,
     ...overrides,
   };
   const api = {} as Record<string, unknown>;

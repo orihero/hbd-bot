@@ -69,6 +69,13 @@ export function OrderPage({ paymentRef, pollMs = PAYMENT_POLL_MS }: OrderPagePro
         return;
       }
       const payment = result.data;
+      const purchaseId = payment.nameVideoPurchaseId ?? null;
+      if (purchaseId !== null) {
+        // A paid extra name video, not a song: its own page follows the purchase (§10.6).
+        done = true;
+        navigate(PATHS.namevideoPurchase(purchaseId), { replace: true });
+        return;
+      }
       setPoll({ kind: "payment", payment });
       if (payment.isPaid && !wasPaid) {
         wasPaid = true;

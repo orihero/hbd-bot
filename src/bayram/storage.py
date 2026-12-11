@@ -37,7 +37,8 @@ import stat as stat_module
 import tempfile
 from collections.abc import AsyncIterator
 from pathlib import Path
-from typing import IO, Final
+from typing import IO, Final, Literal
+from uuid import UUID
 
 from bayram.contracts import Err, Result, StoredObject, err, ok
 from bayram.errors import NotFoundError, StorageError, ValidationError
@@ -48,6 +49,11 @@ __all__ = [
     "STORAGE_BACKEND_NAME",
     "RANGE_CHUNK_BYTES",
     "archive_key",
+    "card_key",
+    "CardFilename",
+    "namevideo_key",
+    "NameVideoFilename",
+    "NAMEVIDEO_KEY_PREFIX",
 ]
 
 _LOG = get_logger(__name__)
@@ -82,6 +88,36 @@ def archive_key(order_id: object, filename: str) -> str:
     class, so it survives ``LocalFileStorage`` being replaced by an S3 backend.
     """
     return f"orders/{order_id}/{filename}"
+
+
+#: The three files a New Year card render produces (NEW_YEAR_CARDS_SPEC §3.1).
+type CardFilename = Literal["card.mp4", "card.jpg", "card.gif"]
+
+
+def card_key(card_id: UUID, filename: CardFilename) -> str:
+    """The ONE spelling of a New Year card's object key: ``cards/{card_id}/{filename}``.
+
+    Written by the worker's card job, recorded on the ``newyear_cards`` row, deleted by the
+    retention pass and signed by ``bayram.media_urls`` — four call sites that must agree byte
+    for byte, for :func:`archive_key`'s reason (NEW_YEAR_CARDS_SPEC §3.1).
+    """
+    return f"cards/{card_id}/{filename}"
+
+
+#: The three files a name-video render produces (NEW_YEAR_NAME_VIDEO_SPEC §3.1).
+type NameVideoFilename = Literal["video.mp4", "poster.jpg", "thumb.jpg"]
+#: The storage folder of every name-video media row.
+NAMEVIDEO_KEY_PREFIX: Final[str] = "namevideos"
+
+
+def namevideo_key(media_id: UUID, filename: NameVideoFilename) -> str:
+    """The ONE spelling of a name-video object key: ``namevideos/{media_id}/{filename}``.
+
+    Keyed by the MEDIA row (not the request): a shared name-only render serves many requests
+    from one folder. Written by the worker job, recorded on ``name_video_media``, deleted by
+    the retention pass and signed by ``bayram.media_urls`` (NEW_YEAR_NAME_VIDEO_SPEC §3.1).
+    """
+    return f"{NAMEVIDEO_KEY_PREFIX}/{media_id}/{filename}"
 
 
 def _invalid_key(key: str, reason: str) -> Err:

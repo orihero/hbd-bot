@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import type { BayramApi } from "@/api/bayram";
 import type { EventSourceFactory } from "@/api/events";
@@ -9,6 +9,8 @@ import { Header } from "@/components/Header";
 import { LoginReturn } from "@/features/auth/LoginReturn";
 import { Checkout } from "@/features/checkout/Checkout";
 import { MiniAppHome } from "@/features/home/MiniAppHome";
+import { NameVideos } from "@/features/namevideo/NameVideos";
+import { NewYearCards } from "@/features/newyear/NewYearCards";
 import { type LandingStart, Landing } from "@/features/landing/Landing";
 import { LegalPage } from "@/features/legal/LegalPage";
 import { Library } from "@/features/library/Library";
@@ -28,7 +30,9 @@ export interface AppProps {
 /**
  * Answer the Mini App's `startapp` once per tab (platform/launch.ts): `o_<ref>` is the order
  * page (where Rahmat's return lands), `new_<occasion>` the wizard with an occasion the
- * catalog offers, `ref_<code>` is only kept for later attribution.
+ * catalog offers, `ny`/`ny_<style>` the New Year cards (NEW_YEAR_CARDS_SPEC §6.1),
+ * `nv`/`nv_<template>` the name videos (NEW_YEAR_NAME_VIDEO_SPEC §6.1), and `ref_<code>` is
+ * only kept for later attribution.
  */
 function useLaunch(startWizard: (start: LandingStart) => void): void {
   const { platform, catalog } = useApp();
@@ -46,10 +50,29 @@ function useLaunch(startWizard: (start: LandingStart) => void): void {
     if (launch !== null) launchHandledStore.set(launch);
     if (start.kind === "order") navigate(PATHS.order(start.ref), { replace: true });
     else if (start.kind === "ref") referralStore.set(start.code);
-    else if (catalog?.occasions.includes(start.occasion) === true) {
+    else if (start.kind === "newyear") {
+      const path = start.styleId === undefined ? PATHS.newyear : PATHS.newyearStyle(start.styleId);
+      navigate(path, { replace: true });
+    } else if (start.kind === "namevideo") {
+      const path =
+        start.templateId === undefined ? PATHS.namevideo : PATHS.namevideoTemplate(start.templateId);
+      navigate(path, { replace: true });
+    } else if (catalog?.occasions.includes(start.occasion) === true) {
       startWizard({ occasion: start.occasion, recipientName: "" });
     }
   }, [platform, catalog, startWizard]);
+}
+
+/**
+ * A retired path kept alive: replace it with `to`, carrying the query string and hash over
+ * unchanged (`/ismli-video?p=<id>` → `/yangi-yil?p=<id>`). Replace, not push, so Back never
+ * returns to the old address. A layout effect, so the old path never paints.
+ */
+function Redirect({ to }: { readonly to: string }) {
+  useLayoutEffect(() => {
+    navigate(to + window.location.search + window.location.hash, { replace: true });
+  }, [to]);
+  return null;
 }
 
 /** The route switch (router.tsx). The landing's try-it answers ride in memory to the wizard. */
@@ -90,6 +113,23 @@ function Routes() {
       return <LegalPage kind="terms" />;
     case "privacy":
       return <LegalPage kind="privacy" />;
+    case "newyear":
+      // Header renders nothing in Telegram, so one element serves both surfaces.
+      return (
+        <>
+          <Header />
+          <NewYearCards />
+        </>
+      );
+    case "namevideo":
+      return (
+        <>
+          <Header />
+          <NameVideos />
+        </>
+      );
+    case "namevideoLegacy":
+      return <Redirect to={PATHS.namevideo} />;
   }
 }
 

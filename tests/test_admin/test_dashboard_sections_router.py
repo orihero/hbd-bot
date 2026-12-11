@@ -55,6 +55,7 @@ from bayram.contracts import (
 from bayram.db.enums import AdminRole, CreditEntryKind, CreditReason, PlanKind, TopupKind
 from bayram.db.models.bot_membership_event import BotMembershipEventRow
 from bayram.db.models.credit_ledger import CreditLedgerRow
+from bayram.db.models.name_video_purchase import NameVideoPurchaseRow
 from bayram.db.models.order import OrderRow
 from bayram.db.models.plan_purchase import PlanPurchaseRow
 from bayram.db.models.topup_purchase import TopupPurchaseRow
@@ -233,6 +234,42 @@ async def seed_topup_grant(
             idempotency_key=key,
             actor="checkout",
             created_at=created_at,
+        )
+    )
+    await session.flush()
+
+
+#: The paid-extra price of a New Year name video (NEW_YEAR_NAME_VIDEO_SPEC §10): 5 000 soʻm.
+FIVE_THOUSAND_SOM: Final[int] = 500_000
+
+
+async def seed_name_video_purchase(
+    session: AsyncSession,
+    *,
+    state: str,
+    paid_at: datetime | None = DAY_ONE,
+    amount_minor: int = FIVE_THOUSAND_SOM,
+    provider: str = "rhmt",
+) -> None:
+    """One ``name_video_purchases`` row. ``paid_key`` is set exactly when money was taken."""
+    is_sold = state in ("paid", "used", "credit")
+    session.add(
+        NameVideoPurchaseRow(
+            id=uuid4(),
+            owner_key=f"tg:{TELEGRAM_ID}",
+            telegram_user_id=TELEGRAM_ID,
+            channel="web",
+            has_photo=False,
+            state=state,
+            amount_minor=amount_minor,
+            currency="UZS",
+            valid_until=DAY_ONE + timedelta(hours=1),
+            paid_key=f"namevideo:{uuid4()}:rhmt" if is_sold else None,
+            paid_at=paid_at if is_sold else None,
+            provider=provider if is_sold else None,
+            reference="rhmt-ref" if is_sold else None,
+            created_at=DAY_ONE - timedelta(minutes=5),
+            updated_at=DAY_ONE,
         )
     )
     await session.flush()
@@ -982,6 +1019,63 @@ async def test_a_zero_priced_sale_is_a_recorded_sale_and_not_an_unpriced_one(
     # Assert
     assert body["unpricedTopups"]["unpriced"] == 0
     assert body["revenue"][0]["amountMinor"] == 0
+
+
+async def test_name_video_sales_are_revenue_in_their_own_book_and_credits_count(
+    container: AdminContainer, client: httpx.AsyncClient
+) -> None:
+    # Arrange — one song top-up beside five name-video rows: paid, used and credit took money
+    # (a credit is a payment kept for the next video, still revenue); awaiting and expired are
+    # offers nobody paid for and must never be counted.
+    async with container.session_factory.begin() as session:
+        await seed_topup(session)
+        for state in ("paid", "used", "credit", "awaiting", "expired"):
+            await seed_name_video_purchase(session, state=state)
+    await signed_in(container, client)
+
+    # Act
+    body = (await client.get(FINANCE_PATH)).json()
+
+    # Assert — its own row, never folded into the song top-ups.
+    by_source = {row["source"]: row for row in body["revenue"]}
+    assert set(by_source) == {"topup", "namevideo"}
+    video = by_source["namevideo"]
+    assert video["product"] == "namevideo"
+    assert video["sales"] == 3
+    assert video["amountMinor"] == 3 * FIVE_THOUSAND_SOM
+    assert video["provider"] == "rhmt"
+    assert video["isStubRail"] is False
+    assert sum(row["amountMinor"] for row in body["revenue"]) == (
+        SEVEN_THOUSAND_SOM + 3 * FIVE_THOUSAND_SOM
+    )
+
+
+async def test_name_video_revenue_is_windowed_on_when_the_money_landed(
+    container: AdminContainer, client: httpx.AsyncClient
+) -> None:
+    # Arrange — offered on day one, paid on day three: the sale belongs to day three.
+    async with container.session_factory.begin() as session:
+        await seed_name_video_purchase(session, state="used", paid_at=DAY_THREE)
+    await signed_in(container, client)
+
+    # Act
+    day_one = (
+        await client.get(FINANCE_PATH, params=_window(DAY_ONE, DAY_ONE + timedelta(days=1)))
+    ).json()
+    day_three = (
+        await client.get(FINANCE_PATH, params=_window(DAY_THREE, DAY_THREE + timedelta(days=1)))
+    ).json()
+    series = (
+        await client.get(SERIES_PATH, params=_window(DAY_ONE, DAY_THREE + timedelta(days=1)))
+    ).json()
+
+    # Assert
+    assert day_one["revenue"] == []
+    assert [row["source"] for row in day_three["revenue"]] == ["namevideo"]
+    assert [(p["source"], p["amountMinor"]) for p in series["revenue"]] == [
+        ("namevideo", FIVE_THOUSAND_SOM)
+    ]
+    assert series["revenue"][0]["startedAt"].startswith(DAY_THREE.date().isoformat())
 
 
 async def test_a_fake_provider_run_is_excluded_from_spend_and_reported_as_excluded(

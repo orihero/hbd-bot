@@ -398,3 +398,44 @@
 .footerLinks a {
   color: var(--color-text-muted);
 }
+
+/* The New Year cards teaser (NEW_YEAR_CARDS_SPEC §6.1): every style as a playing 4:5 preview. */
+.newyearPosters {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+  margin: var(--space-4) 0;
+  padding: 0;
+  list-style: none;
+}
+
+@media (min-width: 760px) {
+  .newyearPosters {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.newyearCta {
+  display: inline-flex;
+  align-items: center;
+  padding-inline: var(--space-6);
+  text-decoration: none;
+}
+
+/* NEW_YEAR_NAME_VIDEO_SPEC §6.1: three 9:16 posters above the cards section. */
+.namevideoPosters {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4) var(--space-3);
+  margin: var(--space-4) 0;
+  padding: 0;
+  list-style: none;
+  max-width: 900px;
+}
+
+/* Every template as a playing preview (owner, 2026-12-09): 2 columns on phones, 3 on desktop. */
+@media (min-width: 760px) {
+  .namevideoPosters {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}

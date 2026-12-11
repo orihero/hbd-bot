@@ -22,7 +22,8 @@ runs inside the request's own transaction, and by never fanning a 1:N relation i
 column — see :func:`list_intents`.
 
 **NOTHING HERE SUMS ``amount_minor`` ACROSS INTENTS.** ``routers/dashboard.py::finance``
-already concatenates ``plan_revenue_totals`` and ``topup_revenue_totals`` into the one revenue
+already concatenates ``plan_revenue_totals``, ``topup_revenue_totals`` and
+``namevideo_revenue_totals`` into the one revenue
 rollup this panel has. A second, differently-computed money figure on a payments screen — for
 instance one that excluded sandbox intents by joining receipts back to ``is_sandbox`` — would
 be a revenue-shaped number free to disagree with it, and the first person to notice the two

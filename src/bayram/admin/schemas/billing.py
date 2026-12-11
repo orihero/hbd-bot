@@ -961,6 +961,9 @@ class LifelineNote(StrEnum):
     BUYER_ERASED = "buyer_erased"
     #: A plan sale mints songs as they are used, so it writes no credit grant at purchase.
     PLAN_GRANTS_NOTHING = "plan_grants_nothing"
+    #: A paid New Year name video (NEW_YEAR_NAME_VIDEO_SPEC §10) is not a song credit: the
+    #: payment marks its ``name_video_purchases`` row paid (or a video credit), never the ledger.
+    NAME_VIDEO_GRANTS_NOTHING = "name_video_grants_nothing"
     #: This payment never settled, so nothing downstream of it was ever going to happen.
     NOT_SETTLED = "not_settled"
     #: The confirmation went out, and ``at`` says when.
@@ -1028,6 +1031,7 @@ def build_lifeline(
         PaymentIntentState.EXPIRED.value,
     }
     is_plan = intent.product == IntentProduct.STARTER.value
+    is_name_video = intent.product == IntentProduct.NAMEVIDEO.value
     buyer_erased = intent.telegram_user_id is None
     by_operator = settle_source_of(intent.settle_note) is SettleSource.OPERATOR
     opened_at = min((row.payme_time for row in transactions), default=None)
@@ -1064,6 +1068,7 @@ def build_lifeline(
             _grant_step(
                 grants=grants,
                 is_plan=is_plan,
+                is_name_video=is_name_video,
                 is_paid=is_paid,
                 buyer_erased=buyer_erased,
                 is_terminal_unpaid=is_terminal_unpaid,
@@ -1169,6 +1174,7 @@ def _grant_step(
     *,
     grants: tuple[PaymentGrant, ...],
     is_plan: bool,
+    is_name_video: bool = False,
     is_paid: bool,
     buyer_erased: bool,
     is_terminal_unpaid: bool,
@@ -1187,6 +1193,13 @@ def _grant_step(
             LifelineStep.CREDIT_GRANTED,
             LifelineStatus.NOT_APPLICABLE,
             note=LifelineNote.PLAN_GRANTS_NOTHING,
+        )
+    if is_name_video:
+        # Structural, like the plan: a name video never writes a song credit, in any state.
+        return _step(
+            LifelineStep.CREDIT_GRANTED,
+            LifelineStatus.NOT_APPLICABLE,
+            note=LifelineNote.NAME_VIDEO_GRANTS_NOTHING,
         )
     if is_paid and buyer_erased:
         return _step(
@@ -1254,6 +1267,9 @@ class ChainStopKind(StrEnum):
 
     SINGLE_SONG = "single_song"
     PLAN = "plan"
+    #: A paid New Year name video: the payment buys one video (or a credit for the next one),
+    #: never a song, so "did it become a song?" does not apply.
+    NAME_VIDEO = "name_video"
 
 
 class ChainStopView(ApiModel):
@@ -1277,6 +1293,13 @@ class ChainStopView(ApiModel):
 
 def to_chain_stop_view(detail: IntentDetail, *, receipt: PaymentReceipt | None) -> ChainStopView:
     """The consumption figures come from the RECEIPT, which is the row that counts them."""
+    if detail.product == IntentProduct.NAMEVIDEO.value:
+        return ChainStopView(
+            kind=ChainStopKind.NAME_VIDEO,
+            songs_used=None,
+            songs_included=None,
+            plan_ends_at=None,
+        )
     if detail.product != IntentProduct.STARTER.value:
         return ChainStopView(
             kind=ChainStopKind.SINGLE_SONG,

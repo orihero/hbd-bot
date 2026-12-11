@@ -503,6 +503,94 @@ that window: `/opt/hbd/venv/bin/python -V` is **3.12.3**, from `/usr/bin/python3
 > the line this section dismisses as doing "nothing on this path" is the line doing all the work
 > on the deployed path. See §5.
 
+### 3.1 The New Year cards release (revision `0046`) — a MANDATORY host step before `bayram-release`
+
+`NEW_YEAR_CARDS_SPEC §2.7`. The release that carries New Year cards adds **`numpy>=2.1,<3`**, the
+first new runtime dependency since `--no-deps` releases began. `deploy/bayram-release` installs the
+wheel with `pip install --force-reinstall --no-deps` and then runs `pip check` — **after** the
+migration beat. A wheel that needs numpy on a venv without it fails `pip check` with the database
+already at `0046`. So, on the host, **before** `bayram-release`, run and verify:
+
+```bash
+/srv/bayram/.venv/bin/pip install 'numpy>=2.1,<3' && /srv/bayram/.venv/bin/pip check
+```
+
+Both must succeed. Skipping this aborts the release after the migration. (`0046` is additive —
+two new tables, no change to an existing one — so rc8 code runs unchanged against it and a
+rollback of the wheel alone is safe; `alembic downgrade 0045` drops both tables and every card
+name in them.)
+
+**Cards ship OFF** (`BAYRAM_NEWYEAR_CARDS_ENABLED=false`). Enable them only after this check passes
+on the host:
+
+```bash
+ffmpeg -hide_banner -encoders | grep libx264
+```
+
+Even if it is skipped, a host without libx264 only keeps cards dark: the bot and the worker run
+`probe_libx264` once at boot, log `ffmpeg has no libx264 encoder; New Year cards stay off` at
+ERROR, and keep selling songs. When enabling, set the six `BAYRAM_NEWYEAR_*` domain variables in
+**both** `bot.env` and `webapi.env` (see `docs/deployment/02-configuration.md`, "New Year cards"),
+then restart the bot, the worker and the web API.
+
+### 3.2 The New Year name-video release (revision `0047`)
+
+`NEW_YEAR_NAME_VIDEO_SPEC §2.5, §9 R1`. `0047` is **additive** (three new tables:
+`name_video_media`, `name_videos`, `name_video_budgets`; nothing existing is touched), so the
+previous wheel runs unchanged against it and `alembic downgrade 0046` drops the three tables with
+every name and photo in them (files under `namevideos/` in storage are left; remove by hand on a
+permanent rollback). **The feature ships OFF** (`BAYRAM_NAMEVIDEO_ENABLED=false`) and is invisible
+when off; the release itself needs no host step. Before switching it on, in this order:
+
+1. **Assets.** The masters are built on the Mac (never on the host: a rebuild there re-synthesises
+   the fixed voice lines, paid). Copy the whole engine root, ≈ 220 MB:
+
+   ```bash
+   rsync -a --delete --exclude out/ --exclude tts-probe/ \
+     /path/to/var/newyear/ bayram-host:/srv/bayram/var/newyear/
+   chown -R bayram:bayram /srv/bayram/var/newyear
+   ```
+
+   The worker needs it read-write (TTS cache, scratch); the bot and the web API read it
+   (previews, offer). `/srv/bayram/var` is already `ReadWritePaths` for bot and worker.
+2. **Env, mirrored.** Set `BAYRAM_NAMEVIDEO_ROOT=/srv/bayram/var/newyear` in **both** `bot.env`
+   and `webapi.env`, together with any other `BAYRAM_NAMEVIDEO_*` domain variable you change (see
+   `docs/deployment/02-configuration.md`, "New Year name videos"). In `bot.env` only (worker): set
+   `BAYRAM_NAMEVIDEO_TTS_API_KEY=<key1>,<key2>` (keys from **different** Google Cloud projects)
+   and `BAYRAM_NAMEVIDEO_TTS_CACHE_DAYS=30`.
+3. **Optional face crop.** Without OpenCV a photo is centre-cropped instead of face-cropped:
+
+   ```bash
+   /srv/bayram/.venv/bin/pip install 'opencv-python-headless>=4.10,<5' && /srv/bayram/.venv/bin/pip check
+   ```
+
+   (the wheel's `newyear` extra; `--no-deps` releases never install it on their own, and a later
+   `--force-reinstall --no-deps` keeps it.)
+4. **Preflight**, as the service user — every template must say `"offered": true` with no
+   problems:
+
+   ```bash
+   sudo -u bayram env BAYRAM_ENV_FILE=/etc/bayram/bot.env \
+     /srv/bayram/.venv/bin/python -m bayram.namevideo.preflight --root /srv/bayram/var/newyear --json
+   ```
+
+   The worker runs the same check at every boot and logs `namevideo.preflight` (INFO, the offered
+   ids) and one `namevideo.preflight.problem` ERROR per problem.
+5. **Spoken previews, once** (12 paid TTS calls for 6 templates × 2 languages, each then cached):
+
+   ```bash
+   sudo -u bayram env BAYRAM_GEMINI_TTS_API_KEYS=<key1>,<key2> \
+     /srv/bayram/.venv/bin/python -m bayram.namevideo.previews --root /srv/bayram/var/newyear --speak
+   ```
+
+   then eyeball the `--sheet` contact sheets (the CTA band must cover no name or face).
+6. **Switch on**: `BAYRAM_NAMEVIDEO_ENABLED=true` in **both** files; restart the bot, the worker
+   and the web API. A missing step above only keeps the feature (or one template) dark: songs are
+   never affected.
+
+Watch `namevideo.tts_fallback` lines per day (a video whose name was not spoken: quota or outage),
+`namevideo.photo_leak` (must never appear) and the backlog on 31 December.
+
 ---
 
 ## 4. Migrations

@@ -1,7 +1,9 @@
 /**
- * A deliberately small history router: the SPA has nine routes and no nested layouts, so a
+ * A deliberately small history router: the SPA has eleven routes and no nested layouts, so a
  * dependency would buy nothing. Paths are Uzbek, as the product is (`/yangi`, `/tolov`,
- * `/qoshiqlarim`); the return page `/o/<ref>` is the server's (`return_url_for(WEB, ref)`).
+ * `/qoshiqlarim`, `/tabriknomalar`, `/yangi-yil`); the return page `/o/<ref>` is the
+ * server's (`return_url_for(WEB, ref)`). The name videos' first path, `/ismli-video`, is kept
+ * as a client-side redirect to `/yangi-yil` (query string preserved) so old links still land.
  *
  * The browser's Back button works everywhere — it is the web's stand-in for Telegram's
  * BackButton (platform/web.ts).
@@ -62,7 +64,11 @@ export type Route =
   | { readonly name: "song"; readonly orderId: string }
   | { readonly name: "library" }
   | { readonly name: "terms" }
-  | { readonly name: "privacy" };
+  | { readonly name: "privacy" }
+  | { readonly name: "newyear" }
+  | { readonly name: "namevideo" }
+  /** The retired `/ismli-video`: App.tsx replaces it with `/yangi-yil`, query string kept. */
+  | { readonly name: "namevideoLegacy" };
 
 export const PATHS = {
   landing: "/",
@@ -77,6 +83,18 @@ export const PATHS = {
   newSong: "/yangi?step=1&new=1",
   terms: "/shartlar",
   privacy: "/maxfiylik",
+  /** New Year cards (NEW_YEAR_CARDS_SPEC §6.1); the bot's web_app button opens it directly. */
+  newyear: "/tabriknomalar",
+  /** The gallery with one card preselected (a `ny_<style>` launch). */
+  newyearStyle: (styleId: string) => `/tabriknomalar?style=${encodeURIComponent(styleId)}`,
+  /** New Year name videos (NEW_YEAR_NAME_VIDEO_SPEC §6.1); the bot's web_app button opens it directly. */
+  namevideo: "/yangi-yil",
+  /** The feature's first path (owner, 2026-12-09: no "Ismli"); redirects to `namevideo`. */
+  namevideoLegacy: "/ismli-video",
+  /** The gallery with one template preselected (an `nv_<template>` launch). */
+  namevideoTemplate: (templateId: string) => `/yangi-yil?t=${encodeURIComponent(templateId)}`,
+  /** Back from paying for an extra name video (NEW_YEAR_NAME_VIDEO_SPEC §10.6). */
+  namevideoPurchase: (purchaseId: string) => `/yangi-yil?p=${encodeURIComponent(purchaseId)}`,
 } as const;
 
 export function matchRoute(pathname: string): Route {
@@ -87,6 +105,9 @@ export function matchRoute(pathname: string): Route {
   if (path === PATHS.library) return { name: "library" };
   if (path === PATHS.terms) return { name: "terms" };
   if (path === PATHS.privacy) return { name: "privacy" };
+  if (path === PATHS.newyear) return { name: "newyear" };
+  if (path === PATHS.namevideo) return { name: "namevideo" };
+  if (path === PATHS.namevideoLegacy) return { name: "namevideoLegacy" };
   const order = /^\/o\/([A-Za-z0-9_-]{1,62})$/.exec(path);
   if (order?.[1] !== undefined) return { name: "order", ref: order[1] };
   const song = /^\/qoshiq\/([0-9a-fA-F-]{36})$/.exec(path);

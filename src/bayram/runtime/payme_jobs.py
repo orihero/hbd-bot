@@ -95,6 +95,7 @@ from bayram.db.credit_sql import verify_balances
 from bayram.db.payme import SqlPaymeLedger
 from bayram.errors import PipelineError
 from bayram.logging import get_logger
+from bayram.namevideo.paid import PaidStart
 from bayram.payme.ports import PaymeLedger, SettlementCounts
 from bayram.payme.protocol import PaymeState
 from bayram.payme.rules import DEFAULT_TRANSACTION_TIMEOUT_MS
@@ -216,6 +217,9 @@ PAID_LATE_PLAN_KEY: Final[str] = "checkout.paid_late_plan"
 #: song ready and spending it in the same breath is the support ticket ``_announcement``'s
 #: docstring warns about. The keyboard under it is ``None``; see :func:`_announcement_keyboard`.
 PAID_LATE_RESUMING_KEY: Final[str] = "checkout.paid_late_resuming"
+#: A paid extra name video was started / was kept as a credit (NEW_YEAR_NAME_VIDEO_SPEC §10.4).
+NAMEVIDEO_PAID_STARTED_KEY: Final[str] = "namevideo.paid_started"
+NAMEVIDEO_PAID_CREDIT_KEY: Final[str] = "namevideo.paid_credit"
 
 
 def payment_notify_job_id(public_ref: str) -> str:
@@ -546,6 +550,11 @@ async def notify_payment_settled(ctx: Mapping[str, Any], public_ref: str) -> Non
     telegram_user_id = _announceable_buyer(intent)
     if telegram_user_id is None:
         return
+    if intent.product is Product.NAMEVIDEO:
+        # A name video, not a song: no draft, no credit, no D17 resume. Start the stored
+        # request, THEN tell the buyer (NEW_YEAR_NAME_VIDEO_SPEC §10.4).
+        await _namevideo_settled(ctx, bot, ledger, container, intent, telegram_user_id)
+        return
 
     # SETTLE has already happened, in the rail's own process. What remains is RENDER and
     # NOTIFY, and their order is the surface's (``DECISIONS.md D17``; the module docstring of
@@ -572,6 +581,51 @@ async def notify_payment_settled(ctx: Mapping[str, Any], public_ref: str) -> Non
         await _notify_then_render(settlement)
     else:
         await _render_then_notify(settlement)
+
+
+async def _namevideo_settled(
+    ctx: Mapping[str, Any],
+    bot: Bot,
+    ledger: PaymeLedger,
+    container: AppContainer,
+    intent: PaymentIntent,
+    telegram_user_id: int,
+) -> None:
+    """RENDER, then NOTIFY, for every channel (§10.4). A ``RETRY`` (the buyer has another video
+    in flight, or the database answered Err) leaves ``notified_at`` NULL, so the job's ladder
+    and then the payment sweep come back; the claim inside makes every retry start nothing twice.
+    """
+    from bayram.runtime.namevideo_payment import start_paid_name_video
+
+    settled = await start_paid_name_video(ctx, container, intent)
+    outcome = settled.result.outcome
+    if outcome is PaidStart.RETRY:
+        _retry_or_give_up(ctx, public_ref=intent.public_ref, reason="namevideo_not_started")
+        return
+    language = settled.language or parse_language(intent.language)
+    if outcome in (PaidStart.STARTED, PaidStart.ALREADY_STARTED):
+        text = translate(NAMEVIDEO_PAID_STARTED_KEY, language)
+    elif outcome is PaidStart.CREDIT:
+        text = translate(NAMEVIDEO_PAID_CREDIT_KEY, language)
+    else:
+        # No purchase row answers the payment (logged at ERROR by the caller): the money is on
+        # the intent for an operator; tell the buyer it landed and stop the sweep's loop.
+        text = translate(NAMEVIDEO_PAID_CREDIT_KEY, language)
+    is_sent = await _send(
+        bot,
+        ledger,
+        ctx,
+        chat_id=telegram_user_id,
+        text=text,
+        public_ref=intent.public_ref,
+        markup=None,
+        is_best_effort=True,
+    )
+    if not is_sent:
+        return
+    stamped = await ledger.mark_notified(public_ref=intent.public_ref, now=utc_now())
+    if is_err(stamped):
+        _LOG.error("the notification was sent but not stamped", extra=stamped.error.to_log_dict())
 
 
 @dataclass(frozen=True, slots=True)

@@ -756,16 +756,142 @@ CATALOGUE: Final[dict[str, str]] = {
         "Please write details on how the name should be spelled or pronounced:"
     ),
     "support.reason.disliked_prompt": (
-        "⚠️ [Did not like the song]\n"
-        "Please describe what you didn't like (music, lyrics, voice):"
+        "⚠️ [Did not like the song]\nPlease describe what you didn't like (music, lyrics, voice):"
     ),
     "support.reason.not_received_prompt": (
         "⚠️ [Did not receive my song]\n"
         "Please describe the issue (when you ordered, payment method, what wasn't delivered):"
     ),
-    "support.reason.other_prompt": (
-        "⚠️ [Other]\n"
-        "Please describe what went wrong in detail:"
+    "support.reason.other_prompt": ("⚠️ [Other]\nPlease describe what went wrong in detail:"),
+    # -- New Year cards: what the worker's delivery renders (NEW_YEAR_CARDS_SPEC §4.6) --
+    "newyear.rendering": "🎨 Drawing your card… about half a minute.",
+    "newyear.ready_caption": "{title}: for {name} 🎄",
+    "newyear.after": "Your card for {name} is ready. Forward it, or make another one.",
+    "newyear.failed": (
+        "Something went wrong while drawing. It did not count toward your daily limit. Try again."
     ),
+    "newyear.unavailable": "Cards are taking a short break. Please come back later.",
+    "button.newyear_retry": "🔁 Try again",
+    "button.newyear_another": "🎄 Another card",
+    "button.newyear_close": "⬅️ Menu",
+    # -- New Year cards: the bot's carousel and name steps (NEW_YEAR_CARDS_SPEC §4.7) --
+    "menu.newyear": "🎄 New Year cards",
+    "newyear.carousel.caption": "<b>{title}</b>  ·  {position}/{total}\n{hint}",
+    "newyear.carousel.hint": "Flip with ◀️ ▶️ and pick the card you like. It's free.",
+    "button.newyear_prev": "◀️",
+    "button.newyear_next": "▶️",
+    "button.newyear_pick": "✅ This one",
+    "button.newyear_all": "🌐 See all cards",
+    "button.newyear_back_to_cards": "⬅️ Back to cards",
+    "newyear.ask_name": (
+        "<b>{title}</b>\nWho is the card for? Type the name exactly as it should appear, e.g. "
+        "<i>Kamola</i> or <i>Bobur aka</i>."
+    ),
+    "newyear.ask_sender": "Sign the card? Type your name (e.g. <i>Aziz</i>) or press Skip.",
+    "button.newyear_skip_sender": "⏭️ Skip",
+    "newyear.name_refused.empty": "Please type a name.",
+    "newyear.name_refused.too_short": "That is too short: at least 2 letters, please.",
+    "newyear.name_refused.too_long": "That is too long: 24 characters at most.",
+    "newyear.name_refused.too_many_words": "Four words at most, please.",
+    "newyear.name_refused.bad_chars": "Only letters, please: no digits, emoji or symbols.",
+    "newyear.name_refused.mixed_script": (
+        "Please do not mix Latin and Cyrillic letters in one word."
+    ),
+    "newyear.name_refused.link": "Please type a name, not a link or a username.",
+    "newyear.name_refused.not_allowed": "That word cannot go on a card. Please type another name.",
+    "newyear.type_letters": "Please type the name as text.",
+    "newyear.cap_reached": (
+        "You've made {limit} cards today. New ones unlock at {time} (Tashkent time)."
+    ),
+    "newyear.busy": "Your previous card is still being drawn. One moment.",
+    "newyear.just_sent": "This card was sent a moment ago: it is in the chat above. 🎄",
+    "newyear.queue_full": "Lots of cards are being drawn right now. Please try again in a minute.",
+    "newyear.gone": "That card is no longer available. Here are the others.",
+    # -- New Year name videos: the keys the worker's delivery renders
+    # (NEW_YEAR_NAME_VIDEO_SPEC §2.12, §4.7; CORE-PLATFORM, handed to BOT) --
+    "namevideo.after": "The video for {name} is ready! Forward it to them. 🎄",
+    "namevideo.failed": (
+        "Something went wrong while making the video. Nothing was used up. Try again."
+    ),
+    "namevideo.failed.name": (
+        "This name does not fit this video. Try a shorter spelling or another video. "
+        "Your free video was not used."
+    ),
+    "namevideo.failed.photo": (
+        "I couldn't use that photo. Try another photo or skip it. Your free video was not used."
+    ),
+    "namevideo.unavailable": "New Year greetings are taking a short break. Please come back later.",
+    "button.namevideo_another": "🎬 Another video",
+    "button.namevideo_retry": "🔁 Try again",
+    "button.namevideo_close": "⬅️ Menu",
+    # -- New Year name videos: the bot's carousel, language, name and photo steps
+    # (NEW_YEAR_NAME_VIDEO_SPEC §4.7) --
+    "menu.namevideo": "🎆 New Year greetings ✨",
+    "namevideo.carousel.caption": "<b>{title}</b>  ·  {position}/{total}\n{hint}",
+    "namevideo.carousel.hint": (
+        "A video greeting with the name drawn and spoken. Pick one — it's free."
+    ),
+    "namevideo.carousel.hint_drawn": (
+        "A video greeting with the name written in it. Pick one — it's free."
+    ),
+    "namevideo.carousel.hint_photo": "📷 You can add a photo too.",
+    "button.namevideo_prev": "◀️",
+    "button.namevideo_next": "▶️",
+    "button.namevideo_pick": "✅ This one",
+    "button.namevideo_all": "🌐 All videos",
+    "button.namevideo_back": "⬅️ Back to videos",
+    "namevideo.ask_lang": "<b>{title}</b>\nWhich language should the video speak?",
+    "button.namevideo_lang_uz": "🇺🇿 Oʻzbekcha",
+    "button.namevideo_lang_ru": "🇷🇺 Русский",
+    "namevideo.ask_name": (
+        "<b>{title}</b>\nWho is the video for? Type the name as it should appear and be spoken, "
+        "e.g. <i>Kamola</i> or <i>Bobur aka</i>."
+    ),
+    "namevideo.ask_photo": (
+        "Add a photo of {name}? Send one photo with the face clearly visible, or press Skip."
+    ),
+    "button.namevideo_skip_photo": "⏭️ Skip",
+    "namevideo.send_photo_or_skip": "Please send a photo, or press Skip.",
+    "namevideo.photo_send_as_photo": "Please send it as a photo, not as a file — or press Skip.",
+    "namevideo.photo_too_large": (
+        "That file is too big (max 6 MB). Send a smaller photo or press Skip."
+    ),
+    "namevideo.photo_failed": "I couldn't read that photo. Send another one or press Skip.",
+    "namevideo.name_refused.empty": "Please type a name.",
+    "namevideo.name_refused.too_short": "That is too short: at least 2 letters, please.",
+    "namevideo.name_refused.too_long": "That is too long: 24 characters at most.",
+    "namevideo.name_refused.too_many_words": "Four words at most, please.",
+    "namevideo.name_refused.bad_chars": "Only letters, please: no digits, emoji or symbols.",
+    "namevideo.name_refused.mixed_script": (
+        "Please do not mix Latin and Cyrillic letters in one word."
+    ),
+    "namevideo.name_refused.link": "Please type a name, not a link or a username.",
+    "namevideo.name_refused.not_allowed": (
+        "That word cannot go in a video. Please type another name."
+    ),
+    "namevideo.type_letters": "Please type the name as text.",
+    "namevideo.rendering": "🎬 Making your video… usually under a minute.",
+    "namevideo.cap_reached": (
+        "Your free video for today is used. The next one unlocks at {time} (Tashkent time)."
+    ),
+    # Paid extra videos (NEW_YEAR_NAME_VIDEO_SPEC §10.6).
+    "namevideo.extra_offer": (
+        "Your free video for today is used. Next video: {amount} UZS — pay and it starts "
+        "right away. The next free one unlocks at {time} (Tashkent time)."
+    ),
+    "namevideo.offer_expired": (
+        "This offer has expired. Pick the video again and it will be offered anew."
+    ),
+    "namevideo.paid_started": "Payment received. Your video is being made and will arrive here.",
+    "namevideo.paid_credit": (
+        "Payment received, but this video could not be made. Nothing is lost: your next "
+        "video is already paid for."
+    ),
+    "button.namevideo_pay": "💳 Next video: {amount} UZS",
+    "namevideo.busy": "Your previous video is still being made. One moment.",
+    "namevideo.just_sent": "This video was sent a moment ago — it is in the chat above.",
+    "namevideo.queue_full": (
+        "Lots of videos are being made right now. Please try again in a minute."
+    ),
+    "namevideo.gone": "That video is no longer available. Here are the others.",
 }
-

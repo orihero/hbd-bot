@@ -264,6 +264,9 @@ class IntentProduct(StrEnum):
 
     SINGLE = "single"
     STARTER = "starter"
+    #: One extra New Year name video (NEW_YEAR_NAME_VIDEO_SPEC §10). Its settlement marks a
+    #: ``name_video_purchases`` row paid and writes no receipt row and no credit.
+    NAMEVIDEO = "namevideo"
 
 
 class PaymentIntentState(StrEnum):

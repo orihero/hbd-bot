@@ -1,0 +1,61 @@
+/* components/PreviewLink.tsx: a playing preview tile that links into its gallery. */
+.link {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  color: var(--color-text);
+  text-decoration: none;
+}
+
+.link:hover .title {
+  text-decoration: underline;
+}
+
+.frame {
+  position: relative;
+  display: block;
+  width: 100%;
+  overflow: hidden;
+  border-radius: var(--radius-card);
+  background: var(--color-surface-soft);
+  box-shadow: var(--shadow-card);
+}
+
+.portrait {
+  aspect-ratio: 9 / 16;
+}
+
+.card {
+  aspect-ratio: 4 / 5;
+}
+
+.media {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.title {
+  font-weight: 800;
+  line-height: 1.3;
+}
+
+/* Autoplay refused: a ▶ so the poster reads as a video until the first tap or hover. */
+.playHint {
+  position: absolute;
+  inset: 50% auto auto 50%;
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  margin: -26px 0 0 -26px;
+  padding-inline-start: 4px;
+  border-radius: 50%;
+  background: var(--scrim-strong);
+  color: var(--color-on-accent);
+  font-size: 1.375rem;
+  line-height: 1;
+  pointer-events: none;
+  box-shadow: 0 0 0 3px rgb(255 255 255 / 70%);
+}

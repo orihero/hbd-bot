@@ -50,6 +50,7 @@ from bayram.checkout import Product, Purchase
 from bayram.db.enums import IntentProduct
 from bayram.db.fulfilment import write_plan_sale, write_single_sale
 from bayram.db.models.payment_intent import PaymentIntentRow
+from bayram.db.name_video_purchases import settle_purchase
 from bayram.errors import StorageError
 from bayram.logging import get_logger
 
@@ -180,6 +181,21 @@ async def write_intent_sale(
         currency=intent.currency,
         is_paid=True,
     )
+    if intent.product is IntentProduct.NAMEVIDEO:
+        # A name video is not a song credit (NEW_YEAR_NAME_VIDEO_SPEC §10.1): no receipt row and
+        # no credit; the purchase row becomes paid (or a credit) under the intent's own key.
+        await settle_purchase(
+            session,
+            paid_key=intent.idempotency_key,
+            telegram_user_id=intent.telegram_user_id,
+            amount_minor=intent.amount_minor,
+            currency=intent.currency,
+            provider=purchase.provider,
+            reference=reference,
+            channel=str(getattr(intent.channel, "value", intent.channel)),
+            now=now,
+        )
+        return SaleOutcome.WRITTEN
     if intent.product is IntentProduct.SINGLE:
         await write_single_sale(
             session,

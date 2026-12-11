@@ -753,9 +753,139 @@ CATALOGUE: Final[dict[str, str]] = {
         "Iltimos, vaziyat haqida batafsil yozib bering (qachon buyurtma berilgan, nima xabar "
         "kelmadi):"
     ),
-    "support.reason.other_prompt": (
-        "⚠️ [Boshqa]\n"
-        "Iltimos, muammo haqida batafsil yozib bering:"
+    "support.reason.other_prompt": ("⚠️ [Boshqa]\nIltimos, muammo haqida batafsil yozib bering:"),
+    # -- New Year cards: what the worker's delivery renders (NEW_YEAR_CARDS_SPEC §4.6) --
+    "newyear.rendering": "🎨 Tabriknoma chizilmoqda… taxminan yarim daqiqa.",
+    "newyear.ready_caption": "{title} · {name} 🎄",
+    "newyear.after": "{name} uchun tabriknoma tayyor. Uni ulashing yoki yana bittasini yarating.",
+    "newyear.failed": (
+        "Chizishda nimadir xato ketdi. Bu kunlik limitingizga hisoblanmadi. Qaytadan "
+        "urinib koʻring."
     ),
+    "newyear.unavailable": "Tabriknomalar qisqa tanaffusda. Keyinroq qaytib keling.",
+    "button.newyear_retry": "🔁 Qayta urinish",
+    "button.newyear_another": "🎄 Yana tabriknoma",
+    "button.newyear_close": "⬅️ Menyu",
+    # -- New Year cards: the bot's carousel and name steps (NEW_YEAR_CARDS_SPEC §4.7) --
+    "menu.newyear": "🎄 Yangi yil tabriknomalari",
+    "newyear.carousel.caption": "<b>{title}</b>  ·  {position}/{total}\n{hint}",
+    "newyear.carousel.hint": "◀️ ▶️ bilan varaqlang va yoqqan tabriknomani tanlang. Bepul.",
+    "button.newyear_prev": "◀️",
+    "button.newyear_next": "▶️",
+    "button.newyear_pick": "✅ Shunisi",
+    "button.newyear_all": "🌐 Barcha tabriknomalar",
+    "button.newyear_back_to_cards": "⬅️ Tabriknomalarga qaytish",
+    "newyear.ask_name": (
+        "<b>{title}</b>\nTabriknoma kimga? Ismni tabriknomada qanday chiqishi kerak boʻlsa, "
+        "shunday yozing, masalan: <i>Kamola</i> yoki <i>Bobur aka</i>."
+    ),
+    "newyear.ask_sender": (
+        "Tabriknomaga imzo qoʻyasizmi? Ismingizni yozing (masalan, <i>Aziz</i>) yoki "
+        "«Oʻtkazib yuborish»ni bosing."
+    ),
+    "button.newyear_skip_sender": "⏭️ Oʻtkazib yuborish",
+    "newyear.name_refused.empty": "Iltimos, ismni yozing.",
+    "newyear.name_refused.too_short": "Ism juda qisqa: kamida 2 ta harf yozing.",
+    "newyear.name_refused.too_long": "Ism juda uzun: 24 ta belgidan oshmasin.",
+    "newyear.name_refused.too_many_words": "Koʻpi bilan 4 ta soʻz yozing.",
+    "newyear.name_refused.bad_chars": "Faqat harflar yozing: raqam, emoji va belgilar boʻlmasin.",
+    "newyear.name_refused.mixed_script": "Bitta soʻzda lotin va kirill harflarini aralashtirmang.",
+    "newyear.name_refused.link": "Havola yoki foydalanuvchi nomi emas, ismni yozing.",
+    "newyear.name_refused.not_allowed": (
+        "Bu soʻzni tabriknomaga yozib boʻlmaydi. Boshqa ism yozing."
+    ),
+    "newyear.type_letters": "Iltimos, ismni matn bilan yozing.",
+    "newyear.cap_reached": (
+        "Bugun {limit} ta tabriknoma yaratdingiz. Yangilari soat {time} da ochiladi (Toshkent "
+        "vaqti)."
+    ),
+    "newyear.busy": "Oldingi tabriknomangiz hali chizilmoqda. Bir daqiqa kuting.",
+    "newyear.just_sent": "Bu tabriknoma hozirgina yuborildi: u chatda yuqorida. 🎄",
+    "newyear.queue_full": (
+        "Hozir juda koʻp tabriknoma chizilmoqda. Bir daqiqadan soʻng qayta urinib koʻring."
+    ),
+    "newyear.gone": "Bu tabriknoma endi mavjud emas. Mana boshqalari.",
+    # -- Yangi yil tabriklari: worker yetkazish kalitlari (NEW_YEAR_NAME_VIDEO_SPEC §2.12, §4.7) --
+    "namevideo.after": "{name} uchun video tayyor! Uni yaqiningizga yuboring. 🎄",
+    "namevideo.failed": (
+        "Videoni tayyorlashda xatolik yuz berdi. Hech narsa sarflanmadi. Qayta urinib koʻring."
+    ),
+    "namevideo.failed.name": (
+        "Bu ism ushbu videoga sigʻmadi. Qisqaroq yozing yoki boshqa video tanlang. "
+        "Bepul videongiz sarflanmadi."
+    ),
+    "namevideo.failed.photo": (
+        "Bu rasmdan foydalanib boʻlmadi. Boshqa rasm yuboring yoki oʻtkazib yuboring. "
+        "Bepul videongiz sarflanmadi."
+    ),
+    "namevideo.unavailable": "Yangi yil tabriklari vaqtincha mavjud emas. Keyinroq qayting.",
+    "button.namevideo_another": "🎬 Yana video",
+    "button.namevideo_retry": "🔁 Qayta urinish",
+    "button.namevideo_close": "⬅️ Menyu",
+    # -- Yangi yil tabriklari: karusel, til, ism va rasm (NEW_YEAR_NAME_VIDEO_SPEC §4.7) --
+    "menu.namevideo": "🎆 Yangi yil tabriklari ✨",
+    "namevideo.carousel.caption": "<b>{title}</b>  ·  {position}/{total}\n{hint}",
+    "namevideo.carousel.hint": "Ism yozilgan va aytilgan video tabrik. Tanlang — bepul.",
+    "namevideo.carousel.hint_drawn": "Ism yozilgan video tabrik. Tanlang — bepul.",
+    "namevideo.carousel.hint_photo": "📷 Xohlasangiz, rasm ham qoʻshasiz.",
+    "button.namevideo_prev": "◀️",
+    "button.namevideo_next": "▶️",
+    "button.namevideo_pick": "✅ Shu video",
+    "button.namevideo_all": "🌐 Barcha videolar",
+    "button.namevideo_back": "⬅️ Videolarga qaytish",
+    "namevideo.ask_lang": "<b>{title}</b>\nVideo qaysi tilda boʻlsin?",
+    "button.namevideo_lang_uz": "🇺🇿 Oʻzbekcha",
+    "button.namevideo_lang_ru": "🇷🇺 Русский",
+    "namevideo.ask_name": (
+        "<b>{title}</b>\nVideo kimga? Ismni videoda chiqishi va aytilishi kerak boʻlgandek "
+        "yozing, masalan: <i>Kamola</i> yoki <i>Bobur aka</i>."
+    ),
+    "namevideo.ask_photo": (
+        "{name} rasmini qoʻshasizmi? Yuzi aniq koʻrinadigan bitta rasm yuboring yoki «Oʻtkazib "
+        "yuborish»ni bosing."
+    ),
+    "button.namevideo_skip_photo": "⏭️ Oʻtkazib yuborish",
+    "namevideo.send_photo_or_skip": "Rasm yuboring yoki «Oʻtkazib yuborish»ni bosing.",
+    "namevideo.photo_send_as_photo": (
+        "Rasmni fayl emas, rasm sifatida yuboring yoki «Oʻtkazib yuborish»ni bosing."
+    ),
+    "namevideo.photo_too_large": (
+        "Fayl juda katta (6 MB gacha). Kichikroq rasm yuboring yoki oʻtkazib yuboring."
+    ),
+    "namevideo.photo_failed": (
+        "Bu rasmni oʻqib boʻlmadi. Boshqasini yuboring yoki oʻtkazib yuboring."
+    ),
+    "namevideo.name_refused.empty": "Iltimos, ismni yozing.",
+    "namevideo.name_refused.too_short": "Ism juda qisqa: kamida 2 ta harf yozing.",
+    "namevideo.name_refused.too_long": "Ism juda uzun: 24 ta belgidan oshmasin.",
+    "namevideo.name_refused.too_many_words": "Koʻpi bilan 4 ta soʻz yozing.",
+    "namevideo.name_refused.bad_chars": "Faqat harflar yozing: raqam, emoji va belgilar boʻlmasin.",
+    "namevideo.name_refused.mixed_script": (
+        "Bitta soʻzda lotin va kirill harflarini aralashtirmang."
+    ),
+    "namevideo.name_refused.link": "Havola yoki foydalanuvchi nomi emas, ismni yozing.",
+    "namevideo.name_refused.not_allowed": "Bu soʻzni videoga qoʻyib boʻlmaydi. Boshqa ism yozing.",
+    "namevideo.type_letters": "Ismni matn bilan yozing.",
+    "namevideo.rendering": "🎬 Videoni tayyorlayapmiz… odatda bir daqiqagacha.",
+    "namevideo.cap_reached": (
+        "Bugungi bepul video ishlatildi. Keyingisi soat {time} da (Toshkent vaqti)."
+    ),
+    # Paid extra videos (NEW_YEAR_NAME_VIDEO_SPEC §10.6).
+    "namevideo.extra_offer": (
+        "Bugungi bepul video ishlatildi. Keyingi video: {amount} soʻm — toʻlang, u darhol "
+        "tayyorlana boshlaydi. Keyingi bepul video soat {time} da (Toshkent vaqti)."
+    ),
+    "namevideo.offer_expired": (
+        "Bu taklifning muddati tugadi. Videoni qayta tanlang — u yana taklif qilinadi."
+    ),
+    "namevideo.paid_started": "Toʻlov qabul qilindi. Videongiz tayyorlanmoqda va shu yerga keladi.",
+    "namevideo.paid_credit": (
+        "Toʻlov qabul qilindi, lekin bu videoni tayyorlab boʻlmadi. Hech narsa yoʻqolmadi: "
+        "keyingi videongiz allaqachon toʻlangan."
+    ),
+    "button.namevideo_pay": "💳 Keyingi video: {amount} soʻm",
+    "namevideo.busy": "Oldingi videongiz hali tayyorlanmoqda. Biroz kuting.",
+    "namevideo.just_sent": "Bu video hozirgina yuborildi — u yuqorida.",
+    "namevideo.queue_full": "Hozir videolar koʻp. Bir daqiqadan soʻng qayta urinib koʻring.",
+    "namevideo.gone": "Bu video endi mavjud emas. Mana boshqalari.",
 }
-

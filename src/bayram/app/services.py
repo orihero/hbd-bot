@@ -31,11 +31,15 @@ from bayram.app.erasure import ErasureArm, ErasurePorts, SupportTicketEraser
 from bayram.app.lyrics.service import MAX_LYRIC_WRITES, BudgetGapPolicy, LyricService, LyricWriter
 from bayram.app.ordering.gates import deployment_sells
 from bayram.app.ordering.service import OrderingService, OrderQueue
+from bayram.cards.ports import CardBudgetStore, NewYearCardRepo
+from bayram.cards.text import CardTextModerator
 from bayram.checkout import CheckoutProvider, PaymentIntentOpener, PurchaseFulfiller
 from bayram.config import DomainSettings
 from bayram.contracts import PaymentProvider
 from bayram.entitlements import EntitlementStore
 from bayram.lyric_budget import LyricBudgetStore
+from bayram.namevideo.offer import OfferReader
+from bayram.namevideo.ports import NameVideoPurchaseStore, NameVideoRepo, VideoBudgetStore
 from bayram.user_profiles import UserProfileStore
 
 __all__ = ["AppServices"]
@@ -67,6 +71,20 @@ class AppServices:
     checkout_rails: tuple[str, ...] = ()
     #: The owner's per-rail sale switch (``bayram.runtime.flags.rail_switch_reader``).
     rail_enabled: Callable[[str], Awaitable[bool]] | None = None
+    #: The New Year cards ports (NEW_YEAR_CARDS_SPEC §2.8, §4.8). The surface adds its own
+    #: queue and clock to build ``bayram.cards.service.CardPorts``; ``None`` means unwired and
+    #: the surface answers "cards unavailable".
+    newyear_repo: NewYearCardRepo | None = None
+    newyear_budget: CardBudgetStore | None = None
+    newyear_moderator: CardTextModerator | None = None
+    #: The New Year name-video ports (NEW_YEAR_NAME_VIDEO_SPEC §2.8, §4.8). The surface adds
+    #: its own queue, clock and the cards' moderator to build ``VideoPorts``; ``None`` means
+    #: unwired and the surface keeps the feature invisible.
+    namevideo_repo: NameVideoRepo | None = None
+    namevideo_budget: VideoBudgetStore | None = None
+    namevideo_offer: OfferReader | None = None
+    #: The paid-extra purchases (NEW_YEAR_NAME_VIDEO_SPEC §10.2); ``None``: extras unwired.
+    namevideo_purchases: NameVideoPurchaseStore | None = None
 
     @property
     def sells(self) -> bool:

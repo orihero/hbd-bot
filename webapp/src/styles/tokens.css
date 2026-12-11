@@ -84,6 +84,21 @@
   --robot-glow: 0 0 0 10px rgb(255 255 255 / 18%), 0 24px 60px rgb(0 22 58 / 30%);
   --tryit-ring: 0 0 0 4px rgb(255 255 255 / 30%);
 
+  /* "Festive aurora", the New Year greetings' glowing titles (components/Glow.module.css). */
+  --glow-aurora: linear-gradient(
+    90deg,
+    #ffe259,
+    #ffa751,
+    #ff4e50,
+    #f9d423,
+    #a8ff78,
+    #78ffd6,
+    #ffe259
+  );
+  --glow-aurora-halo: drop-shadow(0 0 8px rgb(255 220 90 / 90%))
+    drop-shadow(0 0 22px rgb(255 120 60 / 60%));
+  --glow-aurora-edge: rgb(90 40 0 / 35%);
+
   --scrim: rgb(11 27 58 / 45%);
   --scrim-strong: rgb(11 27 58 / 78%);
 

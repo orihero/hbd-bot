@@ -2277,6 +2277,7 @@ export interface BillingTranslations {
       readonly awaitingRail: string;
       readonly buyerErased: string;
       readonly planGrantsNothing: string;
+      readonly nameVideoGrantsNothing: string;
       readonly notSettled: string;
       readonly alreadyTold: string;
       readonly purged: string;
@@ -2299,6 +2300,7 @@ export interface BillingTranslations {
     readonly callsNever: string;
     readonly callsPurged: string;
     readonly chainStopSingle: string;
+    readonly chainStopNameVideo: string;
     readonly chainStopPlan: string;
     readonly chainStopPlanUnknown: string;
     readonly settleByHand: string;

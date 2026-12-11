@@ -15,10 +15,14 @@ from typing import Final
 from bayram.app.erasure import ErasureArm
 from bayram.app.services import AppServices
 from bayram.bot.chatlog import ChatRecorder
+from bayram.bot.keyboards import MenuFeatures
 from bayram.bot.payment import DEFAULT_CURRENCY, FREE_AMOUNT_MINOR, NoopPaymentProvider
 from bayram.bot.ports import Clock, OrderReader, OrderSubmitter, SupportTicketEraser, utc_now
 from bayram.bot.pricing import Pricing
 from bayram.bot_chats import BotChatDirectory
+from bayram.cards.policy import NewYearCardPolicy
+from bayram.cards.ports import CardQueue
+from bayram.cards.service import CardPorts
 from bayram.channels import ChannelAttributionStore
 from bayram.checkout import (
     CheckoutProvider,
@@ -31,6 +35,10 @@ from bayram.config import Settings
 from bayram.contracts import PaymentProvider
 from bayram.entitlements import EntitlementStore
 from bayram.lyric_budget import LyricBudgetStore
+from bayram.namevideo.offer import OfferReader
+from bayram.namevideo.policy import NameVideoPolicy
+from bayram.namevideo.ports import VideoQueue
+from bayram.namevideo.service import VideoPorts
 from bayram.pipeline.ports import ContentWriter
 from bayram.support import SupportTicketStore
 from bayram.user_profiles import UserProfileStore
@@ -315,6 +323,19 @@ class BotDeps:
     #: ``/forget`` erases what the web holds too. ``()`` (every ``BotDeps`` built outside
     #: ``bayram.main``) reaches none of those tables. TRAILING and DEFAULTED.
     erasure_arms: tuple[ErasureArm, ...] = ()
+    #: The New Year cards ports and the policy this process runs on (NEW_YEAR_CARDS_SPEC §4.8):
+    #: the repo, budget and moderator from ``AppServices`` plus the bot's own arq queue and
+    #: clock, and ``resolve_newyear_card_policy`` over the settings and the libx264 probe.
+    #: ``None`` in either means "cards are not wired here", and the 🎄 menu button then answers
+    #: ``newyear.unavailable`` instead of opening the carousel. TRAILING and DEFAULTED.
+    newyear_ports: CardPorts | None = None
+    newyear_policy: NewYearCardPolicy | None = None
+    #: The New Year name-video ports, policy and host offer (NEW_YEAR_NAME_VIDEO_SPEC §4.8).
+    #: ``None`` in any of them means "not wired here": the 🎬 menu button is not drawn and a
+    #: stale press answers ``namevideo.unavailable``. TRAILING and DEFAULTED.
+    namevideo_ports: VideoPorts | None = None
+    namevideo_policy: NameVideoPolicy | None = None
+    namevideo_offer: OfferReader | None = None
 
     @classmethod
     def from_services(
@@ -333,13 +354,51 @@ class BotDeps:
         channel_attributions: ChannelAttributionStore | None = None,
         order_reader: OrderReader | None = None,
         erasure_arms: tuple[ErasureArm, ...] = (),
+        newyear_queue: CardQueue | None = None,
+        newyear_policy: NewYearCardPolicy | None = None,
+        namevideo_queue: VideoQueue | None = None,
+        namevideo_policy: NameVideoPolicy | None = None,
     ) -> BotDeps:
         """The bot's dependencies: the domain half from ``services``, the Telegram half given.
 
         ``settings`` is passed separately because the bot holds the whole :class:`Settings`
         while the bundle carries only its :class:`~bayram.config.DomainSettings` half; they
         are the same object at the composition root.
+
+        The New Year card ports are assembled here from the bundle's repo, budget and
+        moderator and the bot's ``newyear_queue``; with the repo, the moderator or the queue
+        missing they stay ``None`` (a missing budget is "no cap", as ``CardPorts`` says).
         """
+        newyear_ports = (
+            CardPorts(
+                repo=services.newyear_repo,
+                budget=services.newyear_budget,
+                queue=newyear_queue,
+                moderator=services.newyear_moderator,
+                clock=clock,
+            )
+            if services.newyear_repo is not None
+            and services.newyear_moderator is not None
+            and newyear_queue is not None
+            else None
+        )
+        offer = services.namevideo_offer
+        namevideo_ports = (
+            VideoPorts(
+                repo=services.namevideo_repo,
+                budget=services.namevideo_budget,
+                queue=namevideo_queue,
+                moderator=services.newyear_moderator,
+                offer=offer.current,
+                clock=clock,
+                purchases=services.namevideo_purchases,
+            )
+            if services.namevideo_repo is not None
+            and services.newyear_moderator is not None
+            and namevideo_queue is not None
+            and offer is not None
+            else None
+        )
         return cls(
             settings=settings,
             submitter=submitter,
@@ -365,6 +424,46 @@ class BotDeps:
             rail_enabled_reader=services.rail_enabled,
             order_reader=order_reader,
             erasure_arms=erasure_arms,
+            newyear_ports=newyear_ports,
+            newyear_policy=newyear_policy if newyear_ports is not None else None,
+            namevideo_ports=namevideo_ports,
+            namevideo_policy=namevideo_policy if namevideo_ports is not None else None,
+            namevideo_offer=offer if namevideo_ports is not None else None,
+        )
+
+    @property
+    def newyear_cards_available(self) -> bool:
+        """Cards wired here and switched on (NEW_YEAR_CARDS_SPEC §2.6)."""
+        return (
+            self.newyear_ports is not None
+            and self.newyear_policy is not None
+            and self.newyear_policy.enabled
+        )
+
+    @property
+    def name_videos_available(self) -> bool:
+        """Name videos wired, switched on, and at least one template offered on this host.
+
+        The offer is re-read at most once a minute (``OfferReader`` caches), so a template
+        rsynced onto the host appears without a restart. Never raises.
+        """
+        if (
+            self.namevideo_ports is None
+            or self.namevideo_policy is None
+            or not self.namevideo_policy.enabled
+        ):
+            return False
+        try:
+            return bool(self.namevideo_ports.offer())
+        except Exception:
+            return False
+
+    @property
+    def menu_features(self) -> MenuFeatures:
+        """Which seasonal buttons the menu draws right now (NEW_YEAR_NAME_VIDEO_SPEC §2.13)."""
+        return MenuFeatures(
+            newyear_cards=self.newyear_cards_available,
+            name_videos=self.name_videos_available,
         )
 
     @property

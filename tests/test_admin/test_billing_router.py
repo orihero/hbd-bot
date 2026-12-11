@@ -662,6 +662,64 @@ async def test_a_plan_dossier_reads_its_consumption_off_the_receipt(
     assert steps["credit_granted"]["noteCode"] == "plan_grants_nothing"
 
 
+async def test_a_name_video_dossier_shows_its_receipt_from_its_own_book(
+    container: AdminContainer, client: httpx.AsyncClient
+) -> None:
+    """A paid extra New Year name video (NEW_YEAR_NAME_VIDEO_SPEC §10) settles into
+    ``name_video_purchases`` under the intent's own key — the dossier finds it there, says no
+    song credit applies, and ends the chain at the video rather than at a song."""
+    # Arrange
+    from uuid import uuid4
+
+    from bayram.db.models.name_video_purchase import NameVideoPurchaseRow
+
+    intent = settle(
+        make_intent(now=NOW, product=IntentProduct.NAMEVIDEO, amount_minor=500_000), at=NOW
+    )
+    await add(container.session_factory, intent)
+    await add(
+        container.session_factory,
+        NameVideoPurchaseRow(
+            id=uuid4(),
+            owner_key=f"tg:{USER}",
+            telegram_user_id=USER,
+            channel="web",
+            has_photo=False,
+            # A paid video that could not be made is kept as a credit: still this sale.
+            state="credit",
+            amount_minor=500_000,
+            currency="UZS",
+            valid_until=NOW,
+            paid_key=intent.idempotency_key,
+            paid_at=NOW,
+            provider="rhmt",
+            reference="rhmt-7781",
+            created_at=NOW,
+            updated_at=NOW,
+        ),
+    )
+    await signed_in(container, client)
+
+    # Act
+    response = await client.get(INTENT_PATH.format(intent_id=intent.id))
+    payload = body(response)
+    listed = body(await client.get(INTENTS_PATH, params={"product": "namevideo"}))
+
+    # Assert
+    assert response.status_code == 200
+    assert payload["receipt"]["source"] == "name_video_purchases"
+    assert payload["receipt"]["amountMinor"] == 500_000
+    assert payload["receipt"]["reference"] == "rhmt-7781"
+    assert payload["receipt"]["creditsGranted"] is None
+    assert payload["chainStop"]["kind"] == "name_video"
+    steps = {step["key"]: step for step in payload["lifeline"]["steps"]}
+    assert steps["receipt"]["status"] == "done"
+    assert steps["credit_granted"]["status"] == "not_applicable"
+    assert steps["credit_granted"]["noteCode"] == "name_video_grants_nothing"
+    assert [row["product"] for row in listed["items"]] == ["namevideo"]
+    assert "topup:" not in response.text
+
+
 async def test_the_dossier_of_an_erased_buyer_is_a_state_and_not_a_discrepancy(
     container: AdminContainer, client: httpx.AsyncClient
 ) -> None:

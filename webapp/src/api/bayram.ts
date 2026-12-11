@@ -11,6 +11,14 @@ import {
   type Draft,
   type DraftAnswers,
   type MiniAppSession,
+  type NameVideoCatalog,
+  type NameVideoPayment,
+  type NameVideoPurchase,
+  type NameVideoRender,
+  type NameVideoTicket,
+  type NewYearCatalog,
+  type NewYearRender,
+  type NewYearTicket,
   type Order,
   type OrdersPage,
   type Payment,
@@ -22,6 +30,16 @@ import {
   draftSchema,
   loginStartSchema,
   miniAppSessionSchema,
+  nameVideoCatalogSchema,
+  nameVideoPaymentSchema,
+  nameVideoPurchaseSchema,
+  nameVideoRenderSchema,
+  nameVideoSentSchema,
+  nameVideoTicketSchema,
+  newYearCatalogSchema,
+  newYearRenderSchema,
+  newYearSentSchema,
+  newYearTicketSchema,
   orderSchema,
   ordersPageSchema,
   paymentSchema,
@@ -39,6 +57,27 @@ export type TelegramLoginFields = Readonly<Record<string, string | number>>;
 export interface ShareOptions {
   readonly showLyrics: boolean;
   readonly senderDisplay: string | null;
+}
+
+/** `POST /api/newyear/renders` (NEW_YEAR_CARDS_SPEC §5.4). Names are checked by the server. */
+export interface NewYearCardRequest {
+  readonly styleId: string;
+  readonly recipientName: string;
+  readonly senderName?: string;
+  readonly locale?: string;
+}
+
+/**
+ * `POST /api/namevideo/renders` (NEW_YEAR_NAME_VIDEO_SPEC §5.4). The photo is a client-side
+ * re-encoded JPEG in base64 (§6.4); the server re-checks the name and the photo.
+ */
+export interface NameVideoRequest {
+  readonly templateId: string;
+  readonly lang?: string;
+  readonly recipientName: string;
+  readonly photo?: { readonly mime: string; readonly data: string };
+  /** The SPA's interface language: the row's UI language and the default video language. */
+  readonly locale?: string;
 }
 
 export interface BayramApi {
@@ -62,6 +101,35 @@ export interface BayramApi {
   revokeShare(orderId: string): Promise<ApiResult<void>>;
   /** A Telegram-prepared message carrying the live share link, for `shareMessage`. */
   prepareShareMessage(orderId: string, language: string): Promise<ApiResult<PreparedShare>>;
+  /** New Year cards (NEW_YEAR_CARDS_SPEC §6.2): the public gallery with the caller's cap. */
+  listNewYearCards(): Promise<ApiResult<NewYearCatalog>>;
+  startNewYearCard(body: NewYearCardRequest): Promise<ApiResult<NewYearTicket>>;
+  getNewYearCard(id: string): Promise<ApiResult<NewYearRender>>;
+  /** Mini App only: the worker sends the finished card into the caller's bot chat. */
+  sendNewYearCardToChat(id: string): Promise<ApiResult<{ sent: boolean }>>;
+  /** New Year name videos (NEW_YEAR_NAME_VIDEO_SPEC §6.2): the offered templates with the caller's cap. */
+  listNameVideoTemplates(): Promise<ApiResult<NameVideoCatalog>>;
+  startNameVideo(body: NameVideoRequest): Promise<ApiResult<NameVideoTicket>>;
+  getNameVideo(id: string): Promise<ApiResult<NameVideoRender>>;
+  /** Mini App only: the worker sends the finished video into the caller's bot chat. */
+  sendNameVideoToChat(id: string): Promise<ApiResult<{ sent: boolean }>>;
+  /** A paid extra video (§10.6): read the purchase, or open (or re-open) its Rahmat payment. */
+  getNameVideoPurchase(id: string): Promise<ApiResult<NameVideoPurchase>>;
+  payNameVideo(id: string): Promise<ApiResult<NameVideoPayment>>;
+}
+
+/**
+ * A signed `/m/` link's bytes, for Web Share with files (NEW_YEAR_CARDS_SPEC §6.4). Never
+ * throws: an offline tab, an expired link or a non-2xx answer are all `null`, and the caller
+ * falls back to sharing the site link.
+ */
+export async function fetchMediaBlob(url: string): Promise<Blob | null> {
+  try {
+    const response = await fetch(url, { credentials: "same-origin" });
+    return response.ok ? await response.blob() : null;
+  } catch {
+    return null;
+  }
 }
 
 const enc = encodeURIComponent;
@@ -184,6 +252,73 @@ export function createBayramApi({ request }: ApiClient): BayramApi {
         method: "POST",
         body: { language },
         schema: preparedShareSchema,
+      }),
+    listNewYearCards: () =>
+      request({
+        endpoint: "GET /api/newyear/cards",
+        path: "/api/newyear/cards",
+        schema: newYearCatalogSchema,
+      }),
+    startNewYearCard: (body) =>
+      request({
+        endpoint: "POST /api/newyear/renders",
+        path: "/api/newyear/renders",
+        method: "POST",
+        body,
+        schema: newYearTicketSchema,
+      }),
+    getNewYearCard: (id) =>
+      request({
+        endpoint: "GET /api/newyear/renders/{id}",
+        path: `/api/newyear/renders/${enc(id)}`,
+        schema: newYearRenderSchema,
+      }),
+    sendNewYearCardToChat: (id) =>
+      request({
+        endpoint: "POST /api/newyear/renders/{id}/send",
+        path: `/api/newyear/renders/${enc(id)}/send`,
+        method: "POST",
+        schema: newYearSentSchema,
+      }),
+    listNameVideoTemplates: () =>
+      request({
+        endpoint: "GET /api/namevideo/templates",
+        path: "/api/namevideo/templates",
+        schema: nameVideoCatalogSchema,
+      }),
+    startNameVideo: (body) =>
+      request({
+        endpoint: "POST /api/namevideo/renders",
+        path: "/api/namevideo/renders",
+        method: "POST",
+        body,
+        schema: nameVideoTicketSchema,
+      }),
+    getNameVideo: (id) =>
+      request({
+        endpoint: "GET /api/namevideo/renders/{id}",
+        path: `/api/namevideo/renders/${enc(id)}`,
+        schema: nameVideoRenderSchema,
+      }),
+    sendNameVideoToChat: (id) =>
+      request({
+        endpoint: "POST /api/namevideo/renders/{id}/send",
+        path: `/api/namevideo/renders/${enc(id)}/send`,
+        method: "POST",
+        schema: nameVideoSentSchema,
+      }),
+    getNameVideoPurchase: (id) =>
+      request({
+        endpoint: "GET /api/namevideo/purchases/{id}",
+        path: `/api/namevideo/purchases/${enc(id)}`,
+        schema: nameVideoPurchaseSchema,
+      }),
+    payNameVideo: (id) =>
+      request({
+        endpoint: "POST /api/namevideo/purchases/{id}/checkout",
+        path: `/api/namevideo/purchases/${enc(id)}/checkout`,
+        method: "POST",
+        schema: nameVideoPaymentSchema,
       }),
   };
 }

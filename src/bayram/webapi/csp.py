@@ -9,9 +9,15 @@ shared :mod:`bayram.http.security_headers` factory; what differs from the admin 
   ``t.me/<bot>/app`` link opened in a browser hands over to those clients from ``t.me``, which
   is listed too. The desktop and mobile apps open Mini Apps in a native webview, not a frame,
   so they need no entry. Admin's ``'none'`` would render a blank Mini App in a browser.
-* **``media-src``** is scoped to the two media paths: ``/m/`` on the app origin (the signed
-  archive links) and ``/g/`` on the share origin (the public share page's audio). An
-  ``<audio>`` element can load nothing else.
+* **``media-src``** is scoped to the media paths: ``/m/`` on the app origin (the signed
+  archive links and the personalised New Year cards), ``/g/`` on the share origin (the public
+  share page's audio) and ``/api/newyear/previews/`` on the app origin (the New Year gallery's
+  static preview videos, NEW_YEAR_CARDS_SPEC §5.8) and ``/api/namevideo/previews/`` on the app
+  origin (the name-video gallery's previews, NEW_YEAR_NAME_VIDEO_SPEC §5.8; personalised name
+  videos are under ``/m/``). A media element can load nothing else. **Dev only**
+  (``environment == "dev"``), ``'self'`` is added too: locally the page is often served from
+  ``http://localhost:8092`` while ``BAYRAM_WEBAPI_PUBLIC_ORIGIN`` names a tunnel, and the
+  previews would be blocked. Staging and production never get it.
 * **Cloudflare Turnstile** — its script and its frame — on ``challenges.cloudflare.com``,
   and Telegram's login frame on ``oauth.telegram.org``.
 * **``img-src``** adds ``https://t.me``: the header shows the signed-in customer's Telegram
@@ -36,6 +42,8 @@ from bayram.http.security_headers import IMMUTABLE_PATH_PREFIX, SecurityPolicy
 
 __all__ = [
     "MEDIA_PATHS",
+    "NAMEVIDEO_PREVIEWS_PATH",
+    "NEWYEAR_PREVIEWS_PATH",
     "TELEGRAM_FRAME_ANCESTORS",
     "TURNSTILE_ORIGIN",
     "TELEGRAM_OAUTH_ORIGIN",
@@ -66,9 +74,15 @@ TELEGRAM_SDK_ORIGIN: Final[str] = "https://telegram.org"
 
 #: ``(signed archive media, share-page audio)``. A trailing slash makes each a path prefix.
 MEDIA_PATHS: Final[tuple[str, str]] = ("/m/", "/g/")
+#: The New Year gallery's static previews (``GET /api/newyear/previews/{file}``), app origin only.
+NEWYEAR_PREVIEWS_PATH: Final[str] = "/api/newyear/previews/"
+#: The name-video gallery's previews (``GET /api/namevideo/previews/{file}``), app origin only.
+NAMEVIDEO_PREVIEWS_PATH: Final[str] = "/api/namevideo/previews/"
 
 
-def build_csp_template(*, public_origin: str, share_origin: str) -> str:
+def build_csp_template(
+    *, public_origin: str, share_origin: str, allow_self_media: bool = False
+) -> str:
     """The CSP, with the ``{nonce}`` field the shared middleware fills per response.
 
     Origins are validated by :class:`bayram.webapi.settings.WebApiSettings` (``scheme://host
@@ -80,6 +94,11 @@ def build_csp_template(*, public_origin: str, share_origin: str) -> str:
         # The SPA on the app origin also plays a share link's audio (the library's "shared"
         # preview), so /g/ is allowed on both.
         media_sources.append(f"{public_origin}{share_paths}")
+    media_sources.append(f"{public_origin}{NEWYEAR_PREVIEWS_PATH}")
+    media_sources.append(f"{public_origin}{NAMEVIDEO_PREVIEWS_PATH}")
+    if allow_self_media:
+        # Dev only (see the module docstring): whatever origin actually served the page.
+        media_sources.insert(0, "'self'")
     return "; ".join(
         (
             "default-src 'self'",
@@ -98,14 +117,20 @@ def build_csp_template(*, public_origin: str, share_origin: str) -> str:
     )
 
 
-def build_security_policy(*, public_origin: str, share_origin: str) -> SecurityPolicy:
+def build_security_policy(
+    *, public_origin: str, share_origin: str, allow_self_media: bool = False
+) -> SecurityPolicy:
     """The web API's :class:`SecurityPolicy`: the CSP above, ``no-referrer``, immutable assets.
 
     ``no-referrer`` matters more here than on admin: a signed ``/m/`` URL is a bearer link, and
     a Referer header would hand it to whatever the page links to.
     """
     return SecurityPolicy(
-        csp_template=build_csp_template(public_origin=public_origin, share_origin=share_origin),
+        csp_template=build_csp_template(
+            public_origin=public_origin,
+            share_origin=share_origin,
+            allow_self_media=allow_self_media,
+        ),
         referrer_policy="no-referrer",
         immutable_path_prefix=IMMUTABLE_PATH_PREFIX,
     )

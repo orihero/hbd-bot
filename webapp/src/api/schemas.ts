@@ -11,6 +11,8 @@
  * | `paymentSchema`      | `webapi/routers/payments.py`             |
  * | `orderSchema`        | `webapi/routers/orders.py` order_view    |
  * | `shareLinkSchema`    | `webapi/routers/share.py` _link_view     |
+ * | `newYear*Schema`     | `webapi/routers/newyear.py` (NEW_YEAR_CARDS_SPEC §5.2–§5.6) |
+ * | `nameVideo*Schema`   | `webapi/routers/namevideo.py` (NEW_YEAR_NAME_VIDEO_SPEC §5.2–§5.6) |
  *
  * Enumerations are open strings on purpose where the server may add a member (a new genre, a
  * new order state): a value this build does not know renders as its key, it is not a
@@ -48,6 +50,16 @@ export const catalogSchema = z.object({
     telegramBotUsername: z.string().nullable(),
     turnstileSiteKey: z.string().nullable(),
   }),
+  /**
+   * Which seasonal features the always-visible chrome may mention (NEW_YEAR_NAME_VIDEO_SPEC
+   * §2.13). Optional, and each flag defaults to `false`, so an older API keeps the links hidden.
+   */
+  features: z
+    .object({
+      newyearCards: z.boolean().default(false),
+      nameVideos: z.boolean().default(false),
+    })
+    .default({}),
 });
 export type Catalog = z.infer<typeof catalogSchema>;
 
@@ -157,6 +169,8 @@ export const paymentSchema = z.object({
   validUntil: z.string(),
   orderId: z.string().nullable(),
   isOrderStarted: z.boolean(),
+  /** A paid extra name video (NEW_YEAR_NAME_VIDEO_SPEC §10.6): the purchase to go back to. */
+  nameVideoPurchaseId: z.string().nullable().optional(),
 });
 export type Payment = z.infer<typeof paymentSchema>;
 
@@ -242,3 +256,184 @@ export const endEventSchema = z.object({
   source: z.string().optional(),
 });
 export type EndFrame = z.infer<typeof endEventSchema>;
+
+/**
+ * New Year cards (NEW_YEAR_CARDS_SPEC §5.2–§5.6). The SPA codes against the spec's JSON, not
+ * the router's code. `status`, `failure` and `delivery.error` are open strings: a value this
+ * build does not know falls through to the generic copy, it never blanks the screen.
+ */
+export const newYearStyleSchema = z.object({
+  id: z.string().min(1),
+  order: z.number().int(),
+  /** Keyed by card locale ("uz_latn", "uz_cyrl", "ru", "en"); open so a new one cannot drift. */
+  titles: z.record(z.string(), z.string()),
+  previewUrl: z.string().min(1),
+  posterUrl: z.string().min(1),
+});
+export type NewYearStyle = z.infer<typeof newYearStyleSchema>;
+
+/** `GET /api/newyear/cards` (§5.2). `remainingToday`/`resetsAt` are null without a Telegram identity. */
+export const newYearCatalogSchema = z.object({
+  enabled: z.boolean(),
+  free: z.boolean(),
+  priceCredits: z.number().int().nonnegative(),
+  dailyLimit: z.number().int().nonnegative(),
+  remainingToday: z.number().int().nonnegative().nullable(),
+  resetsAt: z.string().nullable(),
+  signInRequired: z.boolean(),
+  previewVersion: z.number().int(),
+  styles: z.array(newYearStyleSchema),
+});
+export type NewYearCatalog = z.infer<typeof newYearCatalogSchema>;
+
+/** `POST /api/newyear/renders` 202 (§5.4). */
+export const newYearTicketSchema = z.object({
+  id: z.string().min(1),
+  status: z.string(),
+  cached: z.boolean(),
+  statusPath: z.string(),
+});
+export type NewYearTicket = z.infer<typeof newYearTicketSchema>;
+
+/** `GET /api/newyear/renders/{id}` (§5.5). `media` is present only once the card is `done`. */
+export const newYearRenderSchema = z.object({
+  id: z.string().min(1),
+  styleId: z.string(),
+  status: z.string(),
+  failure: z.string().nullable(),
+  media: z
+    .object({
+      video: mediaSchema,
+      still: mediaSchema,
+      gif: mediaSchema.nullable(),
+    })
+    .nullable()
+    .optional(),
+  delivery: z.object({
+    deliveredAt: z.string().nullable(),
+    error: z.string().nullable(),
+  }),
+  expiresAt: z.string().nullable(),
+});
+export type NewYearRender = z.infer<typeof newYearRenderSchema>;
+
+/** `POST /api/newyear/renders/{id}/send` 202 (§5.6). */
+export const newYearSentSchema = z.object({ sent: z.boolean() });
+
+/**
+ * New Year name videos (NEW_YEAR_NAME_VIDEO_SPEC §5.2–§5.6). Coded against the spec's JSON.
+ * `status`, `failure.code`, `failure.reason` and `delivery.error` are open strings: a value
+ * this build does not know falls through to the generic copy.
+ */
+export const nameVideoPreviewSchema = z.object({
+  videoUrl: z.string().min(1),
+  posterUrl: z.string().min(1),
+});
+export type NameVideoPreview = z.infer<typeof nameVideoPreviewSchema>;
+
+export const nameVideoTemplateSchema = z.object({
+  id: z.string().min(1),
+  order: z.number().int(),
+  /** Keyed by UI locale ("uz_latn", "uz_cyrl", "ru", "en"). */
+  titles: z.record(z.string(), z.string()),
+  /** The video languages this template is built in ("uz", "ru"), at least one. */
+  languages: z.array(z.string()).min(1),
+  takesPhoto: z.boolean(),
+  speaksName: z.boolean(),
+  /** Keyed by video language; a language without a built preview is simply absent. */
+  previews: z.record(z.string(), nameVideoPreviewSchema),
+});
+export type NameVideoTemplate = z.infer<typeof nameVideoTemplateSchema>;
+
+/** `GET /api/namevideo/templates` (§5.2). `remainingToday`/`resetsAt` are null without a Telegram identity. */
+export const nameVideoCatalogSchema = z.object({
+  enabled: z.boolean(),
+  free: z.boolean(),
+  priceCredits: z.number().int().nonnegative(),
+  dailyLimit: z.number().int().nonnegative(),
+  remainingToday: z.number().int().nonnegative().nullable(),
+  resetsAt: z.string().nullable(),
+  signInRequired: z.boolean(),
+  /** How long the client polls a render (§5.5): the worker's job bound plus headroom. */
+  maxWaitS: z.number().int().positive(),
+  limits: z.object({
+    nameMaxChars: z.number().int().positive(),
+    photoMaxBytes: z.number().int().positive(),
+    photoTypes: z.array(z.string()),
+  }),
+  templates: z.array(nameVideoTemplateSchema),
+  /** One more video once today's free one is used (§10.6); `null` when extras are off. */
+  extraPrice: z
+    .object({ amountMinor: z.number().int().positive(), amount: z.string(), currency: z.string() })
+    .nullable()
+    .default(null),
+  /** Paid videos not yet made: the next request spends one instead of showing a price. */
+  paidCredits: z.number().int().nonnegative().default(0),
+});
+export type NameVideoCatalog = z.infer<typeof nameVideoCatalogSchema>;
+
+/** `POST /api/namevideo/renders` 202 (§5.4). */
+export const nameVideoTicketSchema = z.object({
+  id: z.string().min(1),
+  status: z.string(),
+  cached: z.boolean(),
+  statusPath: z.string(),
+});
+export type NameVideoTicket = z.infer<typeof nameVideoTicketSchema>;
+
+/** `GET /api/namevideo/renders/{id}` (§5.5). `media` is present only once the video is `done`. */
+export const nameVideoRenderSchema = z.object({
+  id: z.string().min(1),
+  templateId: z.string(),
+  lang: z.string(),
+  status: z.string(),
+  failure: z
+    .object({
+      code: z.string(),
+      reason: z.string().nullable().optional(),
+    })
+    .nullable(),
+  media: z
+    .object({
+      video: mediaSchema,
+      poster: mediaSchema,
+      durationS: z.number().nullable().optional(),
+      width: z.number().int().nullable().optional(),
+      height: z.number().int().nullable().optional(),
+    })
+    .nullable()
+    .optional(),
+  delivery: z.object({
+    deliveredAt: z.string().nullable(),
+    error: z.string().nullable(),
+  }),
+  expiresAt: z.string().nullable(),
+});
+export type NameVideoRender = z.infer<typeof nameVideoRenderSchema>;
+
+export const NAME_VIDEO_PURCHASE_STATES = ["awaiting", "expired", "paid", "used", "credit"] as const;
+
+/** `GET /api/namevideo/purchases/{id}` (§10.6). */
+export const nameVideoPurchaseSchema = z.object({
+  id: z.string().min(1),
+  state: z.enum(NAME_VIDEO_PURCHASE_STATES),
+  videoId: z.string().nullable(),
+  amountMinor: z.number().int(),
+  amount: z.string(),
+  currency: z.string(),
+  validUntil: z.string(),
+});
+export type NameVideoPurchase = z.infer<typeof nameVideoPurchaseSchema>;
+
+/** `POST /api/namevideo/purchases/{id}/checkout` (§10.6): `checkoutUrl` is null when already paid. */
+export const nameVideoPaymentSchema = nameVideoPurchaseSchema.extend({
+  checkoutUrl: z.string().url().nullable(),
+  intentRef: z.string().optional(),
+  returnPath: z.string().optional(),
+  /** DEV ONLY: the server settled the payment itself (BAYRAM_WEBAPI_DEV_FREE_CHECKOUT). */
+  devPaid: z.boolean().optional(),
+});
+export type NameVideoPayment = z.infer<typeof nameVideoPaymentSchema>;
+
+/** `POST /api/namevideo/renders/{id}/send` 202 (§5.6). */
+export const nameVideoSentSchema = z.object({ sent: z.boolean() });

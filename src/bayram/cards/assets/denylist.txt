@@ -1,0 +1,111 @@
+# New Year card name denylist (NEW_YEAR_CARDS_SPEC §2.5 rule 6). SEED LIST: the owner curates it (§9 Q4).
+#
+# One WORD per line. Matching is by whole token, case-insensitive, with oʻ/gʻ marks ignored,
+# and every entry is also matched in the other script (a Cyrillic entry catches its Latin
+# spelling and the reverse), so list each word once, in either script.
+# A line with more than one word is ignored. "#" starts a comment.
+#
+# tests/test_cards/test_moderation.py asserts this list refuses none of the 200+ given names
+# in tests/test_cards/fixtures/names.txt. Run it after every edit.
+
+# --- Russian obscenities
+хуй
+хуя
+хуё
+хуе
+хуев
+хуёво
+хуесос
+хуйня
+пизда
+пизды
+пиздец
+пиздюк
+ебать
+ебал
+ебала
+ебало
+ебан
+ебаный
+ёбаный
+ебанат
+ебанутый
+ебучий
+заебал
+уёбок
+уебок
+блядь
+блять
+бля
+блядина
+сука
+суки
+сучка
+мудак
+мудила
+мудачьё
+гандон
+гондон
+пидор
+пидар
+пидорас
+пидарас
+шлюха
+залупа
+манда
+дерьмо
+говно
+говнюк
+жопа
+долбоёб
+долбоеб
+дебил
+даун
+урод
+чмо
+лох
+шалава
+# --- Uzbek obscenities and insults
+qotoq
+qoʻtoq
+qoʻtaq
+sik
+sikay
+sikaman
+sikdim
+sikish
+skay
+jalab
+jallab
+amjalab
+dalbayob
+dalbayop
+dalbaeb
+onangni
+onangniki
+gandon
+xunasa
+itvachcha
+haromi
+haromzoda
+padarlanat
+ahmoq
+tentak
+# --- English obscenities and slurs
+fuck
+fucker
+fucking
+motherfucker
+shit
+bullshit
+bitch
+cunt
+whore
+slut
+asshole
+bastard
+dickhead
+nigger
+nigga
+faggot
+retard

@@ -249,6 +249,13 @@ describe("IntentsScreen — filters round-trip through the URL", () => {
     expect(filters.state).toEqual(["paid"]);
   });
 
+  it("filters to paid New Year name videos (product `namevideo`)", async () => {
+    renderList("/billing?product=namevideo");
+    const filters = await lastFilters();
+    // Before 2026-12-09 the console knew only `single`/`starter` and silently dropped this.
+    expect(filters.product).toEqual(["namevideo"]);
+  });
+
   it("reads sandbox=false as a real filter, not as unset", async () => {
     renderList("/billing?sandbox=false");
     const filters = await lastFilters();
@@ -333,6 +340,9 @@ describe("IntentsScreen — the filter panel is the screen's only narrowing", ()
     // the operator has to translate before they can trust the filter.
     for (const member of ["pending", "awaiting", "paid", "cancelled", "expired"]) {
       expect(screen.getByRole("button", { name: member })).toBeInTheDocument();
+    }
+    for (const product of ["single", "starter", "namevideo"]) {
+      expect(screen.getByRole("button", { name: product })).toBeInTheDocument();
     }
   });
 });

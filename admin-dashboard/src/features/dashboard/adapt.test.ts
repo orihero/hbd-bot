@@ -273,6 +273,19 @@ describe("adaptFinance — Revenue is what was recorded", () => {
     expect(out.totalRevenue).toEqual({ value: "20 000", unit: "soʻm", delta: "" });
   });
 
+  it("counts paid New Year name videos as revenue beside the songs", () => {
+    // `name_video_purchases` is its own book (source `namevideo`); a credit kept from a video
+    // that could not be made is still money taken, so the server counts it and so does this.
+    const out = adaptFinance({
+      ...financeWithNoPrices(),
+      revenue: [
+        receipt({ source: "topup", product: "single", amountMinor: 700_000 }),
+        receipt({ source: "namevideo", product: "namevideo", provider: "rhmt", sales: 3, amountMinor: 1_500_000 }),
+      ],
+    });
+    expect(out.totalRevenue).toEqual({ value: "22 000", unit: "soʻm", delta: "" });
+  });
+
   it("counts a stub-rail sale, because the chart under the card counts it too", () => {
     const out = adaptFinance({
       ...financeWithNoPrices(),

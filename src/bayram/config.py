@@ -151,6 +151,9 @@ VENDOR_SECRET_FIELDS: Final[tuple[str, ...]] = (
     # and the Payme gateway need neither half of that, so a production admin or gateway holding
     # it is refused.
     "checkoutuz_api_key",
+    # The Gemini TTS keys of the New Year name videos (NEW_YEAR_NAME_VIDEO_SPEC §2.4): the
+    # worker hands them to the render child's environment. Comma-separated, one field.
+    "namevideo_tts_api_key",
 )
 
 #: The subset the bot and the worker cannot run without — the ones
@@ -427,6 +430,62 @@ class DomainSettings(BaseSettings):
         le=1_000,
         description="Lyric writes one account may be billed for per UTC day.",
     )
+
+    # -- New Year cards (NEW_YEAR_CARDS_SPEC §2.6) ----------------------------
+    #: Domain fields, so bot, worker and webapi read the same ``BAYRAM_NEWYEAR_*`` variables.
+    #: **Mirror them by hand into ``/etc/bayram/webapi.env``** (the D19 failure mode, §9 R3);
+    #: the kill switch stays safe either way, because the worker re-checks it from bot.env.
+    #:
+    #: The kill switch. **Off by default**, and turned on in env only after the host's libx264
+    #: check (§9 R1). Off: the bot button answers ``newyear.unavailable``, the web API answers
+    #: 503 ``card_unavailable`` and the worker refuses queued card jobs.
+    newyear_cards_enabled: bool = Field(default=False)
+    #: Free renders per owner (one Telegram account, across bot, website and Mini App) per UTC
+    #: day. Five: a family's worth of cards in one sitting, and a bounded cost on a 2-vCPU host
+    #: where each render is 10–30 s of CPU next to the song pipeline (§9 R1).
+    newyear_cards_per_day: int = Field(default=5, ge=1, le=100)
+    #: **The price switch.** 0 means free. Payment is not built, so any value above 0 makes
+    #: ``bayram.cards.policy.resolve_newyear_card_policy`` log ERROR and turn cards OFF. It is
+    #: deliberately NOT refused here: a typo in bot.env must darken cards, never stop songs.
+    newyear_card_price_credits: int = Field(default=0, ge=0)
+    #: Days a rendered card (its files and its row, which hold the names) is kept. Thirty,
+    #: matching ``RetentionPolicy.free_output_days``: long enough to re-download over the holidays.
+    newyear_card_retention_days: int = Field(default=30, ge=1, le=365)
+    #: Also render a GIF. Off: the MP4 plays as a Telegram animation and in every browser, and
+    #: a GIF is a second ffmpeg pass on a shared CPU for a file most people never open.
+    newyear_card_gif: bool = Field(default=False)
+    #: Global admission control: at this many ``queued``/``rendering`` cards across all owners,
+    #: new requests are refused ``QUEUE_FULL``. Four bounds how many of the worker's arq slots
+    #: card jobs can hold while they wait for the single render slot.
+    newyear_max_backlog: int = Field(default=4, ge=1, le=50)
+
+    # -- New Year name videos (NEW_YEAR_NAME_VIDEO_SPEC §2.4) -------------------
+    #: Domain fields beside the cards', so bot, worker and webapi read the same
+    #: ``BAYRAM_NAMEVIDEO_*`` variables. **Mirror them by hand into ``/etc/bayram/webapi.env``**
+    #: (D19, §9 R7); the kill switch stays safe either way, because the worker re-checks it.
+    #:
+    #: The kill switch, **off by default**. Off: the feature is invisible on every surface
+    #: (§2.13), the web API answers 503 ``video_unavailable`` and the worker refuses queued jobs.
+    namevideo_enabled: bool = Field(default=False)
+    #: Free name videos per Telegram account per UTC day (owner decision 1, §1).
+    namevideo_per_day: int = Field(default=1, ge=1, le=20)
+    #: **The price switch.** 0 means free. Any value above 0 is not implemented: the policy
+    #: logs ERROR and turns the feature OFF. Deliberately not refused here (§1, songs keep
+    #: running whatever a typo in bot.env says).
+    namevideo_price_credits: int = Field(default=0, ge=0)
+    #: The price of every name video AFTER the free ones of the day, in minor units (tiyin),
+    #: like ``single_song_price_minor`` (owner decision 2026-12-09, NEW_YEAR_NAME_VIDEO_SPEC
+    #: §10). Sold through the song rails. 0 disables extras: the daily cap refusal, as before.
+    namevideo_extra_price_minor: int = Field(default=500_000, ge=0)
+    #: Days a rendered video (its files, and the request row that holds the name) is kept.
+    namevideo_retention_days: int = Field(default=30, ge=1, le=365)
+    #: Global admission control over ``queued``+``rendering`` name videos (§2.8 step 10).
+    namevideo_max_backlog: int = Field(default=4, ge=1, le=50)
+    #: The engine asset root (plates, masters, tts-cache, previews; §2.5). Empty: then
+    #: ``$BAYRAM_NEWYEAR_ROOT``, then ``<cwd>/var/newyear``. **Production sets it absolute**
+    #: (``/srv/bayram/var/newyear``) in bot.env AND webapi.env: the units' working directories
+    #: differ (``bayram.namevideo.policy.namevideo_root``).
+    namevideo_root: str = Field(default="")
 
     # -- rail switches --------------------------------------------------------
     #: WHICH RAIL SELLS A CREDIT. Ships ``"stub"``, and the default is the shipped
@@ -795,6 +854,37 @@ class Settings(DomainSettings):
     ffmpeg_timeout_s: float = Field(
         default=180.0, gt=0, description="Subprocess wall clock. Not a vendor timeout."
     )
+
+    # -- New Year card renders (worker only, NEW_YEAR_CARDS_SPEC §2.6) ---------
+    #: Wall clock for one card render child (frames + MP4 + optional GIF). 150 s is five
+    #: times the ~30 s estimate on 2 vCPU, so only a runaway hits it.
+    newyear_render_timeout_s: int = Field(default=150, ge=30, le=600)
+    #: Card renders at once. One: a render peaks near 350 MB and the host has ~830 MB free,
+    #: so two is the most it can carry.
+    newyear_render_concurrency: int = Field(default=1, ge=1, le=2)
+    #: How long a card job waits for a render slot before failing ``timeout``. The arq job
+    #: timeout is DERIVED from this plus the render timeout
+    #: (``bayram.cards.policy.newyear_job_timeout_s``), never configured separately.
+    newyear_slot_wait_s: int = Field(default=60, ge=5, le=300)
+
+    # -- New Year name-video renders (worker only, NEW_YEAR_NAME_VIDEO_SPEC §2.4) -
+    #: Wall clock for one name-video render child: engine render (5–15 s) + TTS (up to 40 s of
+    #: rate-limit wait) + the CTA overlay re-encode at ``-threads 1`` + poster/thumb, with room.
+    namevideo_render_timeout_s: int = Field(default=240, ge=60, le=900)
+    #: How long a name-video job waits for the render slot it SHARES with the cards
+    #: (``AppContainer.card_slots``) before failing ``timeout``. Sized for a full backlog of 4.
+    #: The arq job timeout is DERIVED: slot wait + render timeout + 60 s
+    #: (``bayram.namevideo.policy.name_video_job_timeout_s``).
+    namevideo_slot_wait_s: int = Field(default=180, ge=5, le=600)
+    #: Comma-separated Gemini API keys for the spoken name, passed to the render child as
+    #: ``BAYRAM_GEMINI_TTS_API_KEYS`` (the engine reads ``os.environ``, which ``BAYRAM_ENV_FILE``
+    #: never reaches; §2.2 fact 1). Empty: only ``gemini_api_key`` is passed. Both empty: TTS
+    #: fails soft and every video uses its template's fixed line.
+    namevideo_tts_api_key: str = Field(default="")
+    #: Days a spoken-name clip stays in ``<root>/tts-cache`` (§3.2 step 7). 0 (the code
+    #: default) never sweeps, so a developer's worker cannot delete a template build cache;
+    #: production sets 30.
+    namevideo_tts_cache_days: int = Field(default=0, ge=0, le=365)
     loudnorm_song_lufs: float = Field(default=-14.0)
     loudnorm_speech_lufs: float = Field(default=-16.0)
     loudnorm_true_peak_db: float = Field(default=-1.0)

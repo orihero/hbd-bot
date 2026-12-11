@@ -51,6 +51,8 @@ from bayram.bot.i18n import (
     vocal_gender_label,
 )
 from bayram.bot.keyboards import (
+    NO_SEASONAL_FEATURES,
+    MenuFeatures,
     checkout_keyboard,
     checkout_link_keyboard,
     confirm_keyboard,
@@ -124,7 +126,12 @@ class Screen:
     is_text_expected: bool = False
 
 
-def menu_screen(language: Language, *, is_first_time: bool = False) -> Screen:
+def menu_screen(
+    language: Language,
+    *,
+    is_first_time: bool = False,
+    features: MenuFeatures = NO_SEASONAL_FEATURES,
+) -> Screen:
     """The home screen: one question and the persistent keyboard under it.
 
     ``is_first_time`` is the whole of the argument about how much to say here.
@@ -138,11 +145,14 @@ def menu_screen(language: Language, *, is_first_time: bool = False) -> Screen:
 
     The markup is a REPLY keyboard, which is the one thing a caller has to know about this
     screen: it can be sent and never edited into an existing message. See ``Screen.markup``.
+
+    ``features`` says which seasonal buttons are drawn (NEW_YEAR_NAME_VIDEO_SPEC §2.13). Every
+    caller passes ``features=deps.menu_features`` — a test parses the source to keep it so.
     """
     body = translate("menu.prompt", language)
     if is_first_time:
         body = f"{translate('start.welcome', language)}\n\n{body}"
-    return Screen(body, main_menu_keyboard(language))
+    return Screen(body, main_menu_keyboard(language, features))
 
 
 def checkout_link_screen(

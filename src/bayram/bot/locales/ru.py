@@ -694,8 +694,7 @@ CATALOGUE: Final[dict[str, str]] = {
     "edit.name.prompt": "Для кого эта песня? Напишите новое имя:",
     "support.reasons.prompt": "Что пошло не так? Пожалуйста, выберите причину:",
     "support.reason.name_prompt": (
-        "⚠️ [Ошибка в имени]\n"
-        "Пожалуйста, напишите подробно, как должно писаться или звучать имя:"
+        "⚠️ [Ошибка в имени]\nПожалуйста, напишите подробно, как должно писаться или звучать имя:"
     ),
     "support.reason.disliked_prompt": (
         "⚠️ [Не понравилась песня]\n"
@@ -705,8 +704,138 @@ CATALOGUE: Final[dict[str, str]] = {
         "⚠️ [Не получил(а) песню]\n"
         "Пожалуйста, опишите ситуацию (когда заказывали, способ оплаты, что не пришло):"
     ),
-    "support.reason.other_prompt": (
-        "⚠️ [Другое]\n"
-        "Пожалуйста, опишите проблему подробно:"
+    "support.reason.other_prompt": ("⚠️ [Другое]\nПожалуйста, опишите проблему подробно:"),
+    # -- New Year cards: what the worker's delivery renders (NEW_YEAR_CARDS_SPEC §4.6) --
+    "newyear.rendering": "🎨 Рисую открытку… примерно полминуты.",
+    "newyear.ready_caption": "{title} · {name} 🎄",
+    "newyear.after": "Открытка готова: {name}. Перешлите её или сделайте ещё одну.",
+    "newyear.failed": (
+        "Что-то пошло не так при рисовании. Это не засчитано в дневной лимит. Попробуйте ещё раз."
     ),
+    "newyear.unavailable": "Открытки ненадолго на перерыве. Загляните чуть позже.",
+    "button.newyear_retry": "🔁 Попробовать снова",
+    "button.newyear_another": "🎄 Ещё открытка",
+    "button.newyear_close": "⬅️ Меню",
+    # -- New Year cards: the bot's carousel and name steps (NEW_YEAR_CARDS_SPEC §4.7) --
+    "menu.newyear": "🎄 Новогодние открытки",
+    "newyear.carousel.caption": "<b>{title}</b>  ·  {position}/{total}\n{hint}",
+    "newyear.carousel.hint": "Листайте ◀️ ▶️ и выберите открытку. Это бесплатно.",
+    "button.newyear_prev": "◀️",
+    "button.newyear_next": "▶️",
+    "button.newyear_pick": "✅ Эту",
+    "button.newyear_all": "🌐 Все открытки",
+    "button.newyear_back_to_cards": "⬅️ К открыткам",
+    "newyear.ask_name": (
+        "<b>{title}</b>\nКому открытка? Напишите имя так, как оно должно стоять на открытке, "
+        "например <i>Камола</i> или <i>Бобур ака</i>."
+    ),
+    "newyear.ask_sender": (
+        "Подписать открытку? Напишите своё имя (например, <i>Азиз</i>) или нажмите «Пропустить»."
+    ),
+    "button.newyear_skip_sender": "⏭️ Пропустить",
+    "newyear.name_refused.empty": "Пожалуйста, напишите имя.",
+    "newyear.name_refused.too_short": "Слишком коротко: нужно хотя бы 2 буквы.",
+    "newyear.name_refused.too_long": "Слишком длинно: не больше 24 символов.",
+    "newyear.name_refused.too_many_words": "Не больше четырёх слов, пожалуйста.",
+    "newyear.name_refused.bad_chars": "Только буквы, пожалуйста: без цифр, эмодзи и символов.",
+    "newyear.name_refused.mixed_script": "Не смешивайте латиницу и кириллицу в одном слове.",
+    "newyear.name_refused.link": "Нужно имя, а не ссылка или имя пользователя.",
+    "newyear.name_refused.not_allowed": (
+        "Это слово нельзя написать на открытке. Напишите другое имя."
+    ),
+    "newyear.type_letters": "Пожалуйста, напишите имя текстом.",
+    "newyear.cap_reached": (
+        "Сегодня вы сделали открыток: {limit}. Новые откроются в {time} (по Ташкенту)."
+    ),
+    "newyear.busy": "Ваша предыдущая открытка ещё рисуется. Минутку.",
+    "newyear.just_sent": "Эта открытка только что отправлена: она выше в чате. 🎄",
+    "newyear.queue_full": "Сейчас рисуется очень много открыток. Попробуйте через минуту.",
+    "newyear.gone": "Этой открытки больше нет. Вот остальные.",
+    # -- Новогодние поздравления: ключи доставки воркера (NEW_YEAR_NAME_VIDEO_SPEC §2.12, §4.7) --
+    "namevideo.after": "Видео для {name} готово! Перешлите его. 🎄",
+    "namevideo.failed": (
+        "При создании видео что-то пошло не так. Ничего не потрачено. Попробуйте ещё раз."
+    ),
+    "namevideo.failed.name": (
+        "Это имя не помещается в это видео. Напишите короче или выберите другое видео. "
+        "Бесплатное видео не потрачено."
+    ),
+    "namevideo.failed.photo": (
+        "Не получилось использовать это фото. Пришлите другое или пропустите. "
+        "Бесплатное видео не потрачено."
+    ),
+    "namevideo.unavailable": "Новогодние поздравления ненадолго на перерыве. Загляните чуть позже.",
+    "button.namevideo_another": "🎬 Ещё видео",
+    "button.namevideo_retry": "🔁 Попробовать снова",
+    "button.namevideo_close": "⬅️ Меню",
+    # -- Новогодние поздравления: карусель, язык, имя и фото (NEW_YEAR_NAME_VIDEO_SPEC §4.7) --
+    "menu.namevideo": "🎆 Новогодние поздравления ✨",
+    "namevideo.carousel.caption": "<b>{title}</b>  ·  {position}/{total}\n{hint}",
+    "namevideo.carousel.hint": (
+        "Видеопоздравление, где имя написано и произнесено. Выберите — это бесплатно."
+    ),
+    "namevideo.carousel.hint_drawn": (
+        "Видеопоздравление, где написано имя. Выберите — это бесплатно."
+    ),
+    "namevideo.carousel.hint_photo": "📷 Можно добавить и фото.",
+    "button.namevideo_prev": "◀️",
+    "button.namevideo_next": "▶️",
+    "button.namevideo_pick": "✅ Это видео",
+    "button.namevideo_all": "🌐 Все видео",
+    "button.namevideo_back": "⬅️ К видео",
+    "namevideo.ask_lang": "<b>{title}</b>\nНа каком языке будет видео?",
+    "button.namevideo_lang_uz": "🇺🇿 Oʻzbekcha",
+    "button.namevideo_lang_ru": "🇷🇺 Русский",
+    "namevideo.ask_name": (
+        "<b>{title}</b>\nКому видео? Напишите имя так, как его нужно показать и произнести, "
+        "например <i>Камила</i> или <i>Бобур ака</i>."
+    ),
+    "namevideo.ask_photo": (
+        "Добавить фото {name}? Пришлите одно фото, где хорошо видно лицо, или нажмите «Пропустить»."
+    ),
+    "button.namevideo_skip_photo": "⏭️ Пропустить",
+    "namevideo.send_photo_or_skip": "Пришлите фото или нажмите «Пропустить».",
+    "namevideo.photo_send_as_photo": (
+        "Пришлите его как фото, а не как файл, или нажмите «Пропустить»."
+    ),
+    "namevideo.photo_too_large": (
+        "Файл слишком большой (до 6 МБ). Пришлите фото поменьше или нажмите «Пропустить»."
+    ),
+    "namevideo.photo_failed": (
+        "Не получилось прочитать это фото. Пришлите другое или нажмите «Пропустить»."
+    ),
+    "namevideo.name_refused.empty": "Пожалуйста, напишите имя.",
+    "namevideo.name_refused.too_short": "Слишком коротко: нужно хотя бы 2 буквы.",
+    "namevideo.name_refused.too_long": "Слишком длинно: не больше 24 символов.",
+    "namevideo.name_refused.too_many_words": "Не больше четырёх слов, пожалуйста.",
+    "namevideo.name_refused.bad_chars": "Только буквы, пожалуйста: без цифр, эмодзи и символов.",
+    "namevideo.name_refused.mixed_script": "Не смешивайте латиницу и кириллицу в одном слове.",
+    "namevideo.name_refused.link": "Нужно имя, а не ссылка или имя пользователя.",
+    "namevideo.name_refused.not_allowed": (
+        "Это слово нельзя поставить в видео. Напишите другое имя."
+    ),
+    "namevideo.type_letters": "Пожалуйста, напишите имя текстом.",
+    "namevideo.rendering": "🎬 Делаем ваше видео… обычно меньше минуты.",
+    "namevideo.cap_reached": (
+        "Бесплатное видео на сегодня уже использовано. Следующее откроется в {time} (по Ташкенту)."
+    ),
+    # Paid extra videos (NEW_YEAR_NAME_VIDEO_SPEC §10.6).
+    "namevideo.extra_offer": (
+        "Бесплатное видео на сегодня уже использовано. Следующее видео: {amount} сум — "
+        "оплатите, и оно сразу начнёт готовиться. Следующее бесплатное откроется в {time} (по"
+        " Ташкенту)."
+    ),
+    "namevideo.offer_expired": (
+        "Это предложение истекло. Выберите видео ещё раз — оно будет предложено заново."
+    ),
+    "namevideo.paid_started": "Оплата получена. Видео готовится и придёт сюда.",
+    "namevideo.paid_credit": (
+        "Оплата получена, но это видео не удалось сделать. Ничего не потеряно: ваше следующее"
+        " видео уже оплачено."
+    ),
+    "button.namevideo_pay": "💳 Следующее видео: {amount} сум",
+    "namevideo.busy": "Ваше предыдущее видео ещё готовится. Минутку.",
+    "namevideo.just_sent": "Это видео только что отправлено — оно выше в чате.",
+    "namevideo.queue_full": "Сейчас готовится очень много видео. Попробуйте через минуту.",
+    "namevideo.gone": "Этого видео больше нет. Вот остальные.",
 }

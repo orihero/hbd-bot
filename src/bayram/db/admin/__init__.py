@@ -16,6 +16,11 @@ from bayram.db.admin import accounts, sessions
 from bayram.db.admin.audience_lists import recent_subscribers, top_generators
 from bayram.db.admin.balances import has_polled_vendor_balances, vendor_balances
 from bayram.db.admin.credits import ledger_for_key
+from bayram.db.admin.name_video_purchases import (
+    namevideo_bookings_per_bucket,
+    namevideo_revenue_totals,
+)
+from bayram.db.admin.name_video_purchases import receipt_for_key as namevideo_receipt_for_key
 from bayram.db.admin.overview import (
     account_totals,
     active_accounts,
@@ -143,6 +148,8 @@ __all__ = [
     "subscription_churn",
     "topup_bookings_per_bucket",
     "topup_revenue_totals",
+    "namevideo_bookings_per_bucket",
+    "namevideo_revenue_totals",
     "count_unpriced_topups",
     "has_recorded_topup_revenue",
     "vendor_balances",
@@ -201,6 +208,7 @@ __all__ = [
     "resolve_intent_reference",
     "transactions_for_intent",
     "topup_receipt_for_key",
+    "namevideo_receipt_for_key",
     "plan_receipt_for_key",
     "ledger_for_key",
     "calls_for_intent",

@@ -744,8 +744,131 @@ CATALOGUE: Final[dict[str, str]] = {
         "⚠️ [Қўшиқни олмадим]\n"
         "Илтимос, вазият ҳақида батафсил ёзиб беринг (қачон буюртма берилган, нима хабар келмади):"
     ),
-    "support.reason.other_prompt": (
-        "⚠️ [Бошқа]\n"
-        "Илтимос, муаммо ҳақида батафсил ёзиб беринг:"
+    "support.reason.other_prompt": ("⚠️ [Бошқа]\nИлтимос, муаммо ҳақида батафсил ёзиб беринг:"),
+    # -- New Year cards: what the worker's delivery renders (NEW_YEAR_CARDS_SPEC §4.6) --
+    "newyear.rendering": "🎨 Табрикнома чизилмоқда… тахминан ярим дақиқа.",
+    "newyear.ready_caption": "{title} · {name} 🎄",
+    "newyear.after": "{name} учун табрикнома тайёр. Уни улашинг ёки яна биттасини яратинг.",
+    "newyear.failed": (
+        "Чизишда нимадир хато кетди. Бу кунлик лимитингизга ҳисобланмади. Қайтадан уриниб кўринг."
     ),
+    "newyear.unavailable": "Табрикномалар қисқа танаффусда. Кейинроқ қайтиб келинг.",
+    "button.newyear_retry": "🔁 Қайта уриниш",
+    "button.newyear_another": "🎄 Яна табрикнома",
+    "button.newyear_close": "⬅️ Меню",
+    # -- New Year cards: the bot's carousel and name steps (NEW_YEAR_CARDS_SPEC §4.7) --
+    "menu.newyear": "🎄 Янги йил табрикномалари",
+    "newyear.carousel.caption": "<b>{title}</b>  ·  {position}/{total}\n{hint}",
+    "newyear.carousel.hint": "◀️ ▶️ билан варақланг ва ёққан табрикномани танланг. Бепул.",
+    "button.newyear_prev": "◀️",
+    "button.newyear_next": "▶️",
+    "button.newyear_pick": "✅ Шуниси",
+    "button.newyear_all": "🌐 Барча табрикномалар",
+    "button.newyear_back_to_cards": "⬅️ Табрикномаларга қайтиш",
+    "newyear.ask_name": (
+        "<b>{title}</b>\nТабрикнома кимга? Исмни табрикномада қандай чиқиши керак бўлса, "
+        "шундай ёзинг, масалан: <i>Камола</i> ёки <i>Бобур ака</i>."
+    ),
+    "newyear.ask_sender": (
+        "Табрикномага имзо қўясизми? Исмингизни ёзинг (масалан, <i>Азиз</i>) ёки «Ўтказиб "
+        "юбориш»ни босинг."
+    ),
+    "button.newyear_skip_sender": "⏭️ Ўтказиб юбориш",
+    "newyear.name_refused.empty": "Илтимос, исмни ёзинг.",
+    "newyear.name_refused.too_short": "Исм жуда қисқа: камида 2 та ҳарф ёзинг.",
+    "newyear.name_refused.too_long": "Исм жуда узун: 24 та белгидан ошмасин.",
+    "newyear.name_refused.too_many_words": "Кўпи билан 4 та сўз ёзинг.",
+    "newyear.name_refused.bad_chars": "Фақат ҳарфлар ёзинг: рақам, эмоджи ва белгилар бўлмасин.",
+    "newyear.name_refused.mixed_script": "Битта сўзда лотин ва кирилл ҳарфларини аралаштирманг.",
+    "newyear.name_refused.link": "Ҳавола ёки фойдаланувчи номи эмас, исмни ёзинг.",
+    "newyear.name_refused.not_allowed": "Бу сўзни табрикномага ёзиб бўлмайди. Бошқа исм ёзинг.",
+    "newyear.type_letters": "Илтимос, исмни матн билан ёзинг.",
+    "newyear.cap_reached": (
+        "Бугун {limit} та табрикнома яратдингиз. Янгилари соат {time} да очилади (Тошкент вақти)."
+    ),
+    "newyear.busy": "Олдинги табрикномангиз ҳали чизилмоқда. Бир дақиқа кутинг.",
+    "newyear.just_sent": "Бу табрикнома ҳозиргина юборилди: у чатда юқорида. 🎄",
+    "newyear.queue_full": (
+        "Ҳозир жуда кўп табрикнома чизилмоқда. Бир дақиқадан сўнг қайта уриниб кўринг."
+    ),
+    "newyear.gone": "Бу табрикнома энди мавжуд эмас. Мана бошқалари.",
+    # -- Янги йил табриклари: воркер етказиш калитлари (NEW_YEAR_NAME_VIDEO_SPEC §2.12, §4.7) --
+    "namevideo.after": "{name} учун видео тайёр! Уни яқинингизга юборинг. 🎄",
+    "namevideo.failed": (
+        "Видеони тайёрлашда хатолик юз берди. Ҳеч нарса сарфланмади. Қайта уриниб кўринг."
+    ),
+    "namevideo.failed.name": (
+        "Бу исм ушбу видеога сиғмади. Қисқароқ ёзинг ёки бошқа видео танланг. "
+        "Бепул видеонгиз сарфланмади."
+    ),
+    "namevideo.failed.photo": (
+        "Бу расмдан фойдаланиб бўлмади. Бошқа расм юборинг ёки ўтказиб юборинг. "
+        "Бепул видеонгиз сарфланмади."
+    ),
+    "namevideo.unavailable": "Янги йил табриклари вақтинча мавжуд эмас. Кейинроқ қайтинг.",
+    "button.namevideo_another": "🎬 Яна видео",
+    "button.namevideo_retry": "🔁 Қайта уриниш",
+    "button.namevideo_close": "⬅️ Меню",
+    # -- Янги йил табриклари: карусель, тил, исм ва расм (NEW_YEAR_NAME_VIDEO_SPEC §4.7) --
+    "menu.namevideo": "🎆 Янги йил табриклари ✨",
+    "namevideo.carousel.caption": "<b>{title}</b>  ·  {position}/{total}\n{hint}",
+    "namevideo.carousel.hint": "Исм ёзилган ва айтилган видео табрик. Танланг — бепул.",
+    "namevideo.carousel.hint_drawn": "Исм ёзилган видео табрик. Танланг — бепул.",
+    "namevideo.carousel.hint_photo": "📷 Хоҳласангиз, расм ҳам қўшасиз.",
+    "button.namevideo_prev": "◀️",
+    "button.namevideo_next": "▶️",
+    "button.namevideo_pick": "✅ Шу видео",
+    "button.namevideo_all": "🌐 Барча видеолар",
+    "button.namevideo_back": "⬅️ Видеоларга қайтиш",
+    "namevideo.ask_lang": "<b>{title}</b>\nВидео қайси тилда бўлсин?",
+    "button.namevideo_lang_uz": "🇺🇿 Oʻzbekcha",
+    "button.namevideo_lang_ru": "🇷🇺 Русский",
+    "namevideo.ask_name": (
+        "<b>{title}</b>\nВидео кимга? Исмни видеода чиқиши ва айтилиши керак бўлгандек ёзинг, "
+        "масалан: <i>Камола</i> ёки <i>Бобур ака</i>."
+    ),
+    "namevideo.ask_photo": (
+        "{name} расмини қўшасизми? Юзи аниқ кўринадиган битта расм юборинг ёки «Ўтказиб "
+        "юбориш»ни босинг."
+    ),
+    "button.namevideo_skip_photo": "⏭️ Ўтказиб юбориш",
+    "namevideo.send_photo_or_skip": "Расм юборинг ёки «Ўтказиб юбориш»ни босинг.",
+    "namevideo.photo_send_as_photo": (
+        "Расмни файл эмас, расм сифатида юборинг ёки «Ўтказиб юбориш»ни босинг."
+    ),
+    "namevideo.photo_too_large": (
+        "Файл жуда катта (6 MB гача). Кичикроқ расм юборинг ёки ўтказиб юборинг."
+    ),
+    "namevideo.photo_failed": "Бу расмни ўқиб бўлмади. Бошқасини юборинг ёки ўтказиб юборинг.",
+    "namevideo.name_refused.empty": "Илтимос, исмни ёзинг.",
+    "namevideo.name_refused.too_short": "Исм жуда қисқа: камида 2 та ҳарф ёзинг.",
+    "namevideo.name_refused.too_long": "Исм жуда узун: 24 та белгидан ошмасин.",
+    "namevideo.name_refused.too_many_words": "Кўпи билан 4 та сўз ёзинг.",
+    "namevideo.name_refused.bad_chars": "Фақат ҳарфлар ёзинг: рақам, эмоджи ва белгилар бўлмасин.",
+    "namevideo.name_refused.mixed_script": "Битта сўзда лотин ва кирилл ҳарфларини аралаштирманг.",
+    "namevideo.name_refused.link": "Ҳавола ёки фойдаланувчи номи эмас, исмни ёзинг.",
+    "namevideo.name_refused.not_allowed": "Бу сўзни видеога қўйиб бўлмайди. Бошқа исм ёзинг.",
+    "namevideo.type_letters": "Исмни матн билан ёзинг.",
+    "namevideo.rendering": "🎬 Видеони тайёрлаяпмиз… одатда бир дақиқагача.",
+    "namevideo.cap_reached": (
+        "Бугунги бепул видео ишлатилди. Кейингиси соат {time} да (Тошкент вақти)."
+    ),
+    # Paid extra videos (NEW_YEAR_NAME_VIDEO_SPEC §10.6).
+    "namevideo.extra_offer": (
+        "Бугунги бепул видео ишлатилди. Кейинги видео: {amount} сўм — тўланг, у дарҳол "
+        "тайёрлана бошлайди. Кейинги бепул видео соат {time} да (Тошкент вақти)."
+    ),
+    "namevideo.offer_expired": (
+        "Бу таклифнинг муддати тугади. Видеони қайта танланг — у яна таклиф қилинади."
+    ),
+    "namevideo.paid_started": "Тўлов қабул қилинди. Видеонгиз тайёрланмоқда ва шу ерга келади.",
+    "namevideo.paid_credit": (
+        "Тўлов қабул қилинди, лекин бу видеони тайёрлаб бўлмади. Ҳеч нарса йўқолмади: кейинги"
+        " видеонгиз аллақачон тўланган."
+    ),
+    "button.namevideo_pay": "💳 Кейинги видео: {amount} сўм",
+    "namevideo.busy": "Олдинги видеонгиз ҳали тайёрланмоқда. Бироз кутинг.",
+    "namevideo.just_sent": "Бу видео ҳозиргина юборилди — у юқорида.",
+    "namevideo.queue_full": "Ҳозир видеолар кўп. Бир дақиқадан сўнг қайта уриниб кўринг.",
+    "namevideo.gone": "Бу видео энди мавжуд эмас. Мана бошқалари.",
 }

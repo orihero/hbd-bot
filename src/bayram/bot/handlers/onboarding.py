@@ -296,6 +296,7 @@ async def handle_language_chosen(
         menu_screen(
             language,
             is_first_time=True,
+            features=deps.menu_features,
         ),
     )
     # A no-op with no Telegram call unless BAYRAM_MINIAPP_URL is set (bot.miniapp_menu).
@@ -435,6 +436,7 @@ async def handle_contact_shared(
         menu_screen(
             language,
             is_first_time=True,
+            features=deps.menu_features,
         ),
     )
     await fetch_and_store_avatar(bot, telegram_user_id=user.id, profiles=deps.profiles)
@@ -493,6 +495,7 @@ async def _resume_onboarding(
         event,
         menu_screen(
             language,
+            features=deps.menu_features,
         ),
     )
 
