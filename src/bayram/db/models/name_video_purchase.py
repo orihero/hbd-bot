@@ -1,7 +1,7 @@
 """``name_video_purchases`` — one paid-extra OFFER and, once paid, its receipt
 (NEW_YEAR_NAME_VIDEO_SPEC §10.2).
 
-Revision 0048. A row is created when an account's free video of the day is spent and it asks for
+Revision 0049. A row is created when an account's free video of the day is spent and it asks for
 another: it holds the request (template, version, video language, the predicted engine display,
 the optional photo) until the payment lands, then the money (``paid_key``, ``paid_at``,
 ``provider``, ``reference``) and the video it bought (``video_id``).
