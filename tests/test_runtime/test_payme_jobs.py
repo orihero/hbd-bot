@@ -1801,7 +1801,7 @@ async def test_a_paid_name_video_is_started_then_announced_once(
     from bayram.db.models.name_video_purchase import NameVideoPurchaseRow
     from bayram.namevideo.catalogue import CATALOGUE
     from bayram.namevideo.offer import OfferReader
-    from bayram.namevideo.queue import NAME_VIDEO_JOB_NAME
+    from bayram.namevideo.wire import NAME_VIDEO_JOB_NAME
     from bayram.runtime.newyear_job import NEWYEAR_HOST_OK_CTX_KEY
     from tests.test_namevideo.fake_root import write_root
 

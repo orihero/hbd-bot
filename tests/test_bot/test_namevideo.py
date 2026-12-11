@@ -1104,7 +1104,7 @@ def _selling(deps: BotDeps, purchases: FakeNameVideoPurchases) -> BotDeps:
 def _pay_buttons(markup: Any) -> list[NameVideoPayCB]:
     assert isinstance(markup, InlineKeyboardMarkup)
     return [
-        NameVideoPayCB.unpack(button.callback_data)
+        NameVideoPayCB.unpack(button.callback_data or "")
         for row in markup.inline_keyboard
         for button in row
         if (button.callback_data or "").startswith("nvp:")

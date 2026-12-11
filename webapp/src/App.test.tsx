@@ -26,19 +26,19 @@ describe("matchRoute", () => {
   it("maps the New Year cards page, with or without a trailing slash (NEW_YEAR_CARDS_SPEC §6.1)", () => {
     expect(matchRoute("/tabriknomalar")).toEqual({ name: "newyear" });
     expect(matchRoute("/tabriknomalar/")).toEqual({ name: "newyear" });
-    expect(matchRoute("/tabriknomalar/s07")).toEqual({ name: "landing" });
+    expect(matchRoute("/tabriknomalar/s07")).toEqual({ name: "notFound" });
   });
 
   it("maps the name-video page, with or without a trailing slash (NEW_YEAR_NAME_VIDEO_SPEC §6.1)", () => {
     expect(matchRoute("/yangi-yil-tabriklari")).toEqual({ name: "namevideo" });
     expect(matchRoute("/yangi-yil-tabriklari/")).toEqual({ name: "namevideo" });
-    expect(matchRoute("/yangi-yil-tabriklari/qorbobo")).toEqual({ name: "landing" });
+    expect(matchRoute("/yangi-yil-tabriklari/qorbobo")).toEqual({ name: "notFound" });
   });
 
   it("keeps the retired /ismli-video path as its own route, for the redirect", () => {
     expect(matchRoute("/ismli-video")).toEqual({ name: "namevideoLegacy" });
     expect(matchRoute("/ismli-video/")).toEqual({ name: "namevideoLegacy" });
-    expect(matchRoute("/ismli-video/qorbobo")).toEqual({ name: "landing" });
+    expect(matchRoute("/ismli-video/qorbobo")).toEqual({ name: "notFound" });
   });
 });
 

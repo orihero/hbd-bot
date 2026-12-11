@@ -81,7 +81,7 @@ describe("OrderPage (W-4c, /o/<ref>)", () => {
     });
     renderWithApp(<OrderPage paymentRef="abc123" pollMs={10} />, api);
 
-    await waitFor(() => expect(window.location.pathname + window.location.search).toBe(`/yangi-yil?p=${purchaseId}`));
+    await waitFor(() => expect(window.location.pathname + window.location.search).toBe(`/yangi-yil-tabriklari?p=${purchaseId}`));
     expect(api.getPayment).toHaveBeenCalledTimes(1);
     window.history.replaceState(null, "", "/");
   });

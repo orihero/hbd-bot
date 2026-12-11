@@ -19,6 +19,7 @@ from bayram.namevideo.policy import NameVideoPolicy
 from bayram.namevideo.ports import NewVideo
 from bayram.namevideo.service import (
     PhotoUpload,
+    VideoOffer,
     VideoPorts,
     VideoRefusal,
     VideoRefusalCode,
@@ -109,12 +110,12 @@ def _req(
     )
 
 
-def _refusal(result: VideoTicket | VideoRefusal) -> VideoRefusal:
+def _refusal(result: VideoTicket | VideoRefusal | VideoOffer) -> VideoRefusal:
     assert isinstance(result, VideoRefusal), result
     return result
 
 
-def _ticket(result: VideoTicket | VideoRefusal) -> VideoTicket:
+def _ticket(result: VideoTicket | VideoRefusal | VideoOffer) -> VideoTicket:
     assert isinstance(result, VideoTicket), result
     return result
 
