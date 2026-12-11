@@ -52,6 +52,7 @@ stated where they are made rather than collected here.
 
 from __future__ import annotations
 
+import asyncio
 import time
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
@@ -60,7 +61,7 @@ from typing import Any, Final, Literal
 from uuid import UUID, uuid4
 
 from aiogram import Bot
-from aiogram.exceptions import TelegramAPIError, TelegramRetryAfter
+from aiogram.exceptions import TelegramAPIError, TelegramNetworkError, TelegramRetryAfter
 from aiogram.types import BufferedInputFile, InlineKeyboardButton, InlineKeyboardMarkup, Message
 from pydantic import SecretStr
 from pydantic import ValidationError as PydanticValidationError
@@ -156,6 +157,23 @@ BROADCAST_DUE_CRON_MINUTE: Final[tuple[int, ...]] = tuple(range(4, 60, 5))
 #: end of a chunk" costs: one indexed primary-key read per twenty-five sends.
 PAUSE_CHECK_EVERY: Final[int] = 25
 
+#: HOW LONG ONE TELEGRAM CALL MAY TAKE before its outcome is recorded as ``unknown``.
+#:
+#: aiogram's own request timeout is 60 s, and on 2026-12-09 a handful of calls that hung
+#: that long each ate the whole 120 s chunk budget: the chunk was cancelled mid-claim, 35
+#: rows were stranded in ``sending`` and the campaign stalled until a pause and resume. A
+#: call that has not answered in this long is not going to, and the row is settled
+#: ``unknown`` — never retried, because the message may have left (``BROADCAST_SPEC §4.5``).
+SEND_CALL_TIMEOUT_S: Final[float] = 20.0
+#: The same, for the one call per language that UPLOADS the attachment rather than quoting a
+#: cached ``file_id``: a 50 MB video legitimately takes longer than a text.
+UPLOAD_CALL_TIMEOUT_S: Final[float] = 60.0
+#: A chunk stops starting new messages this long before ``broadcast_chunk_timeout_s``, so a
+#: chunk always ends on its own terms — unsent rows handed back to ``pending`` — instead of
+#: being cancelled by ARQ with rows still claimed. It is one upload's worth plus slack: the
+#: longest a single call may still run after the last one starts.
+CHUNK_DEADLINE_MARGIN_S: Final[float] = UPLOAD_CALL_TIMEOUT_S + 5.0
+
 #: The kit job's context keys, RE-STATED rather than imported from :mod:`bayram.runtime.jobs`.
 #: Importing them would make this module depend on the one that registers it, which is a
 #: cycle; every other job module in this package restates the same strings for the same
@@ -177,6 +195,10 @@ _FORGOTTEN: Final[str] = "account_forgotten"
 _MEDIA_UNREADABLE: Final[str] = "media_unreadable"
 _BLOCKED: Final[str] = "blocked_by_customer"
 _CHAT_UNAVAILABLE: Final[str] = "chat_unavailable"
+#: The call did not answer in time, or the connection failed mid-request: it may have been
+#: delivered, so the row is ``unknown`` and never retried.
+_SEND_TIMEOUT: Final[str] = "send_timeout"
+_NETWORK_ERROR: Final[str] = "network_error"
 
 #: Error codes written on the CAMPAIGN. A campaign fails for structural reasons only; a
 #: recipient's refusal never grades the run.
@@ -487,7 +509,12 @@ async def expand_broadcast_audience(
 
     # The last page. The campaign is ``ready``; whether it goes now or at its instant is the
     # schedule's business, and the sweep owns the future one.
-    is_due = plan.scheduled_for is None or plan.scheduled_for <= at
+    # Due only once an operator authorised the send: a campaign that was merely composed
+    # (or created by a test copy) also has no instant, and must wait for the send button
+    # rather than go out the moment its audience is built (incident 2026-12-09).
+    is_due = plan.is_send_authorised and (
+        plan.scheduled_for is None or plan.scheduled_for <= at
+    )
     if is_due:
         await _enqueue(ctx, SEND_JOB_NAME, broadcast_id, job_id=_successor_id("send", campaign))
     _LOG.info(
@@ -595,6 +622,14 @@ async def _started(
     """
     if plan.state is not BroadcastState.READY:
         return plan.state
+    if not plan.is_send_authorised:
+        # Checked here, before ``start``, because ``start`` answers ``False`` for both "not
+        # authorised" and "already sending" and the caller treats ``False`` as a replay.
+        _LOG.warning(
+            "a send chunk arrived for a campaign nobody authorised; refusing it",
+            extra={"broadcast_id": str(plan.id)},
+        )
+        return plan.state
     if plan.scheduled_for is not None and plan.scheduled_for > at:
         # A chunk that arrived early. Nothing in this system enqueues one — the panel queues a
         # send only for a campaign with no instant, and the sweep waits for the instant to
@@ -640,6 +675,9 @@ class _Chunk:
     pacer: SendPacer
     broadcast_id: UUID
     bodies: Mapping[Language, ComposedBody]
+    #: ``time.monotonic()`` after which no new message is started (:data:`CHUNK_DEADLINE_MARGIN_S`).
+    #: ``inf`` for a chunk built outside a worker, which has no ARQ timeout to respect.
+    deadline: float = float("inf")
     #: language -> the attachment's bytes, read once from our object store.
     media_bytes: dict[Language, bytes] = field(default_factory=dict)
     #: language -> the ``file_id`` Telegram minted during this chunk, with the method that
@@ -647,6 +685,7 @@ class _Chunk:
     media_file_ids: dict[Language, _Media] = field(default_factory=dict)
     sent: int = 0
     failed: int = 0
+    unknown: int = 0
     skipped: int = 0
     undeliverable: int = 0
     #: Rows handed back to ``pending`` because the request never left this process.
@@ -743,6 +782,7 @@ async def send_broadcast_chunk(ctx: Mapping[str, Any], broadcast_id: str) -> dic
         pacer=_pacer(ctx, container),
         broadcast_id=campaign,
         bodies={body.language: body for body in bodies.value},
+        deadline=started + container.settings.broadcast_chunk_timeout_s - CHUNK_DEADLINE_MARGIN_S,
     )
     deferral = await _run_chunk(chunk, claimed.value, at=at)
     return await _close_chunk(
@@ -778,6 +818,15 @@ async def _run_chunk(
     """
     for index, recipient in enumerate(claimed):
         if index and index % PAUSE_CHECK_EVERY == 0 and not await _is_still_sending(chunk):
+            await _release_rest(chunk, claimed[index:], at=at)
+            return None
+        if time.monotonic() >= chunk.deadline:
+            # Out of budget: hand back what was never sent and let the successor carry on,
+            # rather than be cancelled by ARQ holding claimed rows.
+            _LOG.info(
+                "a send chunk ran out of time; the rest of the claim is handed back",
+                extra={"broadcast_id": str(chunk.broadcast_id), "remaining": len(claimed) - index},
+            )
             await _release_rest(chunk, claimed[index:], at=at)
             return None
         deferral = await _deliver(chunk, recipient, at=at)
@@ -860,8 +909,20 @@ async def _deliver(chunk: _Chunk, recipient: ClaimedRecipient, *, at: datetime) 
         return None
 
     await chunk.pacer.acquire()
+    is_upload = media is not None and not isinstance(media.payload, str)
     try:
-        message = await _send(chunk, recipient.telegram_user_id, body=body, media=media)
+        message = await asyncio.wait_for(
+            _send(chunk, recipient.telegram_user_id, body=body, media=media),
+            timeout=UPLOAD_CALL_TIMEOUT_S if is_upload else SEND_CALL_TIMEOUT_S,
+        )
+    except TimeoutError:
+        await _settle_unknown(chunk, recipient, _SEND_TIMEOUT, at=at)
+        return None
+    except TelegramNetworkError:
+        # Before ``TelegramAPIError``, which it subclasses: a dropped connection is not the
+        # customer refusing the message, and it may have been delivered.
+        await _settle_unknown(chunk, recipient, _NETWORK_ERROR, at=at)
+        return None
     except TelegramRetryAfter as exc:
         # Not a failure of this recipient: the message never left. The row goes back to
         # ``pending`` with everything after it and the successor waits out the park.
@@ -873,6 +934,18 @@ async def _deliver(chunk: _Chunk, recipient: ClaimedRecipient, *, at: datetime) 
     await _settle(chunk, recipient, BroadcastRecipientState.SENT, None, at=at)
     chunk.sent += 1
     return None
+
+
+async def _settle_unknown(
+    chunk: _Chunk, recipient: ClaimedRecipient, error_code: str, *, at: datetime
+) -> None:
+    """Settle a row whose message may or may not have arrived. Never retried."""
+    _LOG.warning(
+        "a broadcast message's outcome is unknown",
+        extra={"broadcast_id": str(chunk.broadcast_id), "error_code": error_code},
+    )
+    await _settle(chunk, recipient, BroadcastRecipientState.UNKNOWN, error_code, at=at)
+    chunk.unknown += 1
 
 
 async def _send(
