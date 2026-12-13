@@ -29,7 +29,6 @@ export function NotFound() {
             ) : (
               <h2 className={styles["title"]}>{translate(language, "web.not_found.title")}</h2>
             )}
-            <p className={styles["body"]}>{translate(language, "web.not_found.body")}</p>
             <Link to={homePathFor(language)} className={styles["home"]}>
               {translate(language, "web.not_found.home")} →
             </Link>

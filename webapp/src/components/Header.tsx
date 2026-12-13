@@ -26,11 +26,6 @@ export function isInstagramInAppBrowser(userAgent: string): boolean {
 export const ROBOT_SMALL = "/assets/brand/robot-96-v1.png";
 export const ROBOT_LARGE = "/assets/brand/robot-480-v1.jpg";
 
-export interface HeaderProps {
-  /** The minimal header (checkout): no switcher, a trust word instead. */
-  readonly trailing?: string;
-}
-
 /** The signed-in account: the Telegram avatar, opening a menu (my songs, support, sign out). */
 function AccountMenu() {
   const { t, signOut, homePath } = useApp();
@@ -169,7 +164,7 @@ function LanguageSwitcher({ page }: { readonly page: PublicRoute | null }) {
 }
 
 /** The web header: robot mark + wordmark, the language switcher, and the account menu once signed in. */
-export function Header({ trailing }: HeaderProps) {
+export function Header() {
   const { t, session, platform, homePath, catalog } = useApp();
   const { pathname } = useLocation();
   const route = matchRoute(pathname);
@@ -203,21 +198,17 @@ export function Header({ trailing }: HeaderProps) {
           </Link>
           <nav className={styles["nav"]} aria-label={t("web.header.home")}>
             {/* Seasonal links only while the feature is on (NEW_YEAR_NAME_VIDEO_SPEC §2.13). */}
-            {trailing === undefined && catalog?.features.nameVideos === true ? (
+            {catalog?.features.nameVideos === true ? (
               <Link to={PATHS.namevideo} className={styles["navLink"]}>
                 <GlowText text={t("web.namevideo.nav")} surface="band" />
               </Link>
             ) : null}
-            {trailing === undefined && catalog?.features.newyearCards === true ? (
+            {catalog?.features.newyearCards === true ? (
               <Link to={PATHS.newyear} className={styles["navLink"]}>
                 {t("web.newyear.nav")}
               </Link>
             ) : null}
-            {trailing === undefined ? (
-              <LanguageSwitcher page={route.name === "public" ? route.route : null} />
-            ) : (
-              <span className={styles["trailing"]}>{trailing}</span>
-            )}
+            <LanguageSwitcher page={route.name === "public" ? route.route : null} />
             {session?.isSignedIn === true ? <AccountMenu /> : null}
           </nav>
         </div>

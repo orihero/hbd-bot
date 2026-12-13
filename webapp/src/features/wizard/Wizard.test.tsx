@@ -14,7 +14,7 @@ import {
   renderWithApp,
 } from "@/test/fakes";
 
-import { LyricsStep, highlightName } from "./LyricsStep";
+import { LyricsStep, highlightName, visibleSections } from "./LyricsStep";
 import { Wizard, furthestStep, stepFromSearch } from "./Wizard";
 
 function at(path: string) {
@@ -232,6 +232,43 @@ describe("LyricsStep", () => {
     expect(Array.isArray(parts)).toBe(true);
     expect(highlightName("no name here", "Malika")).toBe("no name here");
     expect(highlightName("a.b", ".")).not.toBe("a.b");
+  });
+
+  it("hides the intro and the outro and shows the rest in one card", () => {
+    const withEnds = {
+      ...LYRICS,
+      sections: [
+        { label: "intro", lines: ["Kirish satri"], isNameHook: false },
+        ...LYRICS.sections,
+        { label: "outro", lines: ["Yakun satri"], isNameHook: false },
+      ],
+    };
+    renderWithApp(
+      <LyricsStep
+        lyrics={withEnds}
+        recipientName="Malika"
+        writing={false}
+        writesLeft={3}
+        error={null}
+        onWrite={() => undefined}
+        titleId="t"
+      />,
+    );
+    expect(screen.queryByText("Kirish satri")).toBeNull();
+    expect(screen.queryByText("Yakun satri")).toBeNull();
+    expect(screen.getByText("Quyosh kulib turibdi")).toBeInTheDocument();
+    const cards = document.querySelectorAll("article");
+    expect(cards).toHaveLength(2);
+    expect(cards[0]?.parentElement).toBe(cards[1]?.parentElement);
+  });
+
+  it("drops native intro/outro tags too, and never empties the card", () => {
+    const part = (label: string) => ({ label, lines: [label], isNameHook: false });
+    const native = [part("Kirish"), part("verse-1"), part("Вступление"), part("Концовка")];
+    expect(visibleSections({ ...LYRICS, sections: native }).map((s) => s.label)).toEqual([
+      "verse-1",
+    ]);
+    expect(visibleSections({ ...LYRICS, sections: [part("intro"), part("outro")] })).toHaveLength(2);
   });
 
   it("disables 'write different lyrics' once the tries are spent", () => {

@@ -98,7 +98,6 @@ export function LoginReturn() {
                     : message}
               </p>
             )}
-            <p className={ui["muted"]}>{t("web.checkout.signin.hint")}</p>
             <SignInButton returnPath={returnPath} />
           </>
         )}

@@ -14,11 +14,15 @@
   box-shadow: 0 0 0 4px var(--band-glow), var(--shadow-raised);
 }
 
-.titleBlock {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
+/* The song's name is the screen's one headline: larger than ui.title, centred over the player. */
+.heroTitle {
+  margin: 0;
   text-align: center;
+  font-size: clamp(1.75rem, 7vw, 2.25rem);
+  line-height: 1.1;
+  font-weight: 900;
+  letter-spacing: -0.6px;
+  text-wrap: balance;
 }
 
 .player {

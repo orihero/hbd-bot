@@ -34,7 +34,6 @@ export function HubCards({ language, title, exclude }: HubCardsProps) {
           <li key={route.path}>
             <Link to={route.path} className={styles["card"]}>
               <strong className={styles["cardTitle"]}>{hub.copy.navLabel}</strong>
-              <span className={styles["cardTeaser"]}>{hub.copy.teaser}</span>
             </Link>
           </li>
         ))}

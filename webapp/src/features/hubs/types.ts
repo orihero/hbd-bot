@@ -78,8 +78,6 @@ export interface HubCopy {
  * with the landing (`web.landing.*`, `web.common.*`) come from the catalogues instead.
  */
 export interface HubChrome {
-  /** The Telegram-login wall, said up front next to the CTA (§6.1 "Design the CTA"). */
-  readonly payNote: string;
   /** The equal second CTA: the bot, for visitors who already have Telegram open (§6.1). */
   readonly botCta: string;
   readonly faqTitle: string;

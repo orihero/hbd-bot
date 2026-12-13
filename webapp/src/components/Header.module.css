@@ -114,10 +114,6 @@
   text-decoration: underline;
 }
 
-.trailing {
-  color: var(--band-text-muted);
-}
-
 /* -- Account: Telegram avatar + menu ------------------------------------------------------- */
 .account {
   position: relative;

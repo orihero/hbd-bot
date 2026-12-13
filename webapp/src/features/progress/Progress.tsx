@@ -3,7 +3,6 @@ import { useEffect, useReducer, useState } from "react";
 import { followOrderEvents } from "@/api/events";
 import type { EndFrame, Order, ProgressFrame } from "@/api/schemas";
 import { useApp } from "@/app/AppContext";
-import { GENRE_EMOJI, OCCASION_EMOJI, genreLabel } from "@/app/labels";
 import { Link, PATHS } from "@/app/router";
 import { ExternalLink } from "@/components/ExternalLink";
 import ui from "@/components/ui.module.css";
@@ -77,8 +76,8 @@ export interface ProgressProps {
 
 /**
  * MA-6 on the web (W-2 "progress at /o/<ref>"): the stage headline from the order's SSE stream
- * (`GET /api/orders/{id}/events`), the percentage, the quote-back and "you can close this
- * page". The stream replays from `Last-Event-ID` on its own, so a reconnect loses nothing.
+ * (`GET /api/orders/{id}/events`) and the percentage. The stream replays from `Last-Event-ID`
+ * on its own, so a reconnect loses nothing.
  */
 export function Progress({ order, onDelivered }: ProgressProps) {
   const { t, eventSource, catalog, platform, homePath } = useApp();
@@ -116,7 +115,6 @@ export function Progress({ order, onDelivered }: ProgressProps) {
     }
   }, [view.outcome, onDelivered, platform]);
 
-  const name = order.recipientName;
   let headline: string;
   if (view.outcome === "failed") headline = t("web.progress.failed");
   else if (view.outcome === "delivered") headline = t("web.progress.done");
@@ -125,13 +123,6 @@ export function Progress({ order, onDelivered }: ProgressProps) {
   if (view.outcome === "running" && view.attempt > 1) {
     headline = `${headline} ${t("web.progress.retrying_suffix", { attempt: view.attempt })}`;
   }
-
-  const quote = [
-    name === null ? null : `${OCCASION_EMOJI[order.occasion] ?? "🎵"} ${t("web.progress.for_name", { name })}`,
-    `${GENRE_EMOJI[order.genre] ?? "🎵"} ${genreLabel(t, order.genre)}`,
-  ]
-    .filter((part) => part !== null)
-    .join(" · ");
 
   return (
     <section className={styles["progress"]} aria-labelledby="progress-headline">
@@ -150,7 +141,6 @@ export function Progress({ order, onDelivered }: ProgressProps) {
       <p id="progress-headline" className={styles["headline"]} role="status" aria-live="polite">
         {headline}
       </p>
-      <p className={styles["quote"]}>{quote}</p>
       {view.outcome === "failed" ? (
         <div className={ui["stack"]}>
           <Link to={PATHS.newSong} className={ui["primary"]}>
@@ -172,7 +162,6 @@ export function Progress({ order, onDelivered }: ProgressProps) {
             </p>
           ) : null}
           {view.interrupted ? <p className={ui["muted"]}>{t("web.progress.reconnecting")}</p> : null}
-          <p className={styles["hint"]}>{t("web.progress.leave_hint")}</p>
           <Link to={homePath} className={ui["secondary"]}>
             {t("web.progress.home")}
           </Link>
