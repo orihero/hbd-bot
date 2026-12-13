@@ -36,6 +36,20 @@ export function highlightName(line: string, name: string | null): ReactNode {
   );
 }
 
+/** The writer's opening and closing parts, by their English tag (or a native one). */
+const INTRO_OR_OUTRO =
+  /intro|outro|kirish|кириш|xotima|хотима|yakun|якун|вступлен|интро|аутро|концовк|финал/i;
+
+/**
+ * The sections shown on the lyrics step: everything but the intro and the outro (owner request
+ * 2026-12-13). Display only; the song is still sung from the whole lyric. A lyric that is
+ * nothing but those parts is shown whole rather than as an empty card.
+ */
+export function visibleSections(lyrics: Lyrics): Lyrics["sections"] {
+  const kept = lyrics.sections.filter((section) => !INTRO_OR_OUTRO.test(section.label));
+  return kept.length === 0 ? lyrics.sections : kept;
+}
+
 /** While the writer works: a pen over a page that writes itself, and the one status line. */
 function WritingLyrics({ name, titleId }: { readonly name: string; readonly titleId: string }) {
   const { t } = useApp();
@@ -108,11 +122,13 @@ export function LyricsStep({
     );
   }
 
+  const sections = visibleSections(lyrics);
+
   const copy = () => {
     const text = [
       lyrics.title,
       "",
-      ...lyrics.sections.map((section) => section.lines.join("\n")),
+      ...sections.map((section) => section.lines.join("\n")),
     ].join("\n\n");
     const clipboard = (navigator as Partial<Navigator>).clipboard;
     if (clipboard === undefined) return;
@@ -133,11 +149,8 @@ export function LyricsStep({
         </p>
       )}
       <div className={styles["sections"]}>
-        {lyrics.sections.map((section, index) => (
-          <article
-            key={index}
-            className={styles["section"]}
-          >
+        {sections.map((section, index) => (
+          <article key={index} className={styles["section"]}>
             <p className={styles["sectionLines"]}>
               {section.lines.map((line, lineIndex) => (
                 <span key={lineIndex} className={styles["line"]}>
